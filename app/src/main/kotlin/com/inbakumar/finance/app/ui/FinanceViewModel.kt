@@ -257,10 +257,9 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         if (_importUi.value == ImportUi.Running) return
         _importUi.value = ImportUi.Running
         viewModelScope.launch {
-            _importUi.value = runCatching { repository.importBackupCsv(uri) }.fold(
-                onSuccess = { checkBudgets(); ImportUi.Done(it) },
-                onFailure = { importFailed(it) },
-            )
+            runCatching { repository.importBackupCsv(uri) }
+                .onSuccess { _importUi.value = ImportUi.Done(it); checkBudgets() }
+                .onFailure { importFailed(it) }
         }
     }
 
