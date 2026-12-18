@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
@@ -103,7 +104,14 @@ class BigImportTest {
         waitFor("Bills"); scrollAll()
         tab("Budgets")
         waitFor("Set budgets from history")
-        compose.onNodeWithText("Set budgets from history").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Set budgets from history").assertIsEnabled().performClick()
+        try {
+            compose.waitUntil(20_000) { has("of ₹") || has("Not enough history") }
+        } catch (e: ComposeTimeoutException) {
+            // A tap that lands while the list is still settling can be lost on a slow emulator; tap once more.
+            compose.onNodeWithText("Set budgets from history").performClick()
+        }
         waitFor("of ₹", millis = 60_000); scrollAll()
         tab("Report")
         waitFor("Spent", millis = 60_000); scrollAll()

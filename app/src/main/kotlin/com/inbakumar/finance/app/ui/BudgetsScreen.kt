@@ -78,6 +78,8 @@ fun BudgetsScreen(
                         Button(onClick = onSuggest, enabled = hasTransactions && !state.working) {
                             Text("Set budgets from history")
                         }
+                        // Feedback when no budget could be set (for example, too little history).
+                        state.message?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
             }
