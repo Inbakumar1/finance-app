@@ -43,7 +43,7 @@ class MappersTest {
     }
 
     @Test fun spendKindsMatchCoreModel() {
-        assertEquals(setOf("EXPENSE", "BILL", "WALLET_EXPENSE"), SPEND_KINDS.toSet())
+        assertEquals(setOf("EXPENSE", "WALLET_EXPENSE"), SPEND_KINDS.toSet())
     }
 
     @Test fun monthRangeUsesIndianTime() {
