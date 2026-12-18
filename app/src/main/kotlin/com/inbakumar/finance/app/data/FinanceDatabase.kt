@@ -13,15 +13,17 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         BillReminderEntity::class,
         CategoryEntity::class,
         ImportEntity::class,
+        DuplicatePairEntity::class,
     ],
-    version = 1,
-    // Schema export comes with the first migration; until then the database can be rebuilt from the backup.
+    version = 2,
+    // Schema export comes with the first migration of data that can't be rebuilt from a backup.
     exportSchema = false,
 )
 abstract class FinanceDatabase : RoomDatabase() {
     abstract fun transactions(): TransactionDao
     abstract fun reference(): ReferenceDao
     abstract fun imports(): ImportDao
+    abstract fun duplicates(): DuplicateDao
 
     companion object {
         const val FILE_NAME = "finance.db"
@@ -38,6 +40,9 @@ abstract class FinanceDatabase : RoomDatabase() {
             }
             return Room.databaseBuilder(app, FinanceDatabase::class.java, FILE_NAME)
                 .openHelperFactory(SupportOpenHelperFactory(passphrase))
+                // Version 1 held only the backup import, which Don can re-import. Every later
+                // version change gets a real migration.
+                .fallbackToDestructiveMigrationFrom(1)
                 .build()
         }
     }

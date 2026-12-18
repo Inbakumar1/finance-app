@@ -1,13 +1,16 @@
 package com.inbakumar.finance.app.data
 
+import androidx.room.ColumnInfo
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import androidx.room.Relation
 
 /** One money movement. [accountLast4] never holds more than 4 characters. */
 @Entity(
     tableName = "transactions",
-    indices = [Index("timeMillis"), Index("kind"), Index("category")],
+    indices = [Index("timeMillis"), Index("kind"), Index("category"), Index("excluded")],
 )
 data class TransactionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -26,6 +29,8 @@ data class TransactionEntity(
     val fromSms: Boolean,
     /** "import" for rows from the backup file; later "sms" or "manual". */
     val origin: String,
+    /** True when Don marked this row as a duplicate. Kept (not deleted) so the choice can be undone. */
+    @ColumnInfo(defaultValue = "0") val excluded: Boolean = false,
 )
 
 /** Merchant text to category. This is the editable alias table the SMS parser will use. */
@@ -66,6 +71,29 @@ data class ImportEntity(
     val categories: Int,
     val skipped: Int,
     val duplicatePairs: Int,
+)
+
+/** Two spends that may be the same money counted twice, waiting for Don's call. */
+@Entity(tableName = "duplicate_pairs", indices = [Index("decision"), Index("firstId"), Index("secondId")])
+data class DuplicatePairEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val firstId: Long,
+    val secondId: Long,
+    /** Both rows carry the same bank reference number. */
+    val certain: Boolean,
+    val decision: String = DECISION_PENDING,
+    val decidedAtMillis: Long? = null,
+    val origin: String,
+)
+
+const val DECISION_PENDING = "PENDING"
+const val DECISION_SAME = "SAME"
+const val DECISION_DIFFERENT = "DIFFERENT"
+
+data class DuplicatePairWithSpends(
+    @Embedded val pair: DuplicatePairEntity,
+    @Relation(parentColumn = "firstId", entityColumn = "id") val first: TransactionEntity?,
+    @Relation(parentColumn = "secondId", entityColumn = "id") val second: TransactionEntity?,
 )
 
 /** Totals for one month of spending. */

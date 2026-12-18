@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.inbakumar.finance.app.FinanceApp
 import com.inbakumar.finance.app.data.FinanceDatabase
+import com.inbakumar.finance.app.data.DuplicatePairWithSpends
 import com.inbakumar.finance.app.data.ImportEntity
 import com.inbakumar.finance.app.data.SPEND_KINDS
 import com.inbakumar.finance.app.data.TransactionEntity
@@ -29,7 +30,13 @@ data class TodayState(
     val monthSpendPaise: Long = 0,
     val recentSpends: List<TransactionEntity> = emptyList(),
     val lastImport: ImportEntity? = null,
+    val pendingDuplicates: Int = 0,
     val error: String? = null,
+)
+
+data class ReviewState(
+    val pending: List<DuplicatePairWithSpends> = emptyList(),
+    val decided: List<DuplicatePairWithSpends> = emptyList(),
 )
 
 sealed interface ImportUi {
@@ -60,7 +67,8 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                         db.transactions().spendBetween(SPEND_KINDS, from, to),
                         db.transactions().recentSpends(SPEND_KINDS, RECENT_LIMIT),
                         db.imports().latest(),
-                    ) { count, month, recent, latest ->
+                        db.duplicates().pendingCount(),
+                    ) { count, month, recent, latest, pendingDuplicates ->
                         TodayState(
                             loading = false,
                             transactionCount = count,
@@ -68,12 +76,30 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                             monthSpendPaise = month.totalPaise ?: 0,
                             recentSpends = recent,
                             lastImport = latest,
+                            pendingDuplicates = pendingDuplicates,
                         )
                     }
                 }
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayState())
+
+    val review: StateFlow<ReviewState> = database
+        .flatMapLatest { db ->
+            if (db == null) flowOf(ReviewState())
+            else combine(db.duplicates().pending(), db.duplicates().recentlyDecided(DECIDED_LIMIT)) { p, d ->
+                ReviewState(pending = p, decided = d)
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReviewState())
+
+    fun decide(pairId: Long, sameSpend: Boolean) {
+        viewModelScope.launch { repository.decideDuplicate(pairId, sameSpend) }
+    }
+
+    fun undo(pairId: Long) {
+        viewModelScope.launch { repository.undoDuplicate(pairId) }
+    }
 
     init {
         viewModelScope.launch {
@@ -97,5 +123,6 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val RECENT_LIMIT = 15
+        const val DECIDED_LIMIT = 10
     }
 }

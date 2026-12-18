@@ -38,7 +38,7 @@ class FinanceRepository(
             val parsed = context.contentResolver.openInputStream(uri)?.use { stream ->
                 BackupCsvImporter(zone).import(utf8Reader(stream))
             } ?: error("The file could not be opened.")
-            val duplicatePairs = DuplicateDetector().findPairs(parsed.transactions).size
+            val pairs = DuplicateDetector().findPairs(parsed.transactions)
             val r = parsed.report
             val summary = ImportEntity(
                 importedAtMillis = nowMillis,
@@ -48,16 +48,20 @@ class FinanceRepository(
                 billReminders = parsed.billReminders.size,
                 categories = parsed.categories.size,
                 skipped = r.skippedNoDate + r.skippedBadAmount,
-                duplicatePairs = duplicatePairs,
+                duplicatePairs = pairs.size,
             )
             val database = database()
             database.withTransaction {
+                database.duplicates().deleteByOrigin(ORIGIN_IMPORT)
                 database.transactions().deleteByOrigin(ORIGIN_IMPORT)
                 database.reference().deleteRules(ORIGIN_IMPORT)
                 database.reference().deleteBills(ORIGIN_IMPORT)
+                val idsBySourceRow = HashMap<Int, Long>(parsed.transactions.size * 2)
                 parsed.transactions.chunked(CHUNK).forEach { batch ->
-                    database.transactions().insertAll(batch.map { it.toEntity(ORIGIN_IMPORT) })
+                    val ids = database.transactions().insertAll(batch.map { it.toEntity(ORIGIN_IMPORT) })
+                    batch.forEachIndexed { i, t -> idsBySourceRow[t.sourceRow] = ids[i] }
                 }
+                database.duplicates().insertAll(linkDuplicatePairs(pairs, idsBySourceRow, ORIGIN_IMPORT))
                 parsed.categoryRules.chunked(CHUNK).forEach { batch ->
                     database.reference().insertRules(batch.map { it.toEntity(ORIGIN_IMPORT) })
                 }
@@ -67,6 +71,30 @@ class FinanceRepository(
             }
             summary
         }
+
+    /**
+     * Records Don's call on one pair. "Same spend" hides the later row from totals; "different"
+     * keeps both. Nothing is deleted, so [undoDuplicate] can put it back.
+     */
+    suspend fun decideDuplicate(pairId: Long, sameSpend: Boolean, nowMillis: Long = System.currentTimeMillis()) {
+        val database = database()
+        database.withTransaction {
+            val pair = database.duplicates().get(pairId) ?: return@withTransaction
+            database.duplicates().setDecision(pairId, if (sameSpend) DECISION_SAME else DECISION_DIFFERENT, nowMillis)
+            database.transactions().setExcluded(pair.secondId, sameSpend)
+        }
+    }
+
+    suspend fun undoDuplicate(pairId: Long) {
+        val database = database()
+        database.withTransaction {
+            val pair = database.duplicates().get(pairId) ?: return@withTransaction
+            database.duplicates().setDecision(pairId, DECISION_PENDING, null)
+            if (database.duplicates().otherSameCalls(pair.secondId, pairId) == 0) {
+                database.transactions().setExcluded(pair.secondId, false)
+            }
+        }
+    }
 
     private companion object {
         const val CHUNK = 1_000

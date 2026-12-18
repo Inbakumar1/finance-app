@@ -1,9 +1,11 @@
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
@@ -19,7 +21,13 @@ import com.inbakumar.finance.core.rewards.RewardRuleLoader
 import java.time.ZoneId
 
 @Composable
-fun TodayScreen(state: TodayState, zone: ZoneId, onImport: () -> Unit, modifier: Modifier = Modifier) {
+fun TodayScreen(
+    state: TodayState,
+    zone: ZoneId,
+    onImport: () -> Unit,
+    onReview: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val cards = remember { RewardRuleLoader.bundledDraft().cards }
     LazyColumn(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
@@ -52,6 +60,18 @@ fun TodayScreen(state: TodayState, zone: ZoneId, onImport: () -> Unit, modifier:
                                 "${state.monthSpendCount} spends",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 13.sp,
+                            )
+                        }
+                    }
+                }
+                if (state.pendingDuplicates > 0) {
+                    item {
+                        Group {
+                            Text(
+                                "${state.pendingDuplicates} possible duplicates to review",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.fillMaxWidth().clickable(onClick = onReview).padding(16.dp),
                             )
                         }
                     }

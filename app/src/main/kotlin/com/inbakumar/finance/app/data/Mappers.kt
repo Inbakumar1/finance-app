@@ -1,5 +1,6 @@
 package com.inbakumar.finance.app.data
 
+import com.inbakumar.finance.core.dedupe.DuplicateDetector
 import com.inbakumar.finance.core.model.BillReminder
 import com.inbakumar.finance.core.model.CategoryDef
 import com.inbakumar.finance.core.model.CategoryRule
@@ -66,4 +67,18 @@ fun CategoryDef.toEntity() = CategoryEntity(name = name, iconKey = iconKey)
 fun monthRange(now: Instant, zone: ZoneId): Pair<Long, Long> {
     val start = ZonedDateTime.ofInstant(now, zone).toLocalDate().withDayOfMonth(1).atStartOfDay(zone)
     return start.toInstant().toEpochMilli() to start.plusMonths(1).toInstant().toEpochMilli()
+}
+
+/**
+ * Turns the detector's pairs into rows that point at saved transactions. [idsBySourceRow] maps each
+ * backup row number to the database id it was saved under. Pairs whose rows weren't saved are dropped.
+ */
+fun linkDuplicatePairs(
+    pairs: List<DuplicateDetector.Pair>,
+    idsBySourceRow: Map<Int, Long>,
+    origin: String,
+): List<DuplicatePairEntity> = pairs.mapNotNull { p ->
+    val first = idsBySourceRow[p.first.sourceRow] ?: return@mapNotNull null
+    val second = idsBySourceRow[p.second.sourceRow] ?: return@mapNotNull null
+    DuplicatePairEntity(firstId = first, secondId = second, certain = p.certain, origin = origin)
 }

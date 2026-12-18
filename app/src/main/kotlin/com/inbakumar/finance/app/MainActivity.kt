@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +31,7 @@ import com.inbakumar.finance.app.ui.FinanceViewModel
 import com.inbakumar.finance.app.lock.AppLock
 import com.inbakumar.finance.app.ui.ImportScreen
 import com.inbakumar.finance.app.ui.LockScreen
+import com.inbakumar.finance.app.ui.ReviewScreen
 import com.inbakumar.finance.app.ui.TodayScreen
 import java.time.ZoneId
 
@@ -85,6 +87,7 @@ private fun MainContent(zone: ZoneId) {
     val vm: FinanceViewModel = viewModel()
     val today by vm.today.collectAsStateWithLifecycle()
     val importUi by vm.importUi.collectAsStateWithLifecycle()
+    val review by vm.review.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
     Scaffold(
@@ -103,11 +106,30 @@ private fun MainContent(zone: ZoneId) {
                     icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                     label = { Text("Import") },
                 )
+                NavigationBarItem(
+                    selected = tab == 2,
+                    onClick = { tab = 2 },
+                    icon = { Icon(Icons.Filled.Check, contentDescription = null) },
+                    label = { Text("Review") },
+                )
             }
         },
     ) { padding ->
         when (tab) {
-            0 -> TodayScreen(today, zone, onImport = { tab = 1 }, modifier = Modifier.padding(padding))
+            0 -> TodayScreen(
+                today,
+                zone,
+                onImport = { tab = 1 },
+                onReview = { tab = 2 },
+                modifier = Modifier.padding(padding),
+            )
+            2 -> ReviewScreen(
+                state = review,
+                zone = zone,
+                onDecide = vm::decide,
+                onUndo = vm::undo,
+                modifier = Modifier.padding(padding),
+            )
             else -> ImportScreen(
                 importUi = importUi,
                 existingTransactions = today.transactionCount,

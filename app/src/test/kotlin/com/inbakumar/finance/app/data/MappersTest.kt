@@ -55,3 +55,25 @@ class MappersTest {
         assertTrue(from < to)
     }
 }
+
+class LinkDuplicatePairsTest {
+    private fun txn(row: Int) = Transaction(
+        sourceRow = row, time = Instant.parse("2026-12-05T04:30:00Z"), amountPaise = 500_00, currency = "INR",
+        kind = TxnKind.EXPENSE, rawType = "Expense", bank = "TESTBANK", accountLast4 = "4444",
+        merchant = null, note = null, category = null, referenceNo = null, fromSms = true,
+    )
+
+    @Test fun pairsPointAtSavedIds() {
+        val pairs = listOf(
+            com.inbakumar.finance.core.dedupe.DuplicateDetector.Pair(txn(3), txn(4), certain = true),
+            com.inbakumar.finance.core.dedupe.DuplicateDetector.Pair(txn(5), txn(9), certain = false),
+        )
+        val linked = linkDuplicatePairs(pairs, mapOf(3 to 30L, 4 to 40L, 5 to 50L), ORIGIN_IMPORT)
+        // Row 9 was never saved, so the second pair is dropped.
+        assertEquals(1, linked.size)
+        assertEquals(30L, linked[0].firstId)
+        assertEquals(40L, linked[0].secondId)
+        assertTrue(linked[0].certain)
+        assertEquals(DECISION_PENDING, linked[0].decision)
+    }
+}
