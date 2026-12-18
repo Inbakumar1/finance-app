@@ -6,6 +6,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.inbakumar.finance.app.FinanceApp
 import com.inbakumar.finance.app.data.FinanceDatabase
+import com.inbakumar.finance.app.budget.BudgetNotifier
+import com.inbakumar.finance.app.data.BUDGET_MANUAL
+import com.inbakumar.finance.app.data.BudgetProgress
 import com.inbakumar.finance.app.data.DuplicatePairWithSpends
 import com.inbakumar.finance.app.data.ImportEntity
 import com.inbakumar.finance.app.data.SPEND_KINDS
@@ -32,6 +35,12 @@ data class TodayState(
     val lastImport: ImportEntity? = null,
     val pendingDuplicates: Int = 0,
     val error: String? = null,
+)
+
+data class BudgetsState(
+    val rows: List<BudgetProgress> = emptyList(),
+    val working: Boolean = false,
+    val message: String? = null,
 )
 
 data class ReviewState(
@@ -94,17 +103,70 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReviewState())
 
     fun decide(pairId: Long, sameSpend: Boolean) {
-        viewModelScope.launch { repository.decideDuplicate(pairId, sameSpend) }
+        viewModelScope.launch { repository.decideDuplicate(pairId, sameSpend); checkBudgets() }
     }
 
     fun undo(pairId: Long) {
-        viewModelScope.launch { repository.undoDuplicate(pairId) }
+        viewModelScope.launch { repository.undoDuplicate(pairId); checkBudgets() }
+    }
+
+    private val budgetWork = MutableStateFlow(false to (null as String?))
+
+    val budgets: StateFlow<BudgetsState> = database
+        .flatMapLatest { db ->
+            if (db == null) {
+                flowOf(emptyList<BudgetProgress>())
+            } else {
+                val (from, to) = monthRange(Instant.now(), repository.zone)
+                combine(db.budgets().all(), db.transactions().spendByCategory(SPEND_KINDS, from, to)) { budgets, spent ->
+                    val byCategory = spent.associate { it.category to it.totalPaise }
+                    budgets.map {
+                        BudgetProgress(it.category, it.monthlyPaise, byCategory[it.category] ?: 0, it.source == BUDGET_MANUAL)
+                    }
+                }
+            }
+        }
+        .combine(budgetWork) { rows, (working, message) -> BudgetsState(rows, working, message) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BudgetsState())
+
+    fun suggestBudgets() = runBudgetWork {
+        val n = repository.suggestBudgets()
+        if (n == 0) "Not enough history yet: a category needs spends in at least 3 of the last 6 months."
+        else "Set $n budgets from your last 6 months. Any you edited were kept."
+    }
+
+    fun setBudget(category: String, rupees: Long) = runBudgetWork {
+        repository.setBudget(category, rupees * 100)
+        null
+    }
+
+    fun removeBudget(category: String) = runBudgetWork {
+        repository.removeBudget(category)
+        null
+    }
+
+    /** Called after anything that can move a budget, and when the app opens. */
+    fun checkBudgets() {
+        viewModelScope.launch {
+            runCatching { repository.newBudgetAlerts() }
+                .onSuccess { BudgetNotifier.post(getApplication<Application>(), it) }
+        }
+    }
+
+    private fun runBudgetWork(block: suspend () -> String?) {
+        if (budgetWork.value.first) return
+        budgetWork.value = true to null
+        viewModelScope.launch {
+            val message = runCatching { block() }.getOrElse { it.message ?: "That didn't work." }
+            budgetWork.value = false to message
+            checkBudgets()
+        }
     }
 
     init {
         viewModelScope.launch {
             runCatching { repository.database() }
-                .onSuccess { database.value = it }
+                .onSuccess { database.value = it; checkBudgets() }
                 .onFailure { openError.value = "The secure database could not be opened." }
         }
     }
@@ -114,7 +176,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         _importUi.value = ImportUi.Running
         viewModelScope.launch {
             _importUi.value = runCatching { repository.importBackupCsv(uri) }.fold(
-                onSuccess = { ImportUi.Done(it) },
+                onSuccess = { checkBudgets(); ImportUi.Done(it) },
                 // Importer messages are short and hold no data ("Not a supported backup file").
                 onFailure = { ImportUi.Failed(it.message ?: "The backup could not be read.") },
             )

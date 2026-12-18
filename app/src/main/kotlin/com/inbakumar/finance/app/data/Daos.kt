@@ -25,6 +25,27 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE excluded = 0 AND kind IN (:spendKinds) ORDER BY timeMillis DESC LIMIT :limit")
     fun recentSpends(spendKinds: List<String>, limit: Int): Flow<List<TransactionEntity>>
 
+    @Query(
+        "SELECT * FROM transactions WHERE excluded = 0 AND kind IN (:spendKinds) " +
+            "AND timeMillis >= :fromMillis AND timeMillis < :toMillis",
+    )
+    suspend fun spendsBetween(spendKinds: List<String>, fromMillis: Long, toMillis: Long): List<TransactionEntity>
+
+    /** Spend per budget category; blank categories count as "Uncategorised", as in BudgetPlanner. */
+    @Query(
+        "SELECT COALESCE(NULLIF(TRIM(category), ''), 'Uncategorised') AS category, SUM(amountPaise) AS totalPaise " +
+            "FROM transactions WHERE excluded = 0 AND kind IN (:spendKinds) " +
+            "AND timeMillis >= :fromMillis AND timeMillis < :toMillis GROUP BY 1",
+    )
+    fun spendByCategory(spendKinds: List<String>, fromMillis: Long, toMillis: Long): Flow<List<CategorySpend>>
+
+    @Query(
+        "SELECT COALESCE(NULLIF(TRIM(category), ''), 'Uncategorised') AS category, SUM(amountPaise) AS totalPaise " +
+            "FROM transactions WHERE excluded = 0 AND kind IN (:spendKinds) " +
+            "AND timeMillis >= :fromMillis AND timeMillis < :toMillis GROUP BY 1",
+    )
+    suspend fun spendByCategoryNow(spendKinds: List<String>, fromMillis: Long, toMillis: Long): List<CategorySpend>
+
     @Query("UPDATE transactions SET excluded = :excluded WHERE id = :id")
     suspend fun setExcluded(id: Long, excluded: Boolean)
 }
@@ -78,4 +99,23 @@ interface ImportDao {
 
     @Query("SELECT * FROM imports ORDER BY importedAtMillis DESC LIMIT 1")
     fun latest(): Flow<ImportEntity?>
+}
+
+@Dao
+interface BudgetDao {
+    @Query("SELECT * FROM budgets ORDER BY monthlyPaise DESC")
+    fun all(): Flow<List<BudgetEntity>>
+
+    @Query("SELECT * FROM budgets")
+    suspend fun allNow(): List<BudgetEntity>
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun upsert(rows: List<BudgetEntity>)
+
+    @Query("DELETE FROM budgets WHERE category = :category")
+    suspend fun delete(category: String)
+
+    /** Returns -1 when this alert was already sent. */
+    @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)
+    suspend fun recordAlert(row: BudgetAlertEntity): Long
 }

@@ -3,11 +3,15 @@ package com.inbakumar.finance.app.data
 import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
+import com.inbakumar.finance.core.budget.BudgetPlanner
+import com.inbakumar.finance.core.budget.alertLevel
 import com.inbakumar.finance.core.dedupe.DuplicateDetector
 import com.inbakumar.finance.core.importer.BackupCsvImporter
 import java.io.BufferedReader
 import java.io.InputStream
 import java.io.InputStreamReader
+import java.time.Instant
+import java.time.YearMonth
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -95,6 +99,57 @@ class FinanceRepository(
             }
         }
     }
+
+    /**
+     * Sets budgets from the last 6 complete months (see BudgetPlanner). Budgets Don edited himself
+     * are kept as they are. Returns how many budgets were set.
+     */
+    suspend fun suggestBudgets(nowMillis: Long = System.currentTimeMillis()): Int = withContext(Dispatchers.IO) {
+        val database = database()
+        val now = Instant.ofEpochMilli(nowMillis)
+        val (thisMonthStart, _) = monthRange(now, zone)
+        val from = YearMonth.from(now.atZone(zone)).minusMonths(6).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val spends = database.transactions().spendsBetween(SPEND_KINDS, from, thisMonthStart).map { it.toModel() }
+        val suggestions = BudgetPlanner(zone).suggest(spends, now.atZone(zone).toLocalDate())
+        database.withTransaction {
+            val existing = database.budgets().allNow().associateBy { it.category }
+            existing.values.filter { it.source == BUDGET_AUTO && suggestions.none { s -> s.category == it.category } }
+                .forEach { database.budgets().delete(it.category) }
+            database.budgets().upsert(
+                suggestions.filter { existing[it.category]?.source != BUDGET_MANUAL }.map {
+                    BudgetEntity(it.category, it.monthlyPaise, BUDGET_AUTO, nowMillis)
+                },
+            )
+        }
+        suggestions.size
+    }
+
+    suspend fun setBudget(category: String, monthlyPaise: Long, nowMillis: Long = System.currentTimeMillis()) {
+        require(monthlyPaise > 0) { "A budget must be more than zero." }
+        database().budgets().upsert(listOf(BudgetEntity(category, monthlyPaise, BUDGET_MANUAL, nowMillis)))
+    }
+
+    suspend fun removeBudget(category: String) = database().budgets().delete(category)
+
+    /**
+     * Finds budgets that crossed 70, 90 or 100% this month and haven't alerted at that step yet.
+     * Each step is recorded as sent before it is returned, so it alerts once a month.
+     */
+    suspend fun newBudgetAlerts(nowMillis: Long = System.currentTimeMillis()): List<BudgetAlert> =
+        withContext(Dispatchers.IO) {
+            val database = database()
+            val now = Instant.ofEpochMilli(nowMillis)
+            val (from, to) = monthRange(now, zone)
+            val month = YearMonth.from(now.atZone(zone)).toString()
+            val spent = database.transactions().spendByCategoryNow(SPEND_KINDS, from, to)
+                .associate { it.category to it.totalPaise }
+            database.budgets().allNow().mapNotNull { b ->
+                val used = spent[b.category] ?: 0
+                val level = alertLevel(used, b.monthlyPaise) ?: return@mapNotNull null
+                val inserted = database.budgets().recordAlert(BudgetAlertEntity(b.category, month, level, nowMillis))
+                if (inserted == -1L) null else BudgetAlert(b.category, level, used, b.monthlyPaise)
+            }
+        }
 
     private companion object {
         const val CHUNK = 1_000

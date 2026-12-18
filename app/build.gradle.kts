@@ -32,6 +32,11 @@ android {
     buildFeatures { compose = true }
 }
 
+ksp {
+    // Room writes each database version's schema here, so migrations can be checked against it.
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     implementation(project(":core"))
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
@@ -45,6 +50,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     // App lock: fingerprint or face, with the phone PIN as backup.
     implementation("androidx.biometric:biometric:1.1.0")
+    // Twice-daily budget check that can alert even when the app is closed.
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
 
     // Encrypted on-device database: Room on top of SQLCipher. The key is wrapped by the Android Keystore.
     implementation("androidx.room:room-runtime:2.6.1")

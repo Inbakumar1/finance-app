@@ -96,5 +96,35 @@ data class DuplicatePairWithSpends(
     @Relation(parentColumn = "secondId", entityColumn = "id") val second: TransactionEntity?,
 )
 
+/** Don's monthly budget for one category. [source] is "auto" (from history) or "manual" (he edited it). */
+@Entity(tableName = "budgets")
+data class BudgetEntity(
+    @PrimaryKey val category: String,
+    val monthlyPaise: Long,
+    val source: String,
+    val updatedAtMillis: Long,
+)
+
+const val BUDGET_AUTO = "auto"
+const val BUDGET_MANUAL = "manual"
+
+/** One row per alert already sent, so each step (70, 90, 100%) alerts once a month. */
+@Entity(tableName = "budget_alerts", primaryKeys = ["category", "month", "level"])
+data class BudgetAlertEntity(
+    val category: String,
+    /** "2026-12" */
+    val month: String,
+    val level: Int,
+    val sentAtMillis: Long,
+)
+
+data class CategorySpend(val category: String, val totalPaise: Long)
+
 /** Totals for one month of spending. */
 data class SpendTotal(val count: Int, val totalPaise: Long?)
+
+/** A budget step just crossed, ready to show as a notification. */
+data class BudgetAlert(val category: String, val level: Int, val spentPaise: Long, val budgetPaise: Long)
+
+/** One budget with this month's spend against it, for the Budgets screen. */
+data class BudgetProgress(val category: String, val budgetPaise: Long, val spentPaise: Long, val edited: Boolean)
