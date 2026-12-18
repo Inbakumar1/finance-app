@@ -48,7 +48,7 @@ class CrashLog(private val context: Context) {
         val exit = lastUnexpectedExit()
         if (own == null && exit == null) return null
         return buildString {
-            appendLine("Finance app report (no amounts, names or account numbers)")
+            appendLine("Aagaaru app report (no amounts, names or account numbers)")
             if (own == null) appendLine(deviceLine())
             exit?.let { appendLine(it) }
             own?.let { append(it) }

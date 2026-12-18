@@ -46,8 +46,8 @@ class AppSmokeTest {
      * starts soon after another may find it already open.
      */
     private fun openApp() {
-        compose.waitUntil(10_000) { has("Finance is locked") || has("No transactions yet") }
-        if (has("Finance is locked")) compose.onNodeWithText("Continue without a lock").performClick()
+        compose.waitUntil(10_000) { has("Aagaaru is locked") || has("No transactions yet") }
+        if (has("Aagaaru is locked")) compose.onNodeWithText("Continue without a lock").performClick()
         waitFor("No transactions yet")
     }
 
@@ -66,7 +66,7 @@ class AppSmokeTest {
         compose.onAllNodesWithText("Today").onFirst().performClick()
         compose.onNodeWithText("Import backup file").performClick()
         waitFor("Choose backup file")
-        compose.onAllNodesWithText("Finance is locked").assertCountEquals(0)
+        compose.onAllNodesWithText("Aagaaru is locked").assertCountEquals(0)
     }
 
     /** Types into the add-bill form on a real device, saves, then deletes it again. */

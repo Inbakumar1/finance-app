@@ -118,7 +118,7 @@ class MainActivity : FragmentActivity() {
                             report = report,
                             onCopy = {
                                 val clipboard = getSystemService(ClipboardManager::class.java)
-                                clipboard?.setPrimaryClip(ClipData.newPlainText("Finance report", report))
+                                clipboard?.setPrimaryClip(ClipData.newPlainText("Aagaaru report", report))
                                 Toast.makeText(this, "Report copied. Paste it to Claude.", Toast.LENGTH_LONG).show()
                                 crashLog.dismiss()
                                 crashReport.value = null
@@ -147,7 +147,7 @@ class MainActivity : FragmentActivity() {
 private fun CrashReportDialog(report: String, onCopy: () -> Unit, onLater: () -> Unit) {
     AlertDialog(
         onDismissRequest = onLater,
-        title = { Text("Finance closed unexpectedly") },
+        title = { Text("Aagaaru closed unexpectedly") },
         text = {
             Text(
                 "A short report says where it stopped. It has no amounts, names or account numbers. " +

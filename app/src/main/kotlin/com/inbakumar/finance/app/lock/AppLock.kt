@@ -37,7 +37,7 @@ class AppLock(activity: FragmentActivity, onSuccess: () -> Unit, onError: (Strin
     fun show() {
         prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
-                .setTitle("Unlock Finance")
+                .setTitle("Unlock Aagaaru")
                 .setSubtitle("Use your fingerprint or phone PIN")
                 .setAllowedAuthenticators(authenticators)
                 .build(),

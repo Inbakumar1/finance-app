@@ -29,7 +29,7 @@ fun LockScreen(lockAvailable: Boolean, message: String?, onUnlock: () -> Unit, o
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
-        Text("Finance is locked", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+        Text("Aagaaru is locked", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         if (lockAvailable) {
             if (message != null) {
                 Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)

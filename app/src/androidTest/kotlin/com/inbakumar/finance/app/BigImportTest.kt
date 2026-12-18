@@ -83,8 +83,8 @@ class BigImportTest {
 
     @Test
     fun importsAFullSizeBackupThroughThePickerAndOpensEveryScreen() {
-        compose.waitUntil(15_000) { has("Finance is locked") || has("No transactions yet") }
-        if (has("Finance is locked")) compose.onNodeWithText("Continue without a lock").performClick()
+        compose.waitUntil(15_000) { has("Aagaaru is locked") || has("No transactions yet") }
+        if (has("Aagaaru is locked")) compose.onNodeWithText("Continue without a lock").performClick()
         waitFor("No transactions yet")
         compose.onNodeWithText("Import backup file").performClick()
         waitFor("Choose backup file")
