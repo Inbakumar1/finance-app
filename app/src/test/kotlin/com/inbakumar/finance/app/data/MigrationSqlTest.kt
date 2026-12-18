@@ -1,7 +1,6 @@
 package com.inbakumar.finance.app.data
 
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 
@@ -14,7 +13,7 @@ class MigrationSqlTest {
 
     private fun exportedCreateSql(version: Int): Set<String> {
         val file = File(schemaDir, "$version.json")
-        assumeTrue("schema $version.json not committed yet", file.exists())
+        assertTrue("schema $version.json missing at ${file.absolutePath}", file.exists())
         val json = file.readText()
         val createSql = Regex("\"createSql\": \"((?:[^\"\\\\]|\\\\.)*)\"")
         // Each entity block starts at its tableName; its createSql lines use ${TABLE_NAME}.
