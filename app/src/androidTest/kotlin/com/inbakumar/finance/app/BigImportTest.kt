@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -106,7 +107,11 @@ class BigImportTest {
         waitFor("Bills"); scrollAll()
         tab("Budgets")
         waitFor("Set budgets from history")
-        compose.waitForIdle()
+        // The button turns on once the screen has counted the imported spends; wait for that.
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithText("Set budgets from history").fetchSemanticsNodes()
+                .any { !it.config.contains(SemanticsProperties.Disabled) }
+        }
         compose.onNodeWithText("Set budgets from history").assertIsEnabled().performClick()
         try {
             compose.waitUntil(20_000) { has("of ₹") || has("Not enough history") }
