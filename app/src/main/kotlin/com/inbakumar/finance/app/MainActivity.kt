@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -33,6 +34,7 @@ import com.inbakumar.finance.app.ui.FinanceViewModel
 import com.inbakumar.finance.app.lock.AppLock
 import com.inbakumar.finance.app.ui.ImportScreen
 import com.inbakumar.finance.app.ui.LockScreen
+import com.inbakumar.finance.app.ui.ReportScreen
 import com.inbakumar.finance.app.ui.ReviewScreen
 import com.inbakumar.finance.app.ui.TodayScreen
 import java.time.ZoneId
@@ -91,6 +93,7 @@ private fun MainContent(zone: ZoneId) {
     val importUi by vm.importUi.collectAsStateWithLifecycle()
     val review by vm.review.collectAsStateWithLifecycle()
     val budgets by vm.budgets.collectAsStateWithLifecycle()
+    val report by vm.report.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
     Scaffold(
@@ -108,6 +111,12 @@ private fun MainContent(zone: ZoneId) {
                     onClick = { tab = 3 },
                     icon = { Icon(Icons.Filled.ShoppingCart, contentDescription = null) },
                     label = { Text("Budgets") },
+                )
+                NavigationBarItem(
+                    selected = tab == 4,
+                    onClick = { tab = 4 },
+                    icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) },
+                    label = { Text("Report") },
                 )
                 NavigationBarItem(
                     selected = tab == 2,
@@ -138,6 +147,13 @@ private fun MainContent(zone: ZoneId) {
                 onSuggest = vm::suggestBudgets,
                 onSave = vm::setBudget,
                 onRemove = vm::removeBudget,
+                modifier = Modifier.padding(padding),
+            )
+            4 -> ReportScreen(
+                state = report,
+                hasTransactions = today.transactionCount > 0,
+                onOpen = { vm.loadReport() },
+                onMonth = vm::loadReport,
                 modifier = Modifier.padding(padding),
             )
             2 -> ReviewScreen(

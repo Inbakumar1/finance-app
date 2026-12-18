@@ -7,6 +7,8 @@ import com.inbakumar.finance.core.budget.BudgetPlanner
 import com.inbakumar.finance.core.budget.alertLevel
 import com.inbakumar.finance.core.dedupe.DuplicateDetector
 import com.inbakumar.finance.core.importer.BackupCsvImporter
+import com.inbakumar.finance.core.report.MonthReport
+import com.inbakumar.finance.core.report.MonthReporter
 import java.io.BufferedReader
 import java.io.InputStream
 import java.io.InputStreamReader
@@ -150,6 +152,25 @@ class FinanceRepository(
                 if (inserted == -1L) null else BudgetAlert(b.category, level, used, b.monthlyPaise)
             }
         }
+
+    /**
+     * Explains [month]: what went over budget, what rose against a typical month and which
+     * merchants drove it (see MonthReporter). Budgets compared are the ones set now.
+     */
+    suspend fun monthReport(month: YearMonth, nowMillis: Long = System.currentTimeMillis()): MonthReport =
+        withContext(Dispatchers.IO) {
+            val database = database()
+            val (from, to) = reportRange(month, zone)
+            val spends = database.transactions().spendsBetween(SPEND_KINDS, from, to).map { it.toModel() }
+            val budgets = database.budgets().allNow().associate { it.category to it.monthlyPaise }
+            val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+            MonthReporter(zone).report(spends, month, today, budgets)
+        }
+
+    /** The month of the oldest counted spend, or null with none. */
+    suspend fun oldestSpendMonth(): YearMonth? = withContext(Dispatchers.IO) {
+        database().transactions().oldestSpendMillis(SPEND_KINDS)?.let { YearMonth.from(Instant.ofEpochMilli(it).atZone(zone)) }
+    }
 
     private companion object {
         const val CHUNK = 1_000

@@ -14,7 +14,11 @@ import com.inbakumar.finance.app.data.ImportEntity
 import com.inbakumar.finance.app.data.SPEND_KINDS
 import com.inbakumar.finance.app.data.TransactionEntity
 import com.inbakumar.finance.app.data.monthRange
+import com.inbakumar.finance.core.report.MonthReport
 import java.time.Instant
+import java.time.YearMonth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -46,6 +50,14 @@ data class BudgetsState(
 data class ReviewState(
     val pending: List<DuplicatePairWithSpends> = emptyList(),
     val decided: List<DuplicatePairWithSpends> = emptyList(),
+)
+
+data class ReportState(
+    val month: YearMonth? = null,
+    val earliest: YearMonth? = null,
+    val loading: Boolean = false,
+    val report: MonthReport? = null,
+    val error: String? = null,
 )
 
 sealed interface ImportUi {
@@ -160,6 +172,29 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             val message = runCatching { block() }.getOrElse { it.message ?: "That didn't work." }
             budgetWork.value = false to message
             checkBudgets()
+        }
+    }
+
+    private val _report = MutableStateFlow(ReportState())
+    val report: StateFlow<ReportState> = _report.asStateFlow()
+    private var reportJob: Job? = null
+
+    /**
+     * Builds the report for [month], or for last month when none is picked yet. Called when the
+     * Report tab opens, so it always reflects the latest import and duplicate decisions.
+     */
+    fun loadReport(month: YearMonth? = _report.value.month) {
+        val current = YearMonth.now(repository.zone)
+        val target = (month ?: current.minusMonths(1)).let { if (it.isAfter(current)) current else it }
+        _report.value = _report.value.copy(month = target, loading = true, error = null)
+        reportJob?.cancel()
+        reportJob = viewModelScope.launch {
+            runCatching { repository.oldestSpendMonth() to repository.monthReport(target) }
+                .onSuccess { (earliest, r) -> _report.value = ReportState(target, earliest, false, r, null) }
+                .onFailure {
+                    if (it is CancellationException) throw it // a newer month was picked
+                    _report.value = _report.value.copy(loading = false, error = "The report could not be made.")
+                }
         }
     }
 

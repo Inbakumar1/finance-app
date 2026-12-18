@@ -7,6 +7,7 @@ import com.inbakumar.finance.core.model.CategoryRule
 import com.inbakumar.finance.core.model.Transaction
 import com.inbakumar.finance.core.model.TxnKind
 import java.time.Instant
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -68,6 +69,14 @@ fun monthRange(now: Instant, zone: ZoneId): Pair<Long, Long> {
     val start = ZonedDateTime.ofInstant(now, zone).toLocalDate().withDayOfMonth(1).atStartOfDay(zone)
     return start.toInstant().toEpochMilli() to start.plusMonths(1).toInstant().toEpochMilli()
 }
+
+/**
+ * The time span a report on [month] needs: from the start of the month [lookbackMonths] before it
+ * (for "typical") to the start of the month after. Start inclusive, end exclusive.
+ */
+fun reportRange(month: YearMonth, zone: ZoneId, lookbackMonths: Int = 6): Pair<Long, Long> =
+    month.minusMonths(lookbackMonths.toLong()).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli() to
+        month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
 
 /**
  * Turns the detector's pairs into rows that point at saved transactions. [idsBySourceRow] maps each

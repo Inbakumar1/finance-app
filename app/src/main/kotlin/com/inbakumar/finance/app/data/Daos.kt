@@ -46,6 +46,10 @@ interface TransactionDao {
     )
     suspend fun spendByCategoryNow(spendKinds: List<String>, fromMillis: Long, toMillis: Long): List<CategorySpend>
 
+    /** When the oldest counted spend happened, or null with none. Sets how far back the report can go. */
+    @Query("SELECT MIN(timeMillis) FROM transactions WHERE excluded = 0 AND kind IN (:spendKinds)")
+    suspend fun oldestSpendMillis(spendKinds: List<String>): Long?
+
     @Query("UPDATE transactions SET excluded = :excluded WHERE id = :id")
     suspend fun setExcluded(id: Long, excluded: Boolean)
 }
