@@ -30,3 +30,8 @@ One entry per gate. Each entry lists the date, the gate, the numbers measured an
   Run 50356022845: API 34, 35, 36 all pass (import ~3 s); 16 KB-page phone (API 35): import passed, budget step timed out
   while Google Play services crashed on the image (not this app); the same test passed fully on that image in run 50352145815.
 - Native libraries are 16 KB aligned. App name: Aagaaru (package and signing key unchanged).
+
+## 2026-12-18 — Way of working (Apple design + Google quality, mapped to TPS)
+- Jidoka: installable APK now comes only from the `install-build` job, which needs build and device tests to pass.
+- Poka-yoke: Kotlin warnings are errors (app and core); lint errors stop the build.
+- Kaizen and DORA: docs/RELEASES.md logs each release, problems on Don's phone and time to restore.

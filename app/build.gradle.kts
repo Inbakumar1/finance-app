@@ -33,8 +33,8 @@ android {
     }
 
     lint {
-        // Report everything; CI prints the report for review.
-        abortOnError = false
+        // Report everything; CI prints the report for review. A lint error stops the build.
+        abortOnError = true
         warningsAsErrors = false
         checkDependencies = false
         textReport = true
@@ -70,7 +70,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+    // Poka-yoke: any compiler warning stops the build.
+    kotlinOptions { jvmTarget = "17"; allWarningsAsErrors = true }
     buildFeatures { compose = true }
 }
 

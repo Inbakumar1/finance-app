@@ -69,12 +69,12 @@ jobs:
           for f in $(grep -l "<failure" app/build/test-results/testDebugUnitTest/*.xml 2>/dev/null); do
             echo "== $f"; grep -A15 "<failure" "$f" | head -40
           done
-      # A test build Don can install by hand. Debug-signed; kept 14 days in this private repo.
+      # Candidate build: it becomes installable only after the device tests pass (job "install-build").
       - uses: actions/upload-artifact@v4
         with:
-          name: finance-debug-apk
+          name: apk-candidate
           path: app/build/outputs/apk/debug/*.apk
-          retention-days: 14
+          retention-days: 2
           if-no-files-found: error
       # Room's exported database layouts, so each migration can be checked against them.
       - uses: actions/upload-artifact@v4
@@ -148,3 +148,19 @@ jobs:
             echo "== $f"; grep -o 'tests="[0-9]*" failures="[0-9]*"\|<testcase name="[^"]*"\|<failure[^>]*>' "$f" | head -40
             grep -A20 "<failure" "$f" | head -60
           done
+
+  # Jidoka: the installable build exists only when every check above passed.
+  install-build:
+    needs: [build, device-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-candidate
+          path: apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finance-debug-apk
+          path: apk/*.apk
+          retention-days: 14
+          if-no-files-found: error
