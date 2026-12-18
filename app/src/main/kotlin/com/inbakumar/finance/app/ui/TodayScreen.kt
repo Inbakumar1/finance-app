@@ -1,5 +1,7 @@
 package com.inbakumar.finance.app.ui
 
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,7 +36,16 @@ fun TodayScreen(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item { LargeTitle("Today") }
+        item {
+            Row(
+                Modifier.fillMaxWidth().padding(end = 20.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                LargeTitle("Today")
+                BrandTile()
+            }
+        }
 
         when {
             state.error != null -> item { Group { GroupRow(state.error, "", divider = false) } }
@@ -57,6 +68,14 @@ fun TodayScreen(
                     Group {
                         Column(Modifier.padding(16.dp)) {
                             Text(rupees(state.monthSpendPaise), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                            // Signature moment: how this month is going against your usual, without working it out.
+                            state.pace?.let { p ->
+                                Text(
+                                    p.text,
+                                    color = when (p.good) { true -> aagaaru.good; false -> aagaaru.outflow; null -> MaterialTheme.colorScheme.onSurfaceVariant },
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                            }
                             Text(
                                 "${state.monthSpendCount} spends",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

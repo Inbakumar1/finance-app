@@ -31,8 +31,8 @@ import java.util.Locale
 
 private val monthName = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)
 private val dayMonth = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
-private val Red = Color(0xFFD93025)
-private val Green = Color(0xFF1E8E3E)
+private val Red: Color @Composable get() = aagaaru.outflow
+private val Green: Color @Composable get() = aagaaru.good
 
 /** "What went wrong": one month explained against budgets and a typical month. */
 @Composable

@@ -65,6 +65,7 @@ object SampleData {
         recentSpends = recent,
         lastImport = ImportEntity(1, now - 2 * DAY, 1_300, 1_234, 40, 12, 20, 3, 7),
         pendingDuplicates = 7, nextBill = bills[0],
+        pace = Pace("₹3,200 less than your usual by the 18th", true),
     )
 
     val budgets = BudgetsState(

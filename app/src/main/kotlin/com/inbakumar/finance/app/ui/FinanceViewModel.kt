@@ -44,7 +44,32 @@ data class TodayState(
     val pendingDuplicates: Int = 0,
     val nextBill: BillEntity? = null,
     val error: String? = null,
+    /** This month against the usual pace, e.g. "₹3,200 less than your usual by the 18th". */
+    val pace: Pace? = null,
 )
+
+/** [good] is true for less than usual, false for more, null for about usual. */
+data class Pace(val text: String, val good: Boolean?)
+
+/** One line on how this month is going against the usual for the same days; null without 3 months of history. */
+fun paceOf(r: MonthReport): Pace? {
+    if (r.isComplete || r.historyMonths < 3 || r.typicalTotalPaise <= 0) return null
+    val diff = r.totalPaise - r.typicalTotalPaise
+    val by = "by the " + ordinal(r.throughDay)
+    return when {
+        kotlin.math.abs(diff) * 50 < r.typicalTotalPaise -> Pace("About your usual $by", null)
+        diff < 0 -> Pace("${rupeesWhole(-diff)} less than your usual $by", true)
+        else -> Pace("${rupeesWhole(diff)} more than your usual $by", false)
+    }
+}
+
+fun ordinal(n: Int): String = n.toString() + when {
+    n % 100 in 11..13 -> "th"
+    n % 10 == 1 -> "st"
+    n % 10 == 2 -> "nd"
+    n % 10 == 3 -> "rd"
+    else -> "th"
+}
 
 data class BillsState(
     val bills: List<BillEntity> = emptyList(),
@@ -84,6 +109,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     private val database = MutableStateFlow<FinanceDatabase?>(null)
     private val openError = MutableStateFlow<String?>(null)
 
+    private val pace = MutableStateFlow<Pace?>(null)
     private val _importUi = MutableStateFlow<ImportUi>(ImportUi.Idle)
     val importUi: StateFlow<ImportUi> = _importUi.asStateFlow()
 
@@ -114,6 +140,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+        .combine(pace) { state, p -> state.copy(pace = p) }
         .orOnError(TodayState(loading = false, error = "This screen could not be loaded."), "Today screen")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayState())
 
@@ -180,6 +207,9 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     /** Called after anything that can move a budget or a bill, and when the app opens. */
     fun checkBudgets() {
         viewModelScope.launch {
+            pace.value = runCatching { paceOf(repository.monthReport(YearMonth.now(repository.zone))) }
+                .onFailure { crashLog.record("Today pace not worked out", it) }
+                .getOrNull()
             // A notification that cannot be posted must never close the app.
             runCatching { BudgetNotifier.post(getApplication<Application>(), repository.newBudgetAlerts()) }
                 .onFailure { crashLog.record("Budget alert not posted", it) }

@@ -1,5 +1,8 @@
 package com.inbakumar.finance.app.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -94,6 +97,7 @@ fun ImportScreen(
             }
             is ImportUi.Done -> {
                 val s = importUi.summary
+                item { ImportedReveal(s.transactions) }
                 item { SectionLabel("Imported ${longDate(s.importedAtMillis, zone)}") }
                 item {
                     Group {
@@ -124,5 +128,20 @@ fun ImportScreen(
             },
             dismissButton = { TextButton(onClick = { confirmReplace = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/**
+ * Signature moment: the count of spends rises once to the total, then the line that matters:
+ * all of it is now encrypted on this phone. Follows the phone's animation setting.
+ */
+@Composable
+private fun ImportedReveal(transactions: Int) {
+    var started by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { started = true }
+    val shown by animateIntAsState(if (started) transactions else 0, tween(durationMillis = 900), label = "count")
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("%,d spends".format(shown), style = MaterialTheme.typography.headlineMedium, color = aagaaru.good)
+        Text("Encrypted on this phone. Nothing was sent anywhere.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

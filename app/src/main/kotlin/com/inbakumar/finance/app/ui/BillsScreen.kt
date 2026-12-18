@@ -1,5 +1,8 @@
 package com.inbakumar.finance.app.ui
 
+import java.time.format.TextStyle
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -46,8 +49,8 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 private val dueFormat = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
-private val BillRed = Color(0xFFFF3B30)
-private val BillAmber = Color(0xFFFF9F0A)
+private val BillRed: Color @Composable get() = aagaaru.outflow
+private val BillAmber: Color @Composable get() = aagaaru.warn
 private const val RECENT_PAID_DAYS = 7L
 
 /** Upcoming bills with a Paid button, Don's own bills, and the switched-off ones. Reminds only; never pays. */
@@ -84,6 +87,19 @@ fun BillsScreen(
         item { LargeTitle("Bills") }
 
         state.message?.let { msg -> item { Hint(msg, BillRed) } }
+
+        // Signature moment: when nothing is left to pay this month, say so.
+        val monthEnd = today.withDayOfMonth(today.lengthOfMonth())
+        if (active.isNotEmpty() && recentlyPaid.isNotEmpty() && active.none { LocalDate.ofEpochDay(it.nextDueEpochDay) <= monthEnd }) {
+            item {
+                Text(
+                    "All bills paid for ${today.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = aagaaru.good,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 4.dp),
+                )
+            }
+        }
 
         if (active.isEmpty()) {
             item {
@@ -225,7 +241,8 @@ private fun BillRow(b: BillEntity, today: LocalDate, onClick: () -> Unit, onPaid
                 )
             }
         }
-        TextButton(onClick = onPaid) { Text("Paid") }
+        val haptic = LocalHapticFeedback.current
+        TextButton(onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onPaid() }) { Text("Paid") }
     }
 }
 

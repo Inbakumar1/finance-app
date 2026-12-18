@@ -38,8 +38,8 @@ import androidx.compose.ui.unit.sp
 import com.inbakumar.finance.app.budget.BudgetNotifier
 import com.inbakumar.finance.app.data.BudgetProgress
 
-private val Amber = Color(0xFFFF9F0A)
-private val Red = Color(0xFFFF3B30)
+private val Amber: Color @Composable get() = aagaaru.warn
+private val Red: Color @Composable get() = aagaaru.outflow
 
 @Composable
 fun BudgetsScreen(

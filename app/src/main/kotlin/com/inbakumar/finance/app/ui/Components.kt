@@ -1,5 +1,6 @@
 package com.inbakumar.finance.app.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -7,6 +8,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -15,7 +18,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
+import com.inbakumar.finance.app.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.inbakumar.finance.core.model.Money
@@ -28,8 +33,7 @@ import java.util.Locale
 fun LargeTitle(text: String) {
     Text(
         text,
-        fontSize = 34.sp,
-        fontWeight = FontWeight.Bold,
+        style = MaterialTheme.typography.headlineLarge,
         modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
     )
 }
@@ -38,7 +42,8 @@ fun LargeTitle(text: String) {
 fun SectionLabel(text: String) {
     Text(
         text.uppercase(),
-        fontSize = 13.sp,
+        style = MaterialTheme.typography.bodySmall,
+        letterSpacing = 0.4.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 32.dp, top = 8.dp),
     )
@@ -51,7 +56,7 @@ fun Group(content: @Composable ColumnScope.() -> Unit) {
         modifier = Modifier
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)),
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(Space.cardCorner)),
         content = content,
     )
 }
@@ -66,23 +71,33 @@ fun GroupRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth()
+            .heightIn(min = Space.minTouch)
             .let { if (onClick != null) it.clickable(onClick = onClick) else it }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, maxLines = 1)
             if (subtitle != null) {
-                Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1)
+                Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
         }
         Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp))
     }
-    if (divider) HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.background)
+    if (divider) HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/** The app icon as a rounded tile, for screen headers. */
+@Composable
+fun BrandTile(size: Dp = 34.dp) {
+    Image(painterResource(R.drawable.ic_brand_tile), contentDescription = null, modifier = Modifier.size(size))
 }
 
 fun rupees(paise: Long): String = Money.format(paise)
+
+/** Whole rupees for headlines: ₹3,200 rather than ₹3,200.00. */
+fun rupeesWhole(paise: Long): String = Money.format(paise / 100 * 100).removeSuffix(".00")
 
 private val shortDate = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 private val longDate = DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a", Locale.ENGLISH)

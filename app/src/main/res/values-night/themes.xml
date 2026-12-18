@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Aagaaru" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/aagaaru_ground</item>
+    </style>
+    <color name="aagaaru_ground">#FF0F1012</color>
+</resources>

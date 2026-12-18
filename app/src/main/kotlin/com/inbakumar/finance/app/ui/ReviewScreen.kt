@@ -43,6 +43,17 @@ fun ReviewScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item { LargeTitle("Review") }
+        // Signature moment: once every pair is decided, say so plainly.
+        if (state.pending.isEmpty() && state.decided.isNotEmpty()) {
+            item {
+                Text(
+                    "All clear",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = aagaaru.good,
+                    modifier = Modifier.padding(start = 20.dp),
+                )
+            }
+        }
         item {
             Text(
                 if (state.pending.isEmpty()) "Nothing to review." else "${state.pending.size} possible duplicates left",

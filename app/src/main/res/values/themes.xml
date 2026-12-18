@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ivory ground while the app starts, so there is no white flash before the first screen. -->
+    <style name="Theme.Aagaaru" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/aagaaru_ground</item>
+    </style>
+    <color name="aagaaru_ground">#FFF6F3EC</color>
+</resources>
