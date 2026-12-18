@@ -76,6 +76,12 @@ class BackupCsvImporterTest {
         assertEquals(12_345, Money.parsePaise("123.45"))
         assertEquals(-4_500, Money.parsePaise("-45"))
         assertEquals(null, Money.parsePaise("abc"))
-        assertEquals("₹1499.00", Money.format(149_900))
+        assertEquals("₹1,499.00", Money.format(149_900))
+        assertEquals("₹0.05", Money.format(5))
+        assertEquals("₹999.00", Money.format(99_900))
+        assertEquals("₹42,315.00", Money.format(4_231_500))
+        assertEquals("₹1,23,456.50", Money.format(12_345_650))
+        assertEquals("₹1,00,00,000.00", Money.format(1_000_000_000))
+        assertEquals("-₹2,500.00", Money.format(-250_000))
     }
 }

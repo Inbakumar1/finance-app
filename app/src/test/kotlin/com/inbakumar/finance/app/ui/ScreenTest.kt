@@ -103,32 +103,40 @@ class ScreenTest {
         assertEquals(1L, paid)
     }
 
+    // The text field's blinking cursor never lets Compose go idle under Robolectric,
+    // so these two tests drive the clock by hand.
+    private fun step() = compose.mainClock.advanceTimeBy(600)
+
     @Test fun addBillNeedsAValidDueDay() {
+        compose.mainClock.autoAdvance = false
         compose.setContent {
             FinanceTheme {
                 BillsScreen(BillsState(emptyList()), zone, true, {}, {}, { _, _, _, _, _ -> }, {}, {})
             }
         }
-        compose.onNodeWithText("Add a bill").performClick()
-        compose.onNodeWithText("Name").performTextInput("Water bill")
-        compose.onNodeWithText("Due day of the month (1 to 31)").performTextInput("35")
+        step()
+        compose.onNodeWithText("Add a bill").performClick(); step()
+        compose.onNodeWithText("Name").performTextInput("Water bill"); step()
+        compose.onNodeWithText("Due day of the month (1 to 31)").performTextInput("35"); step()
         compose.onNodeWithText("Save").assertIsNotEnabled()
         captureScreenRoboImage("build/outputs/roborazzi/11-add-bill-dialog.png")
     }
 
     @Test fun addBillSaves() {
+        compose.mainClock.autoAdvance = false
         var saved: List<Any?>? = null
         compose.setContent {
             FinanceTheme {
                 BillsScreen(BillsState(emptyList()), zone, true, {}, {}, { id, n, r, d, m -> saved = listOf(id, n, r, d, m) }, {}, {})
             }
         }
-        compose.onNodeWithText("Add a bill").performClick()
-        compose.onNodeWithText("Name").performTextInput("Water bill")
-        compose.onNodeWithText("Amount in rupees (optional)").performTextInput("450")
-        compose.onNodeWithText("Due day of the month (1 to 31)").performTextInput("7")
-        compose.onNodeWithText("3 months").performClick()
-        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+        step()
+        compose.onNodeWithText("Add a bill").performClick(); step()
+        compose.onNodeWithText("Name").performTextInput("Water bill"); step()
+        compose.onNodeWithText("Amount in rupees (optional)").performTextInput("450"); step()
+        compose.onNodeWithText("Due day of the month (1 to 31)").performTextInput("7"); step()
+        compose.onNodeWithText("3 months").performClick(); step()
+        compose.onNodeWithText("Save").assertIsEnabled().performClick(); step()
         assertEquals(listOf(null, "Water bill", 450L, 7, 3), saved)
     }
 

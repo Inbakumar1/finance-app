@@ -18,8 +18,19 @@ object Money {
         }
     }
 
+    /** "₹1,23,456.50": Indian grouping (last three digits, then pairs), always two decimals. */
     fun format(paise: Long): String {
-        val rupees = BigDecimal.valueOf(paise).movePointLeft(2)
-        return "₹" + rupees.setScale(2, RoundingMode.UNNECESSARY).toPlainString()
+        val sign = if (paise < 0) "-" else ""
+        val abs = BigDecimal.valueOf(paise).abs().movePointLeft(2).setScale(2, RoundingMode.UNNECESSARY).toPlainString()
+        val whole = abs.substringBefore('.')
+        val fraction = abs.substringAfter('.')
+        return sign + "₹" + groupIndian(whole) + "." + fraction
+    }
+
+    private fun groupIndian(digits: String): String {
+        if (digits.length <= 3) return digits
+        val head = digits.dropLast(3)
+        val pairs = head.reversed().chunked(2).joinToString(",").reversed()
+        return pairs + "," + digits.takeLast(3)
     }
 }
