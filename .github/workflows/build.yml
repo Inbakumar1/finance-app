@@ -21,3 +21,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       # :core tests use synthetic fixtures only. The runner has the Android SDK, so :app is included.
       - run: ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug --no-daemon
+      # A test build Don can install by hand. Debug-signed; kept 14 days in this private repo.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finance-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 14
+          if-no-files-found: error
