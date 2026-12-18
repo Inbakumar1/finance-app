@@ -1,0 +1,28 @@
+# Never commit real financial data
+*.csv
+*.xlsx
+*.xls
+*.db
+*.sqlite
+*.sqlcipher
+*.pdf
+backup*/
+exports/
+real-data/
+!test-fixtures/**/*.csv
+
+# Android / Gradle
+.gradle/
+build/
+local.properties
+*.keystore
+*.jks
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Secrets
+*.env
+secrets.properties
