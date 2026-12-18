@@ -16,7 +16,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -103,20 +102,8 @@ class ScreenTest {
         assertEquals(1L, paid)
     }
 
-    // Typing into a dialog's text field never lets Robolectric go idle, so the typing
-    // and saving are tested on the emulator (AppSmokeTest.addAndDeleteABill). Here we
-    // only open the empty form and take its picture.
-    @OptIn(ExperimentalRoborazziApi::class)
-    @Test fun addBillFormStartsWithSaveOff() {
-        compose.setContent {
-            FinanceTheme {
-                BillsScreen(BillsState(emptyList()), zone, true, {}, {}, { _, _, _, _, _ -> }, {}, {})
-            }
-        }
-        compose.onNodeWithText("Add a bill").performClick()
-        compose.onNodeWithText("Save").assertIsNotEnabled()
-        captureScreenRoboImage("build/outputs/roborazzi/11-add-bill-dialog.png")
-    }
+    // The add-bill form is a dialog that never lets Robolectric go idle, so it is tested
+    // on the emulator instead (AppSmokeTest.addAndDeleteABill).
 
     @Test fun sameSpendDecidesTheTopPair() {
         var decided: Pair<Long, Boolean>? = null
