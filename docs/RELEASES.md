@@ -9,8 +9,9 @@ Two numbers come from this log (Google's DORA measures):
 | --- | --- | --- | --- | --- | --- | --- |
 | 0.1.0 | 18 Dec 2026 | 50301410236 | First install: import, lock, duplicates, budgets, report, bills; fixed signing key | Yes: closed on "Choose backup file" (vivo phone, reported 22:45) | 0.1.1 | about 1 hour (installable at 23:44) |
 | 0.1.1 | 18 Dec 2026 | 50356022845 | Picker crash fixed (fragment 1.8.5); crash report; renamed Aagaaru; full-size import test on Android 14, 15, 16 | Not yet known | | |
+| 0.2.0 | 19 Dec 2026 | 50364801620 | Thick and thin app icon, Aagaaru design system (Inter on Apple sizes, light and dark), start-up screen, signature moments on Today, Import, Review and Bills | Not yet known | | |
 
-**So far:** 2 releases, 1 caused a problem (change failure rate 50%), time to restore about 1 hour.
+**So far:** 3 releases, 1 caused a problem (change failure rate 33%), time to restore about 1 hour.
 
 ## Rules for every release
 1. Every check passes before the build can be installed (jidoka): unit and screen tests, lint, device tests on Android 14, 15 and 16. The installable file only appears after all of them pass.
