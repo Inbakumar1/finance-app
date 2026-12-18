@@ -92,6 +92,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     // App lock: fingerprint or face, with the phone PIN as backup.
     implementation("androidx.biometric:biometric:1.1.0")
+    // biometric 1.1.0 pulls in fragment 1.2, whose FragmentActivity rejects the request codes the
+    // modern file picker uses ("Can only use lower 16 bits for requestCode"): that closed the app
+    // when "Choose backup file" was tapped. Fragment 1.3+ removed that check.
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
     // Twice-daily budget check that can alert even when the app is closed.
     implementation("androidx.work:work-runtime-ktx:2.10.0")
 
