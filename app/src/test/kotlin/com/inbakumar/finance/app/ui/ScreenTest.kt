@@ -1,6 +1,11 @@
 package com.inbakumar.finance.app.ui
 
 import android.app.Application
+import android.content.pm.ActivityInfo
+import androidx.activity.ComponentActivity
+import androidx.test.core.app.ApplicationProvider
+import org.junit.rules.ExternalResource
+import org.robolectric.Shadows
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -17,6 +22,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Rule
+import org.junit.rules.RuleChain
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -30,7 +36,10 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w393dp-h852dp-hdpi", application = Application::class)
 class ScreenTest {
-    @get:Rule val compose = createComposeRule()
+    private val compose = createComposeRule()
+
+    // The test screen host is registered here, so no test-only screen ships in the app Don installs.
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(RegisterHostActivity()).around(compose)
     private val zone = SampleData.zone
 
     private fun shot(name: String, content: @Composable () -> Unit) {
@@ -139,5 +148,16 @@ class ScreenTest {
         }
         compose.onNodeWithText("Continue without a lock").performClick()
         assertEquals(true, continued)
+    }
+}
+
+private class RegisterHostActivity : ExternalResource() {
+    override fun before() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val info = ActivityInfo().apply {
+            name = ComponentActivity::class.java.name
+            packageName = app.packageName
+        }
+        Shadows.shadowOf(app.packageManager).addOrUpdateActivity(info)
     }
 }
