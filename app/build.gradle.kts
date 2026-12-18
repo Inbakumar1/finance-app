@@ -38,8 +38,26 @@ android {
         textOutput = file("build/reports/lint.txt")
     }
 
+    // One fixed signing key, so a new build installs over the old one and keeps the data.
+    // CI writes the key from the repo secrets SIGNING_KEYSTORE_B64 and SIGNING_PASSWORD;
+    // without them (a fork, or before the secrets exist) builds fall back to a throwaway debug key.
+    val keystorePath = System.getenv("SIGNING_KEYSTORE_FILE")
+    val fixedKey = if (keystorePath != null && file(keystorePath).exists()) {
+        signingConfigs.create("fixed") {
+            storeFile = file(keystorePath)
+            storeType = "PKCS12"
+            storePassword = System.getenv("SIGNING_PASSWORD")
+            keyAlias = "finance"
+            keyPassword = System.getenv("SIGNING_PASSWORD")
+        }
+    } else null
+
     buildTypes {
+        debug {
+            if (fixedKey != null) signingConfig = fixedKey
+        }
         release {
+            if (fixedKey != null) signingConfig = fixedKey
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }

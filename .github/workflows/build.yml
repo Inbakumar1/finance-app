@@ -19,8 +19,27 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      # Writes the fixed signing key from repo secrets, if they exist, to a temp file outside the repo.
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/finance.p12"
+            echo "SIGNING_KEYSTORE_FILE=$RUNNER_TEMP/finance.p12" >> "$GITHUB_ENV"
+            echo "Fixed signing key found"
+          else
+            echo "No signing secrets yet: this build uses a throwaway debug key"
+          fi
       # :core tests use synthetic fixtures only. The runner has the Android SDK, so :app is included.
-      - run: ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
+      - env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
+      # Which key signed the test build: the fingerprint stays the same across builds once the secrets exist.
+      - name: Print signing certificate
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/*.apk | grep -E "Signer #1 certificate (DN|SHA-256)"
       # Android lint findings, for review (lint does not fail the build yet).
       - name: Print lint report
         if: always()
