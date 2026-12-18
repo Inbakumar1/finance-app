@@ -1,6 +1,7 @@
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -56,9 +57,17 @@ fun Group(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun GroupRow(title: String, value: String, subtitle: String? = null, divider: Boolean = true) {
+fun GroupRow(
+    title: String,
+    value: String,
+    subtitle: String? = null,
+    divider: Boolean = true,
+    onClick: (() -> Unit)? = null,
+) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth()
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -38,3 +38,11 @@ jobs:
       # Fails if the database layout changed without its schema file being committed.
       - name: Check Room schemas are committed
         run: git diff --exit-code -- app/schemas && test -z "$(git status --porcelain -- app/schemas)"
+      # When a new schema file is missing, print it so it can be copied into the repo.
+      - name: Print uncommitted Room schemas
+        if: failure()
+        run: |
+          for f in $(git status --porcelain -- app/schemas | awk '{print $2}'); do
+            [ -d "$f" ] && files=$(find "$f" -name '*.json') || files="$f"
+            for g in $files; do echo "SCHEMA_FILE $g"; base64 -w0 "$g"; echo; echo "SCHEMA_END"; done
+          done

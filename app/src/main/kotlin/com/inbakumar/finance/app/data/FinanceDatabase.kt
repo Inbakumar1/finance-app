@@ -18,8 +18,10 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         DuplicatePairEntity::class,
         BudgetEntity::class,
         BudgetAlertEntity::class,
+        BillEntity::class,
+        BillAlertEntity::class,
     ],
-    version = 3,
+    version = 4,
     // From version 3 the schema is exported (app/schemas) so each migration can be checked.
     exportSchema = true,
 )
@@ -29,6 +31,7 @@ abstract class FinanceDatabase : RoomDatabase() {
     abstract fun imports(): ImportDao
     abstract fun duplicates(): DuplicateDao
     abstract fun budgets(): BudgetDao
+    abstract fun bills(): BillDao
 
     companion object {
         const val FILE_NAME = "finance.db"
@@ -49,7 +52,7 @@ abstract class FinanceDatabase : RoomDatabase() {
                 // version change gets a real migration.
                 .fallbackToDestructiveMigrationFrom(1)
                 // Version 2 holds Don's duplicate decisions, so it is migrated, not rebuilt.
-                .addMigrations(MIGRATION_2_3)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                 .build()
         }
     }
@@ -66,5 +69,24 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
             "CREATE TABLE IF NOT EXISTS `budget_alerts` (`category` TEXT NOT NULL, `month` TEXT NOT NULL, " +
                 "`level` INTEGER NOT NULL, `sentAtMillis` INTEGER NOT NULL, PRIMARY KEY(`category`, `month`, `level`))",
         )
+    }
+}
+
+/** The SQL MIGRATION_3_4 runs; MigrationSqlTest checks it against the exported version 4 schema. */
+val MIGRATION_3_4_SQL = listOf(
+    "CREATE TABLE IF NOT EXISTS `bills` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `autoKey` TEXT, " +
+        "`name` TEXT NOT NULL, `billType` TEXT NOT NULL, `accountLast4` TEXT, `amountPaise` INTEGER, " +
+        "`intervalMonths` INTEGER NOT NULL, `dueDay` INTEGER NOT NULL, `nextDueEpochDay` INTEGER NOT NULL, " +
+        "`lastPaidDueEpochDay` INTEGER, `lastPaidAtMillis` INTEGER, `source` TEXT NOT NULL, " +
+        "`edited` INTEGER NOT NULL, `active` INTEGER NOT NULL, `updatedAtMillis` INTEGER NOT NULL)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS `index_bills_autoKey` ON `bills` (`autoKey`)",
+    "CREATE TABLE IF NOT EXISTS `bill_alerts` (`billId` INTEGER NOT NULL, `dueEpochDay` INTEGER NOT NULL, " +
+        "`step` INTEGER NOT NULL, `sentAtMillis` INTEGER NOT NULL, PRIMARY KEY(`billId`, `dueEpochDay`, `step`))",
+)
+
+/** Adds bills and the record of bill reminders sent. Bills fill in on the next backup import. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        MIGRATION_3_4_SQL.forEach(db::execSQL)
     }
 }

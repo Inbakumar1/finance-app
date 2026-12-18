@@ -123,3 +123,29 @@ interface BudgetDao {
     @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)
     suspend fun recordAlert(row: BudgetAlertEntity): Long
 }
+
+@Dao
+interface BillDao {
+    @Query("SELECT * FROM bills ORDER BY active DESC, nextDueEpochDay")
+    fun all(): Flow<List<BillEntity>>
+
+    @Query("SELECT * FROM bills WHERE active = 1 ORDER BY nextDueEpochDay LIMIT 1")
+    fun next(): Flow<BillEntity?>
+
+    @Query("SELECT * FROM bills")
+    suspend fun allNow(): List<BillEntity>
+
+    @Query("SELECT * FROM bills WHERE id = :id")
+    suspend fun get(id: Long): BillEntity?
+
+    @Insert suspend fun insert(row: BillEntity): Long
+
+    @androidx.room.Update suspend fun update(row: BillEntity)
+
+    @Query("DELETE FROM bills WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    /** Returns -1 when this reminder was already sent. */
+    @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)
+    suspend fun recordAlert(row: BillAlertEntity): Long
+}

@@ -1,5 +1,6 @@
 package com.inbakumar.finance.core.importer
 
+import com.inbakumar.finance.core.model.BillNotice
 import com.inbakumar.finance.core.model.BillReminder
 import com.inbakumar.finance.core.model.CategoryDef
 import com.inbakumar.finance.core.model.CategoryRule
@@ -41,6 +42,7 @@ class BackupCsvImporter(private val zone: ZoneId = ZoneId.of("Asia/Kolkata")) {
         val rules = ArrayList<CategoryRule>()
         val bills = ArrayList<BillReminder>()
         val categories = ArrayList<CategoryDef>()
+        val notices = ArrayList<BillNotice>()
         val report = ImportReport.Builder()
         var rowNo = 2
 
@@ -77,6 +79,19 @@ class BackupCsvImporter(private val zone: ZoneId = ZoneId.of("Asia/Kolkata")) {
                                 referenceNo = f("trxn#").ifEmpty { null },
                                 fromSms = f("template_id").isNotEmpty(),
                             )
+                            if (TxnKind.fromBackupCsv(type) == TxnKind.BILL) {
+                                notices += BillNotice(
+                                    sourceRow = rowNo,
+                                    billType = f("account_type").ifEmpty { "BILL" }.uppercase(),
+                                    bank = f("bank_name").ifEmpty { null },
+                                    accountLast4 = last4,
+                                    amountPaise = amount,
+                                    due = validMillis(f("bill_due_time_in_millis")),
+                                    paidAt = validMillis(f("bill_paid_time_in_millis")),
+                                    amountPaidPaise = Money.parsePaise(f("amount_paid")),
+                                    status = f("bill_status"),
+                                )
+                            }
                             report.typeCounts.merge(type, 1, Int::plus)
                         }
                     }
@@ -100,8 +115,11 @@ class BackupCsvImporter(private val zone: ZoneId = ZoneId.of("Asia/Kolkata")) {
                 else -> report.other++
             }
         }
-        return BackupImport(txns, rules, bills, categories, report.build(txns.size, rules.size, bills.size, categories.size))
+        return BackupImport(txns, rules, bills, categories, report.build(txns.size, rules.size, bills.size, categories.size), notices)
     }
+
+    private fun validMillis(text: String): Instant? =
+        text.toLongOrNull()?.takeIf { it >= MIN_VALID_MILLIS }?.let(Instant::ofEpochMilli)
 
     private fun parseTime(millis: String, date: String): Instant? {
         millis.toLongOrNull()?.let { if (it >= MIN_VALID_MILLIS) return Instant.ofEpochMilli(it) }
@@ -140,6 +158,8 @@ data class BackupImport(
     val billReminders: List<BillReminder>,
     val categories: List<CategoryDef>,
     val report: ImportReport,
+    /** Bill notices from SMS, with due dates; the source for bill reminders. */
+    val billNotices: List<BillNotice> = emptyList(),
 )
 
 data class ImportReport(

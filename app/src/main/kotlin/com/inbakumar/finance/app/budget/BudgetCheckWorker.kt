@@ -7,13 +7,20 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.inbakumar.finance.app.FinanceApp
+import com.inbakumar.finance.app.bills.BillNotifier
 import java.util.concurrent.TimeUnit
 
-/** Checks budgets twice a day so alerts arrive even when the app stays closed. Runs on the phone only. */
+/**
+ * Checks budgets and bills twice a day so alerts arrive even when the app stays closed. Runs on
+ * the phone only. Because it runs every 12 hours, a reminder can arrive up to 12 hours after its day starts.
+ */
 class BudgetCheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as FinanceApp
-        return runCatching { BudgetNotifier.post(app, app.repository.newBudgetAlerts()) }
+        return runCatching {
+            BudgetNotifier.post(app, app.repository.newBudgetAlerts())
+            BillNotifier.post(app, app.repository.newBillReminders(), app.repository.zone)
+        }
             .fold(onSuccess = { Result.success() }, onFailure = { Result.retry() })
     }
 

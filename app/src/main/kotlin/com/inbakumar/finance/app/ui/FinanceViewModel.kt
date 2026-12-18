@@ -6,7 +6,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.inbakumar.finance.app.FinanceApp
 import com.inbakumar.finance.app.data.FinanceDatabase
+import com.inbakumar.finance.app.bills.BillNotifier
 import com.inbakumar.finance.app.budget.BudgetNotifier
+import com.inbakumar.finance.app.data.BillEntity
 import com.inbakumar.finance.app.data.BUDGET_MANUAL
 import com.inbakumar.finance.app.data.BudgetProgress
 import com.inbakumar.finance.app.data.DuplicatePairWithSpends
@@ -38,7 +40,13 @@ data class TodayState(
     val recentSpends: List<TransactionEntity> = emptyList(),
     val lastImport: ImportEntity? = null,
     val pendingDuplicates: Int = 0,
+    val nextBill: BillEntity? = null,
     val error: String? = null,
+)
+
+data class BillsState(
+    val bills: List<BillEntity> = emptyList(),
+    val message: String? = null,
 )
 
 data class BudgetsState(
@@ -99,7 +107,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                             lastImport = latest,
                             pendingDuplicates = pendingDuplicates,
                         )
-                    }
+                    }.combine(db.bills().next()) { state, next -> state.copy(nextBill = next) }
                 }
             }
         }
@@ -157,11 +165,13 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         null
     }
 
-    /** Called after anything that can move a budget, and when the app opens. */
+    /** Called after anything that can move a budget or a bill, and when the app opens. */
     fun checkBudgets() {
         viewModelScope.launch {
             runCatching { repository.newBudgetAlerts() }
                 .onSuccess { BudgetNotifier.post(getApplication<Application>(), it) }
+            runCatching { repository.newBillReminders() }
+                .onSuccess { BillNotifier.post(getApplication<Application>(), it, repository.zone) }
         }
     }
 
@@ -171,6 +181,29 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val message = runCatching { block() }.getOrElse { it.message ?: "That didn't work." }
             budgetWork.value = false to message
+            checkBudgets()
+        }
+    }
+
+    private val billMessage = MutableStateFlow<String?>(null)
+
+    val bills: StateFlow<BillsState> = database
+        .flatMapLatest { db -> if (db == null) flowOf(emptyList<BillEntity>()) else db.bills().all() }
+        .combine(billMessage) { rows, message -> BillsState(rows, message) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BillsState())
+
+    fun markBillPaid(id: Long) = billWork { repository.markBillPaid(id) }
+    fun undoBillPaid(id: Long) = billWork { repository.undoBillPaid(id) }
+    fun stopBill(id: Long) = billWork { repository.stopBill(id) }
+    fun resumeBill(id: Long) = billWork { repository.resumeBill(id) }
+
+    /** [rupees] null means the amount is unknown. */
+    fun saveBill(id: Long?, name: String, rupees: Long?, dueDay: Int, intervalMonths: Int) =
+        billWork { repository.saveBill(id, name, rupees?.times(100), dueDay, intervalMonths) }
+
+    private fun billWork(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            billMessage.value = runCatching { block() }.fold({ null }, { it.message ?: "That didn't work." })
             checkBudgets()
         }
     }

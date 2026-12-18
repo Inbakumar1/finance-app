@@ -128,3 +128,45 @@ data class BudgetAlert(val category: String, val level: Int, val spentPaise: Lon
 
 /** One budget with this month's spend against it, for the Budgets screen. */
 data class BudgetProgress(val category: String, val budgetPaise: Long, val spentPaise: Long, val edited: Boolean)
+
+/**
+ * A bill to remind about. Auto bills come from the backup file's bill notices (see BillPlanner) and carry
+ * [autoKey]; Don's own bills have none. Paying happens in his bank or card app; this only reminds.
+ */
+@Entity(tableName = "bills", indices = [Index(value = ["autoKey"], unique = true)])
+data class BillEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val autoKey: String?,
+    val name: String,
+    val billType: String,
+    val accountLast4: String?,
+    /** Last bill's amount for auto bills, Don's figure for his own; null when unknown. */
+    val amountPaise: Long?,
+    val intervalMonths: Int,
+    val dueDay: Int,
+    val nextDueEpochDay: Long,
+    /** The due date Don last marked paid in the app, so Undo can put it back. */
+    val lastPaidDueEpochDay: Long?,
+    val lastPaidAtMillis: Long?,
+    val source: String,
+    /** Don changed it, so a new import leaves it alone. */
+    val edited: Boolean,
+    /** False when Don stopped reminders for it. */
+    val active: Boolean,
+    val updatedAtMillis: Long,
+)
+
+const val BILL_AUTO = "auto"
+const val BILL_MANUAL = "manual"
+
+/** One row per reminder sent, so each step (5 days, 2 days, due day) fires once per due date. */
+@Entity(tableName = "bill_alerts", primaryKeys = ["billId", "dueEpochDay", "step"])
+data class BillAlertEntity(
+    val billId: Long,
+    val dueEpochDay: Long,
+    val step: Int,
+    val sentAtMillis: Long,
+)
+
+/** A bill reminder ready to show as a notification. */
+data class BillDue(val billId: Long, val name: String, val dueEpochDay: Long, val amountPaise: Long?, val step: Int)

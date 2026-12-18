@@ -3,6 +3,9 @@ package com.inbakumar.finance.app.data
 import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
+import com.inbakumar.finance.core.bills.BillPlanner
+import com.inbakumar.finance.core.bills.RecurringBill
+import com.inbakumar.finance.core.bills.billReminderStep
 import com.inbakumar.finance.core.budget.BudgetPlanner
 import com.inbakumar.finance.core.budget.alertLevel
 import com.inbakumar.finance.core.dedupe.DuplicateDetector
@@ -13,6 +16,7 @@ import java.io.BufferedReader
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +49,8 @@ class FinanceRepository(
                 BackupCsvImporter(zone).import(utf8Reader(stream))
             } ?: error("The file could not be opened.")
             val pairs = DuplicateDetector().findPairs(parsed.transactions)
+            val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+            val plannedBills = BillPlanner(zone).plan(parsed.billNotices, today)
             val r = parsed.report
             val summary = ImportEntity(
                 importedAtMillis = nowMillis,
@@ -73,6 +79,7 @@ class FinanceRepository(
                 }
                 database.reference().insertBills(parsed.billReminders.map { it.toEntity(ORIGIN_IMPORT) })
                 database.reference().upsertCategories(parsed.categories.map { it.toEntity() })
+                syncAutoBills(database, plannedBills, nowMillis)
                 database.imports().insert(summary)
             }
             summary
@@ -150,6 +157,143 @@ class FinanceRepository(
                 val level = alertLevel(used, b.monthlyPaise) ?: return@mapNotNull null
                 val inserted = database.budgets().recordAlert(BudgetAlertEntity(b.category, month, level, nowMillis))
                 if (inserted == -1L) null else BudgetAlert(b.category, level, used, b.monthlyPaise)
+            }
+        }
+
+    /**
+     * Brings auto bills in line with a new import. Bills Don edited are left alone, and so is a
+     * due date he already marked paid in the app; auto bills that no longer show up are removed.
+     */
+    private suspend fun syncAutoBills(database: FinanceDatabase, planned: List<RecurringBill>, nowMillis: Long) {
+        val existing = database.bills().allNow().filter { it.autoKey != null }.associateBy { it.autoKey!! }
+        for (p in planned) {
+            val old = existing[p.key]
+            val nextDue = p.nextDue.toEpochDay()
+            if (old == null) {
+                database.bills().insert(
+                    BillEntity(
+                        autoKey = p.key, name = p.name, billType = p.billType, accountLast4 = p.accountLast4,
+                        amountPaise = p.lastAmountPaise, intervalMonths = p.intervalMonths, dueDay = p.dueDay,
+                        nextDueEpochDay = nextDue, lastPaidDueEpochDay = null, lastPaidAtMillis = null,
+                        source = BILL_AUTO, edited = false, active = true, updatedAtMillis = nowMillis,
+                    ),
+                )
+            } else if (!old.edited) {
+                val keepMark = old.lastPaidDueEpochDay != null && old.lastPaidDueEpochDay >= nextDue
+                database.bills().update(
+                    old.copy(
+                        name = p.name, billType = p.billType, accountLast4 = p.accountLast4, amountPaise = p.lastAmountPaise,
+                        intervalMonths = p.intervalMonths, dueDay = p.dueDay,
+                        nextDueEpochDay = if (keepMark) old.nextDueEpochDay else nextDue,
+                        updatedAtMillis = nowMillis,
+                    ),
+                )
+            }
+        }
+        val plannedKeys = planned.map { it.key }.toSet()
+        existing.values.filter { !it.edited && it.autoKey !in plannedKeys }.forEach { database.bills().delete(it.id) }
+    }
+
+    /** Marks the current due date paid and moves the bill to its next due date. Undo puts it back. */
+    suspend fun markBillPaid(id: Long, nowMillis: Long = System.currentTimeMillis()) {
+        val database = database()
+        database.withTransaction {
+            val b = database.bills().get(id) ?: return@withTransaction
+            val due = LocalDate.ofEpochDay(b.nextDueEpochDay)
+            database.bills().update(
+                b.copy(
+                    lastPaidDueEpochDay = b.nextDueEpochDay,
+                    lastPaidAtMillis = nowMillis,
+                    nextDueEpochDay = BillPlanner.advance(due, b.intervalMonths, b.dueDay).toEpochDay(),
+                    updatedAtMillis = nowMillis,
+                ),
+            )
+        }
+    }
+
+    suspend fun undoBillPaid(id: Long, nowMillis: Long = System.currentTimeMillis()) {
+        val database = database()
+        database.withTransaction {
+            val b = database.bills().get(id) ?: return@withTransaction
+            val paidDue = b.lastPaidDueEpochDay ?: return@withTransaction
+            database.bills().update(
+                b.copy(nextDueEpochDay = paidDue, lastPaidDueEpochDay = null, lastPaidAtMillis = null, updatedAtMillis = nowMillis),
+            )
+        }
+    }
+
+    /**
+     * Adds Don's own bill ([id] null) or changes one. A new bill is first due on [dueDay] this month,
+     * or next month if that day has passed. A changed bill keeps its current due month.
+     */
+    suspend fun saveBill(
+        id: Long?,
+        name: String,
+        amountPaise: Long?,
+        dueDay: Int,
+        intervalMonths: Int,
+        nowMillis: Long = System.currentTimeMillis(),
+    ) {
+        require(name.isNotBlank()) { "Give the bill a name." }
+        require(dueDay in 1..31) { "The due day must be between 1 and 31." }
+        require(intervalMonths in 1..12) { "A bill repeats every 1 to 12 months." }
+        require(amountPaise == null || amountPaise > 0) { "The amount must be more than zero." }
+        val database = database()
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        database.withTransaction {
+            val old = id?.let { database.bills().get(it) }
+            if (old == null) {
+                var first = YearMonth.from(today).let { it.atDay(minOf(dueDay, it.lengthOfMonth())) }
+                if (first.isBefore(today)) first = BillPlanner.advance(first, 1, dueDay)
+                database.bills().insert(
+                    BillEntity(
+                        autoKey = null, name = name.trim(), billType = "OWN", accountLast4 = null, amountPaise = amountPaise,
+                        intervalMonths = intervalMonths, dueDay = dueDay, nextDueEpochDay = first.toEpochDay(),
+                        lastPaidDueEpochDay = null, lastPaidAtMillis = null, source = BILL_MANUAL, edited = true,
+                        active = true, updatedAtMillis = nowMillis,
+                    ),
+                )
+            } else {
+                val month = YearMonth.from(LocalDate.ofEpochDay(old.nextDueEpochDay))
+                database.bills().update(
+                    old.copy(
+                        name = name.trim(), amountPaise = amountPaise, dueDay = dueDay, intervalMonths = intervalMonths,
+                        nextDueEpochDay = month.atDay(minOf(dueDay, month.lengthOfMonth())).toEpochDay(),
+                        edited = true, updatedAtMillis = nowMillis,
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Stops reminders. Don's own bills are deleted; found bills are kept switched off so an import doesn't bring them back. */
+    suspend fun stopBill(id: Long, nowMillis: Long = System.currentTimeMillis()) {
+        val database = database()
+        database.withTransaction {
+            val b = database.bills().get(id) ?: return@withTransaction
+            if (b.source == BILL_MANUAL) database.bills().delete(id)
+            else database.bills().update(b.copy(active = false, edited = true, updatedAtMillis = nowMillis))
+        }
+    }
+
+    suspend fun resumeBill(id: Long, nowMillis: Long = System.currentTimeMillis()) {
+        val database = database()
+        val b = database.bills().get(id) ?: return
+        database.bills().update(b.copy(active = true, updatedAtMillis = nowMillis))
+    }
+
+    /**
+     * Bills that reached a reminder step (5 days, 2 days, due day) and haven't had it yet.
+     * Each step is recorded as sent before it is returned, so it fires once per due date.
+     */
+    suspend fun newBillReminders(nowMillis: Long = System.currentTimeMillis()): List<BillDue> =
+        withContext(Dispatchers.IO) {
+            val database = database()
+            val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+            database.bills().allNow().filter { it.active }.mapNotNull { b ->
+                val step = billReminderStep(today, LocalDate.ofEpochDay(b.nextDueEpochDay)) ?: return@mapNotNull null
+                val inserted = database.bills().recordAlert(BillAlertEntity(b.id, b.nextDueEpochDay, step, nowMillis))
+                if (inserted == -1L) null else BillDue(b.id, b.name, b.nextDueEpochDay, b.amountPaise, step)
             }
         }
 

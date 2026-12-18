@@ -26,6 +26,7 @@ fun TodayScreen(
     zone: ZoneId,
     onImport: () -> Unit,
     onReview: () -> Unit,
+    onBills: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val cards = remember { RewardRuleLoader.bundledDraft().cards }
@@ -60,6 +61,19 @@ fun TodayScreen(
                                 "${state.monthSpendCount} spends",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 13.sp,
+                            )
+                        }
+                    }
+                }
+                state.nextBill?.let { bill ->
+                    item {
+                        Group {
+                            GroupRow(
+                                title = "Next bill: ${bill.name}",
+                                subtitle = nextBillText(bill.nextDueEpochDay, zone),
+                                value = bill.amountPaise?.let(::rupees) ?: "",
+                                divider = false,
+                                onClick = onBills,
                             )
                         }
                     }
@@ -99,6 +113,14 @@ fun TodayScreen(
                         )
                     }
                 }
+                item {
+                    Text(
+                        "Import a newer backup file",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 15.sp,
+                        modifier = Modifier.clickable(onClick = onImport).padding(horizontal = 32.dp, vertical = 8.dp),
+                    )
+                }
             }
         }
 
@@ -111,5 +133,18 @@ fun TodayScreen(
             }
         }
         item { Text("", modifier = Modifier.padding(bottom = 16.dp)) }
+    }
+}
+
+/** "Due today", "Due tomorrow", "Due in 4 days" or "Overdue since 12 Dec". */
+internal fun nextBillText(dueEpochDay: Long, zone: ZoneId): String {
+    val today = java.time.LocalDate.now(zone).toEpochDay()
+    val days = dueEpochDay - today
+    return when {
+        days < 0 -> "Overdue since " + java.time.LocalDate.ofEpochDay(dueEpochDay)
+            .format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH))
+        days == 0L -> "Due today"
+        days == 1L -> "Due tomorrow"
+        else -> "Due in $days days"
     }
 }

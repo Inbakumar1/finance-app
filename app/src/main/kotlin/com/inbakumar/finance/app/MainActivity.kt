@@ -7,7 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Home
@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.inbakumar.finance.app.ui.BillsScreen
 import com.inbakumar.finance.app.ui.BudgetsScreen
 import com.inbakumar.finance.app.ui.FinanceTheme
 import com.inbakumar.finance.app.ui.FinanceViewModel
@@ -94,6 +95,7 @@ private fun MainContent(zone: ZoneId) {
     val review by vm.review.collectAsStateWithLifecycle()
     val budgets by vm.budgets.collectAsStateWithLifecycle()
     val report by vm.report.collectAsStateWithLifecycle()
+    val bills by vm.bills.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
     Scaffold(
@@ -105,6 +107,12 @@ private fun MainContent(zone: ZoneId) {
                     onClick = { tab = 0 },
                     icon = { Icon(Icons.Filled.Home, contentDescription = null) },
                     label = { Text("Today") },
+                )
+                NavigationBarItem(
+                    selected = tab == 5,
+                    onClick = { tab = 5 },
+                    icon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
+                    label = { Text("Bills") },
                 )
                 NavigationBarItem(
                     selected = tab == 3,
@@ -124,12 +132,6 @@ private fun MainContent(zone: ZoneId) {
                     icon = { Icon(Icons.Filled.Check, contentDescription = null) },
                     label = { Text("Review") },
                 )
-                NavigationBarItem(
-                    selected = tab == 1,
-                    onClick = { tab = 1 },
-                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    label = { Text("Import") },
-                )
             }
         },
     ) { padding ->
@@ -139,6 +141,7 @@ private fun MainContent(zone: ZoneId) {
                 zone,
                 onImport = { tab = 1 },
                 onReview = { tab = 2 },
+                onBills = { tab = 5 },
                 modifier = Modifier.padding(padding),
             )
             3 -> BudgetsScreen(
@@ -147,6 +150,17 @@ private fun MainContent(zone: ZoneId) {
                 onSuggest = vm::suggestBudgets,
                 onSave = vm::setBudget,
                 onRemove = vm::removeBudget,
+                modifier = Modifier.padding(padding),
+            )
+            5 -> BillsScreen(
+                state = bills,
+                zone = zone,
+                hasTransactions = today.transactionCount > 0,
+                onPaid = vm::markBillPaid,
+                onUndoPaid = vm::undoBillPaid,
+                onSave = vm::saveBill,
+                onStop = vm::stopBill,
+                onResume = vm::resumeBill,
                 modifier = Modifier.padding(padding),
             )
             4 -> ReportScreen(
