@@ -1,0 +1,55 @@
+package com.inbakumar.finance.app
+
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.work.ListenableWorker
+import androidx.work.testing.TestListenableWorkerBuilder
+import com.inbakumar.finance.app.budget.BudgetCheckWorker
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Starts the real app on an emulator with no screen lock, opens every tab, and runs the
+ * background check once. Catches crashes that unit tests can't.
+ */
+@RunWith(AndroidJUnit4::class)
+class AppSmokeTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    private fun waitFor(text: String) =
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test
+    fun opensEveryTab() {
+        waitFor("Finance is locked")
+        compose.onNodeWithText("Continue without a lock").performClick()
+        waitFor("No transactions yet")
+
+        compose.onAllNodesWithText("Bills").onFirst().performClick()
+        waitFor("No bills yet")
+        compose.onAllNodesWithText("Budgets").onFirst().performClick()
+        waitFor("No budgets yet")
+        compose.onAllNodesWithText("Report").onFirst().performClick()
+        waitFor("What went wrong")
+        compose.onAllNodesWithText("Review").onFirst().performClick()
+        waitFor("Nothing to review.")
+        compose.onAllNodesWithText("Today").onFirst().performClick()
+        compose.onNodeWithText("Import backup file").performClick()
+        waitFor("Choose backup file")
+        compose.onAllNodesWithText("Finance is locked").assertCountEquals(0)
+    }
+
+    @Test
+    fun backgroundCheckRunsWithAnEmptyDatabase() = runBlocking {
+        val worker = TestListenableWorkerBuilder<BudgetCheckWorker>(compose.activity).build()
+        assertEquals(ListenableWorker.Result.success(), worker.doWork())
+    }
+}

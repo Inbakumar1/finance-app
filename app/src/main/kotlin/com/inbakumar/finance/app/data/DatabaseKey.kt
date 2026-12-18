@@ -24,8 +24,13 @@ internal object DatabaseKey {
     private const val IV_BYTES = 12
     private const val TAG_BITS = 128
 
-    fun passphrase(context: Context, databaseExists: Boolean, onKeyLost: () -> Unit): ByteArray {
-        val file = File(context.noBackupFilesDir, FILE)
+    fun passphrase(
+        context: Context,
+        databaseExists: Boolean,
+        keyFileName: String = FILE,
+        onKeyLost: () -> Unit,
+    ): ByteArray {
+        val file = File(context.noBackupFilesDir, keyFileName)
         val wrapKey = wrappingKey()
         if (file.exists()) {
             runCatching { return unwrap(file.readBytes(), wrapKey) }

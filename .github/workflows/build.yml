@@ -20,7 +20,25 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       # :core tests use synthetic fixtures only. The runner has the Android SDK, so :app is included.
-      - run: ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug --no-daemon
+      - run: ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
+      # Android lint findings, for review (lint does not fail the build yet).
+      - name: Print lint report
+        if: always()
+        run: cat app/build/reports/lint.txt || true
+      # Screen pictures drawn with made-up data, printed so they can be checked against the design.
+      - name: Print screen pictures
+        if: always()
+        run: |
+          for f in app/build/outputs/roborazzi/*.png; do
+            [ -f "$f" ] || continue
+            echo "SHOT_FILE $f"; base64 -w0 "$f"; echo; echo "SHOT_END"
+          done
+      - name: Print failed unit tests
+        if: failure()
+        run: |
+          for f in $(grep -l "<failure" app/build/test-results/testDebugUnitTest/*.xml 2>/dev/null); do
+            echo "== $f"; grep -A15 "<failure" "$f" | head -40
+          done
       # A test build Don can install by hand. Debug-signed; kept 14 days in this private repo.
       - uses: actions/upload-artifact@v4
         with:
@@ -45,4 +63,36 @@ jobs:
           for f in $(git status --porcelain -- app/schemas | awk '{print $2}'); do
             [ -d "$f" ] && files=$(find "$f" -name '*.json') || files="$f"
             for g in $files; do echo "SCHEMA_FILE $g"; base64 -w0 "$g"; echo; echo "SCHEMA_END"; done
+          done
+
+  # The app on a real Android system: database upgrades, SQLCipher, start-up and every tab.
+  device-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: ./gradlew :app:connectedDebugAndroidTest --no-daemon
+      - name: Print device test results
+        if: always()
+        run: |
+          for f in $(find app/build/outputs/androidTest-results -name "*.xml" 2>/dev/null); do
+            echo "== $f"; grep -o 'tests="[0-9]*" failures="[0-9]*"\|<testcase name="[^"]*"\|<failure[^>]*>' "$f" | head -40
+            grep -A20 "<failure" "$f" | head -60
           done

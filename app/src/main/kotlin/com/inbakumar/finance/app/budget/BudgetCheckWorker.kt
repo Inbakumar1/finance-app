@@ -2,6 +2,7 @@ package com.inbakumar.finance.app.budget
 
 import android.content.Context
 import androidx.work.CoroutineWorker
+import kotlinx.coroutines.CancellationException
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -21,7 +22,7 @@ class BudgetCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
             BudgetNotifier.post(app, app.repository.newBudgetAlerts())
             BillNotifier.post(app, app.repository.newBillReminders(), app.repository.zone)
         }
-            .fold(onSuccess = { Result.success() }, onFailure = { Result.retry() })
+            .fold(onSuccess = { Result.success() }, onFailure = { if (it is CancellationException) throw it else Result.retry() })
     }
 
     companion object {

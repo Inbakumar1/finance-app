@@ -91,3 +91,41 @@ fun linkDuplicatePairs(
     val second = idsBySourceRow[p.second.sourceRow] ?: return@mapNotNull null
     DuplicatePairEntity(firstId = first, secondId = second, certain = p.certain, origin = origin)
 }
+
+/**
+ * Identifies one spend across two backup files by what it is, not by its row number or id,
+ * which both change when the other app writes a new backup.
+ */
+fun spendKey(t: TransactionEntity): String = listOf(
+    t.timeMillis, t.amountPaise, t.kind, t.bank.orEmpty().trim().uppercase(), t.accountLast4.orEmpty(),
+    t.merchant.orEmpty().trim().lowercase(), t.referenceNo.orEmpty().trim(),
+).joinToString("|")
+
+fun pairKey(first: TransactionEntity, second: TransactionEntity): String = spendKey(first) + "#" + spendKey(second)
+
+/** A duplicate call carried over from the previous import: which pair, what Don said and when. */
+data class CarriedDecision(val decision: String, val decidedAtMillis: Long?)
+
+/** Don's earlier calls keyed by [pairKey]. Pending pairs and pairs whose rows are gone are left out. */
+fun carriedDecisions(decided: List<DuplicatePairWithSpends>): Map<String, CarriedDecision> =
+    decided.mapNotNull { d ->
+        val a = d.first ?: return@mapNotNull null
+        val b = d.second ?: return@mapNotNull null
+        if (d.pair.decision == DECISION_PENDING) return@mapNotNull null
+        pairKey(a, b) to CarriedDecision(d.pair.decision, d.pair.decidedAtMillis)
+    }.toMap()
+
+/** New pairs that match a carried call take Don's decision back; the rest stay pending. */
+fun applyCarriedDecisions(
+    pairs: List<DuplicatePairEntity>,
+    byId: Map<Long, TransactionEntity>,
+    carried: Map<String, CarriedDecision>,
+): List<DuplicatePairEntity> {
+    if (carried.isEmpty()) return pairs
+    return pairs.map { p ->
+        val a = byId[p.firstId] ?: return@map p
+        val b = byId[p.secondId] ?: return@map p
+        val c = carried[pairKey(a, b)] ?: return@map p
+        p.copy(decision = c.decision, decidedAtMillis = c.decidedAtMillis)
+    }
+}

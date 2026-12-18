@@ -35,18 +35,19 @@ abstract class FinanceDatabase : RoomDatabase() {
 
     companion object {
         const val FILE_NAME = "finance.db"
+        const val KEY_FILE_NAME = "db_key_v1.bin"
 
         /** Opens the SQLCipher-encrypted database. Call off the main thread: it touches the Keystore. */
-        fun open(context: Context): FinanceDatabase {
+        fun open(context: Context, fileName: String = FILE_NAME, keyFileName: String = KEY_FILE_NAME): FinanceDatabase {
             val app = context.applicationContext
             System.loadLibrary("sqlcipher")
-            val dbFile = app.getDatabasePath(FILE_NAME)
-            val passphrase = DatabaseKey.passphrase(app, databaseExists = dbFile.exists()) {
+            val dbFile = app.getDatabasePath(fileName)
+            val passphrase = DatabaseKey.passphrase(app, databaseExists = dbFile.exists(), keyFileName = keyFileName) {
                 // The key is gone (app data partly cleared). The old file can never be read again,
                 // so remove it; Don re-imports his backup.
-                app.deleteDatabase(FILE_NAME)
+                app.deleteDatabase(fileName)
             }
-            return Room.databaseBuilder(app, FinanceDatabase::class.java, FILE_NAME)
+            return Room.databaseBuilder(app, FinanceDatabase::class.java, fileName)
                 .openHelperFactory(SupportOpenHelperFactory(passphrase))
                 // Version 1 held only the backup import, which Don can re-import. Every later
                 // version change gets a real migration.

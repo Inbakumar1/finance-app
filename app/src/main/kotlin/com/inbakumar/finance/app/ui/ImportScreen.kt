@@ -96,7 +96,7 @@ fun ImportScreen(
                     Group {
                         GroupRow("Transactions", "%,d".format(s.transactions))
                         GroupRow("Category rules", "%,d".format(s.categoryRules))
-                        GroupRow("Bill reminders", "%,d".format(s.billReminders))
+                        GroupRow("Budget history rows", "%,d".format(s.billReminders))
                         GroupRow("Categories", "%,d".format(s.categories))
                         GroupRow("Possible duplicates to review", "%,d".format(s.duplicatePairs))
                         GroupRow("Rows skipped", "%,d".format(s.skipped), divider = false)
@@ -113,7 +113,7 @@ fun ImportScreen(
             text = {
                 Text(
                     "This replaces the ${"%,d".format(existingTransactions)} transactions from your last backup " +
-                        "import with the new file.",
+                        "import with the new file. Your duplicate calls, budgets and bills are kept.",
                 )
             },
             confirmButton = {

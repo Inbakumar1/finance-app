@@ -85,6 +85,11 @@ interface DuplicateDao {
     @Transaction
     @Query("SELECT * FROM duplicate_pairs WHERE decision != 'PENDING' ORDER BY decidedAtMillis DESC LIMIT :limit")
     fun recentlyDecided(limit: Int): Flow<List<DuplicatePairWithSpends>>
+
+    /** Every call Don has made, so a re-import can carry them over. */
+    @Transaction
+    @Query("SELECT * FROM duplicate_pairs WHERE decision != 'PENDING'")
+    suspend fun allDecided(): List<DuplicatePairWithSpends>
 }
 
 @Dao

@@ -64,6 +64,8 @@ class FinanceRepository(
             )
             val database = database()
             database.withTransaction {
+                // Keep Don's duplicate calls: they are matched to the new rows by content after insert.
+                val carried = carriedDecisions(database.duplicates().allDecided())
                 database.duplicates().deleteByOrigin(ORIGIN_IMPORT)
                 database.transactions().deleteByOrigin(ORIGIN_IMPORT)
                 database.reference().deleteRules(ORIGIN_IMPORT)
@@ -73,7 +75,15 @@ class FinanceRepository(
                     val ids = database.transactions().insertAll(batch.map { it.toEntity(ORIGIN_IMPORT) })
                     batch.forEachIndexed { i, t -> idsBySourceRow[t.sourceRow] = ids[i] }
                 }
-                database.duplicates().insertAll(linkDuplicatePairs(pairs, idsBySourceRow, ORIGIN_IMPORT))
+                val entitiesById = HashMap<Long, TransactionEntity>(parsed.transactions.size * 2)
+                parsed.transactions.forEach { t ->
+                    idsBySourceRow[t.sourceRow]?.let { id -> entitiesById[id] = t.toEntity(ORIGIN_IMPORT).copy(id = id) }
+                }
+                val newPairs = applyCarriedDecisions(
+                    linkDuplicatePairs(pairs, idsBySourceRow, ORIGIN_IMPORT), entitiesById, carried,
+                )
+                database.duplicates().insertAll(newPairs)
+                newPairs.filter { it.decision == DECISION_SAME }.forEach { database.transactions().setExcluded(it.secondId, true) }
                 parsed.categoryRules.chunked(CHUNK).forEach { batch ->
                     database.reference().insertRules(batch.map { it.toEntity(ORIGIN_IMPORT) })
                 }

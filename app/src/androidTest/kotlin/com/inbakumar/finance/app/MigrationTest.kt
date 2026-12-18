@@ -1,0 +1,78 @@
+package com.inbakumar.finance.app
+
+import androidx.room.testing.MigrationTestHelper
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.inbakumar.finance.app.data.FinanceDatabase
+import com.inbakumar.finance.app.data.MIGRATION_2_3
+import com.inbakumar.finance.app.data.MIGRATION_3_4
+import androidx.sqlite.db.SupportSQLiteDatabase
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * An app update must keep Don's data. Builds each older database layout from Room's saved
+ * schema, adds made-up rows, upgrades to the current version and checks the layout and the rows.
+ */
+@RunWith(AndroidJUnit4::class)
+class MigrationTest {
+    @get:Rule
+    val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), FinanceDatabase::class.java)
+
+    private fun SupportSQLiteDatabase.addSampleRows() {
+        execSQL(
+            "INSERT INTO transactions (id, sourceRow, timeMillis, amountPaise, currency, kind, rawType, bank, " +
+                "accountLast4, merchant, note, category, referenceNo, fromSms, origin, excluded) VALUES " +
+                "(1, 1, 1000, 25000, 'INR', 'EXPENSE', 'EXPENSE', 'TESTBANK', '0000', 'Sample Store', NULL, 'Food', NULL, 1, 'import', 0), " +
+                "(2, 2, 1060, 25000, 'INR', 'EXPENSE', 'EXPENSE', 'TESTBANK', '0000', 'Sample Store', NULL, 'Food', NULL, 1, 'import', 1)",
+        )
+        execSQL(
+            "INSERT INTO duplicate_pairs (id, firstId, secondId, certain, decision, decidedAtMillis, origin) " +
+                "VALUES (1, 1, 2, 0, 'SAME', 500, 'import')",
+        )
+    }
+
+    private fun SupportSQLiteDatabase.single(sql: String): Long = query(sql).use { it.moveToFirst(); it.getLong(0) }
+
+    private fun SupportSQLiteDatabase.assertSampleRowsKept() {
+        assertEquals(2L, single("SELECT COUNT(*) FROM transactions"))
+        assertEquals(1L, single("SELECT excluded FROM transactions WHERE id = 2"))
+        assertEquals(1L, single("SELECT COUNT(*) FROM duplicate_pairs WHERE decision = 'SAME'"))
+        assertEquals(0L, single("SELECT COUNT(*) FROM bills"))
+    }
+
+    @Test
+    fun version3To4KeepsDataAndBudgets() {
+        helper.createDatabase("m3.db", 3).apply {
+            addSampleRows()
+            execSQL("INSERT INTO budgets (category, monthlyPaise, source, updatedAtMillis) VALUES ('Food', 800000, 'manual', 1)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m3.db", 4, true, MIGRATION_3_4)
+        db.assertSampleRowsKept()
+        assertEquals(800000L, db.single("SELECT monthlyPaise FROM budgets WHERE category = 'Food'"))
+        // The new bills table works.
+        db.execSQL(
+            "INSERT INTO bills (name, billType, intervalMonths, dueDay, nextDueEpochDay, source, edited, active, updatedAtMillis) " +
+                "VALUES ('Rent', 'MANUAL', 1, 5, 20000, 'manual', 0, 1, 1)",
+        )
+        assertEquals(1L, db.single("SELECT COUNT(*) FROM bills"))
+    }
+
+    /** Version 2's schema was not saved; it is version 3 without the two budget tables. */
+    @Test
+    fun version2To4KeepsDuplicateCalls() {
+        helper.createDatabase("m2.db", 3).apply {
+            addSampleRows()
+            execSQL("DROP TABLE budgets")
+            execSQL("DROP TABLE budget_alerts")
+            execSQL("PRAGMA user_version = 2")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m2.db", 4, true, MIGRATION_2_3, MIGRATION_3_4)
+        db.assertSampleRowsKept()
+        assertEquals(0L, db.single("SELECT COUNT(*) FROM budgets"))
+    }
+}
