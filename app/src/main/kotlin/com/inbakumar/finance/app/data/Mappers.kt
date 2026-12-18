@@ -1,0 +1,69 @@
+package com.inbakumar.finance.app.data
+
+import com.inbakumar.finance.core.model.BillReminder
+import com.inbakumar.finance.core.model.CategoryDef
+import com.inbakumar.finance.core.model.CategoryRule
+import com.inbakumar.finance.core.model.Transaction
+import com.inbakumar.finance.core.model.TxnKind
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+const val ORIGIN_IMPORT = "import"
+
+/** Kinds that count as spending, stored by name in the database. */
+val SPEND_KINDS: List<String> = TxnKind.entries.filter { it.isSpend }.map { it.name }
+
+fun Transaction.toEntity(origin: String): TransactionEntity = TransactionEntity(
+    sourceRow = sourceRow,
+    timeMillis = time.toEpochMilli(),
+    amountPaise = amountPaise,
+    currency = currency,
+    kind = kind.name,
+    rawType = rawType,
+    bank = bank,
+    // Belt and braces: the importer already masks, but the database must never hold more than 4.
+    accountLast4 = accountLast4?.takeLast(4),
+    merchant = merchant,
+    note = note,
+    category = category,
+    referenceNo = referenceNo,
+    fromSms = fromSms,
+    origin = origin,
+)
+
+fun TransactionEntity.toModel(): Transaction = Transaction(
+    sourceRow = sourceRow,
+    time = Instant.ofEpochMilli(timeMillis),
+    amountPaise = amountPaise,
+    currency = currency,
+    kind = runCatching { TxnKind.valueOf(kind) }.getOrDefault(TxnKind.OTHER),
+    rawType = rawType,
+    bank = bank,
+    accountLast4 = accountLast4,
+    merchant = merchant,
+    note = note,
+    category = category,
+    referenceNo = referenceNo,
+    fromSms = fromSms,
+)
+
+fun CategoryRule.toEntity(origin: String) = CategoryRuleEntity(
+    merchantKey = merchantKey, category = category, accountName = accountName, origin = origin,
+)
+
+fun BillReminder.toEntity(origin: String) = BillReminderEntity(
+    name = name,
+    amountPaise = amountPaise,
+    accountLast4 = accountLast4?.takeLast(4),
+    timeMillis = time?.toEpochMilli(),
+    origin = origin,
+)
+
+fun CategoryDef.toEntity() = CategoryEntity(name = name, iconKey = iconKey)
+
+/** Start (inclusive) and end (exclusive) of the calendar month that holds [now], in [zone]. */
+fun monthRange(now: Instant, zone: ZoneId): Pair<Long, Long> {
+    val start = ZonedDateTime.ofInstant(now, zone).toLocalDate().withDayOfMonth(1).atStartOfDay(zone)
+    return start.toInstant().toEpochMilli() to start.plusMonths(1).toInstant().toEpochMilli()
+}

@@ -4,6 +4,7 @@
     <!-- No INTERNET permission yet: Phase 1 keeps every rupee on the phone. -->
 
     <application
+        android:name=".FinanceApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"

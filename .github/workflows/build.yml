@@ -20,4 +20,4 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       # :core tests use synthetic fixtures only. The runner has the Android SDK, so :app is included.
-      - run: ./gradlew :core:test :app:assembleDebug --no-daemon
+      - run: ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug --no-daemon
