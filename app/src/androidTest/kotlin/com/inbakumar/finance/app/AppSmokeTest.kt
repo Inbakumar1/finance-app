@@ -39,11 +39,21 @@ class AppSmokeTest {
         }
     }
 
+    private fun has(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+    /**
+     * The lock stays open for 60 seconds after leaving the app (by design), so a test that
+     * starts soon after another may find it already open.
+     */
+    private fun openApp() {
+        compose.waitUntil(10_000) { has("Finance is locked") || has("No transactions yet") }
+        if (has("Finance is locked")) compose.onNodeWithText("Continue without a lock").performClick()
+        waitFor("No transactions yet")
+    }
+
     @Test
     fun opensEveryTab() {
-        waitFor("Finance is locked")
-        compose.onNodeWithText("Continue without a lock").performClick()
-        waitFor("No transactions yet")
+        openApp()
 
         compose.onAllNodesWithText("Bills").onFirst().performClick()
         waitFor("No bills yet")
@@ -62,9 +72,7 @@ class AppSmokeTest {
     /** Types into the add-bill form on a real device, saves, then deletes it again. */
     @Test
     fun addAndDeleteABill() {
-        waitFor("Finance is locked")
-        compose.onNodeWithText("Continue without a lock").performClick()
-        waitFor("No transactions yet")
+        openApp()
         compose.onAllNodesWithText("Bills").onFirst().performClick()
         waitFor("Add a bill")
         compose.onNodeWithText("Add a bill").performClick()
