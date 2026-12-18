@@ -35,5 +35,6 @@ jobs:
           path: app/schemas
           retention-days: 14
           if-no-files-found: error
-      - name: Print Room schemas
-        run: for f in $(find app/schemas -name '*.json'); do echo "=====SCHEMA $f"; base64 -w0 "$f"; echo; echo "=====END"; done
+      # Fails if the database layout changed without its schema file being committed.
+      - name: Check Room schemas are committed
+        run: git diff --exit-code -- app/schemas && test -z "$(git status --porcelain -- app/schemas)"
