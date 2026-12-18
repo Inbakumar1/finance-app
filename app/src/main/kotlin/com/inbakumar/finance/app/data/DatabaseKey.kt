@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.io.File
+import java.security.InvalidKeyException
 import java.security.KeyStore
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -39,8 +40,16 @@ internal object DatabaseKey {
         }
         if (databaseExists) onKeyLost()
         val passphrase = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val wrapped = try {
+            wrap(passphrase, wrapKey)
+        } catch (e: InvalidKeyException) {
+            // The Keystore key itself is unusable (KeyPermanentlyInvalidatedException is one kind):
+            // replace it once rather than leave the app unable to open its database.
+            deleteWrappingKey()
+            wrap(passphrase, wrappingKey())
+        }
         val tmp = File(file.path + ".tmp")
-        tmp.writeBytes(wrap(passphrase, wrapKey))
+        tmp.writeBytes(wrapped)
         check(tmp.renameTo(file)) { "Could not save the database key" }
         return passphrase
     }
@@ -55,6 +64,10 @@ internal object DatabaseKey {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, blob, 0, IV_BYTES))
         return cipher.doFinal(blob, IV_BYTES, blob.size - IV_BYTES)
+    }
+
+    private fun deleteWrappingKey() {
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS)
     }
 
     private fun wrappingKey(): SecretKey {
