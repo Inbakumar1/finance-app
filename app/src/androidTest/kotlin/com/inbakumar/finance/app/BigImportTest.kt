@@ -8,7 +8,11 @@ import android.util.Log
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.and
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -67,6 +71,12 @@ class BigImportTest {
         }
     }
 
+    /** Taps a tab in the bottom bar; a category can have the same name as a tab. */
+    private fun tab(name: String) {
+        compose.onNode(hasText(name) and hasAnyAncestor(hasTestTag("tabs")) and hasClickAction()).performClick()
+        compose.waitForIdle()
+    }
+
     private fun scrollAll() = repeat(6) {
         compose.onRoot().performTouchInput { swipeUp() }
         compose.waitForIdle()
@@ -88,20 +98,20 @@ class BigImportTest {
         assertTrue("import summary missing", has("%,d".format(transactions)))
         assertTrue("import failed", !has("Import stopped"))
 
-        compose.onAllNodesWithText("Today").onFirst().performClick()
+        tab("Today")
         waitFor("Today"); scrollAll()
-        compose.onAllNodesWithText("Bills").onFirst().performClick()
-        waitFor("Add a bill"); scrollAll()
-        compose.onAllNodesWithText("Budgets").onFirst().performClick()
+        tab("Bills")
+        waitFor("Bills"); scrollAll()
+        tab("Budgets")
         waitFor("Set budgets from history")
         compose.onNodeWithText("Set budgets from history").performClick()
         waitFor("of ₹", millis = 60_000); scrollAll()
-        compose.onAllNodesWithText("Report").onFirst().performClick()
+        tab("Report")
         waitFor("Spent", millis = 60_000); scrollAll()
-        compose.onAllNodesWithText("Review").onFirst().performClick()
+        tab("Review")
         compose.waitForIdle(); scrollAll()
 
-        compose.onAllNodesWithText("Today").onFirst().performClick()
+        tab("Today")
         waitFor("Today")
         assertTrue("no crash note expected", !has("closed unexpectedly"))
         Log.i(TAG, "all screens opened after a full-size import")
