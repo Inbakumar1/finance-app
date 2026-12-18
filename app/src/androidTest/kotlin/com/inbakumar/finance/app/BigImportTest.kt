@@ -92,8 +92,10 @@ class BigImportTest {
 
         val started = System.currentTimeMillis()
         compose.onNodeWithText("Choose backup file").performClick()
-        Intents.intended(hasAction(Intent.ACTION_OPEN_DOCUMENT))
         waitFor("Possible duplicates to review", millis = 240_000)
+        // Checked from the recorded intents, not Intents.intended(): that waits for window focus,
+        // which the emulator sometimes gives late after the picker returns (a test-only stall).
+        assertTrue("file picker not opened", Intents.getIntents().any { it.action == Intent.ACTION_OPEN_DOCUMENT })
         Log.i(TAG, "import took ${System.currentTimeMillis() - started} ms")
         assertTrue("import summary missing", has("%,d".format(transactions)))
         assertTrue("import failed", !has("Import stopped"))
