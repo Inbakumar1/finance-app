@@ -1,11 +1,15 @@
 package com.inbakumar.finance.app
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.ListenableWorker
 import androidx.work.testing.TestListenableWorkerBuilder
@@ -47,9 +51,30 @@ class AppSmokeTest {
         compose.onAllNodesWithText("Finance is locked").assertCountEquals(0)
     }
 
+    /** Types into the add-bill form on a real device, saves, then deletes it again. */
+    @Test
+    fun addAndDeleteABill() {
+        waitFor("Finance is locked")
+        compose.onNodeWithText("Continue without a lock").performClick()
+        waitFor("No transactions yet")
+        compose.onAllNodesWithText("Bills").onFirst().performClick()
+        waitFor("Add a bill")
+        compose.onNodeWithText("Add a bill").performClick()
+        compose.onNodeWithText("Name").performTextInput("Water bill")
+        compose.onNodeWithText("Amount in rupees (optional)").performTextInput("450")
+        compose.onNodeWithText("Due day of the month (1 to 31)").performTextInput("35")
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNodeWithText("35").performTextReplacement("7")
+        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+        waitFor("Water bill")
+        compose.onNodeWithText("Water bill").performClick()
+        compose.onNodeWithText("Delete this bill").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Water bill").fetchSemanticsNodes().isEmpty() }
+    }
+
     @Test
     fun backgroundCheckRunsWithAnEmptyDatabase() = runBlocking {
-        val worker = TestListenableWorkerBuilder<BudgetCheckWorker>(compose.activity).build()
+        val worker = TestListenableWorkerBuilder<BudgetCheckWorker>(compose.activity.application).build()
         assertEquals(ListenableWorker.Result.success(), worker.doWork())
     }
 }

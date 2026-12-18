@@ -96,7 +96,7 @@ jobs:
       - name: Print device test results
         if: always()
         run: |
-          for f in $(find app/build/outputs/androidTest-results -name "*.xml" 2>/dev/null); do
+          find app/build/outputs/androidTest-results -name "*.xml" -print0 2>/dev/null | while IFS= read -r -d '' f; do
             echo "== $f"; grep -o 'tests="[0-9]*" failures="[0-9]*"\|<testcase name="[^"]*"\|<failure[^>]*>' "$f" | head -40
             grep -A20 "<failure" "$f" | head -60
           done
