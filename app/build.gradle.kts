@@ -43,6 +43,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    // App lock: fingerprint or face, with the phone PIN as backup.
+    implementation("androidx.biometric:biometric:1.1.0")
 
     // Encrypted on-device database: Room on top of SQLCipher. The key is wrapped by the Android Keystore.
     implementation("androidx.room:room-runtime:2.6.1")
