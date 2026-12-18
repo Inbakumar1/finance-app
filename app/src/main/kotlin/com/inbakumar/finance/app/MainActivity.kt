@@ -1,6 +1,15 @@
 package com.inbakumar.finance.app
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.lifecycle.ViewModelProvider
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -42,11 +51,44 @@ import java.time.ZoneId
 
 class MainActivity : FragmentActivity() {
     private val lockState get() = (application as FinanceApp).lock
+    private val crashLog get() = (application as FinanceApp).crashLog
     private val lockMessage = mutableStateOf<String?>(null)
     private lateinit var appLock: AppLock
+    private val vm: FinanceViewModel by lazy { ViewModelProvider(this)[FinanceViewModel::class.java] }
+
+    /** Why the app closed last time, if it closed unexpectedly. Shown once after unlocking. */
+    private val crashReport = mutableStateOf<String?>(null)
+
+    // The system file picker, registered here and not inside a screen, so a picked file still
+    // arrives when the lock screen is showing or the activity was recreated. No storage
+    // permission is needed and the app sees only the one file Don picks.
+    private val openDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { onFilePicked(it) }
+    private val getContent = registerForActivityResult(ActivityResultContracts.GetContent()) { onFilePicked(it) }
+
+    private fun onFilePicked(uri: Uri?) {
+        lockState.onPickerClosed()
+        if (uri != null) vm.importBackupCsv(uri)
+    }
+
+    /** Some phones replace the system picker; fall back to the older "get content" picker if needed. */
+    private fun chooseBackupFile() {
+        lockState.onPickerOpened(System.currentTimeMillis())
+        // Any type: phone pickers label CSV files differently and would grey out the backup.
+        try {
+            openDocument.launch(arrayOf("*/*"))
+        } catch (e: ActivityNotFoundException) {
+            try {
+                getContent.launch("*/*")
+            } catch (e2: ActivityNotFoundException) {
+                lockState.onPickerClosed()
+                vm.importFailed(IllegalStateException("This phone has no file picker the app can open."))
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        crashReport.value = runCatching { crashLog.pendingReport() }.getOrNull()
         appLock = AppLock(
             this,
             onSuccess = { lockMessage.value = null; lockState.onUnlocked() },
@@ -69,7 +111,20 @@ class MainActivity : FragmentActivity() {
                         onContinueUnlocked = { lockState.onUnlocked() },
                     )
                 } else {
-                    MainContent(zone)
+                    MainContent(zone, onChooseFile = ::chooseBackupFile)
+                    crashReport.value?.let { report ->
+                        CrashReportDialog(
+                            report = report,
+                            onCopy = {
+                                val clipboard = getSystemService(ClipboardManager::class.java)
+                                clipboard?.setPrimaryClip(ClipData.newPlainText("Finance report", report))
+                                Toast.makeText(this, "Report copied. Paste it to Claude.", Toast.LENGTH_LONG).show()
+                                crashLog.dismiss()
+                                crashReport.value = null
+                            },
+                            onLater = { crashReport.value = null },
+                        )
+                    }
                 }
             }
         }
@@ -88,7 +143,23 @@ class MainActivity : FragmentActivity() {
 }
 
 @Composable
-private fun MainContent(zone: ZoneId) {
+private fun CrashReportDialog(report: String, onCopy: () -> Unit, onLater: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onLater,
+        title = { Text("Finance closed unexpectedly") },
+        text = {
+            Text(
+                "A short report says where it stopped. It has no amounts, names or account numbers. " +
+                    "Copy it and paste it to Claude so it can be fixed.\n\n" + report.lineSequence().take(3).joinToString("\n"),
+            )
+        },
+        confirmButton = { TextButton(onClick = onCopy) { Text("Copy report") } },
+        dismissButton = { TextButton(onClick = onLater) { Text("Not now") } },
+    )
+}
+
+@Composable
+private fun MainContent(zone: ZoneId, onChooseFile: () -> Unit) {
     val vm: FinanceViewModel = viewModel()
     val today by vm.today.collectAsStateWithLifecycle()
     val importUi by vm.importUi.collectAsStateWithLifecycle()
@@ -181,7 +252,7 @@ private fun MainContent(zone: ZoneId) {
                 importUi = importUi,
                 existingTransactions = today.transactionCount,
                 zone = zone,
-                onPicked = vm::importBackupCsv,
+                onChoose = onChooseFile,
                 modifier = Modifier.padding(padding),
             )
         }

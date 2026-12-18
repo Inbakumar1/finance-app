@@ -1,8 +1,5 @@
 package com.inbakumar.finance.app.ui
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,6 +21,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.time.ZoneId
@@ -33,15 +32,14 @@ fun ImportScreen(
     importUi: ImportUi,
     existingTransactions: Int,
     zone: ZoneId,
-    onPicked: (Uri) -> Unit,
+    /** Opens the system file picker. It is owned by the activity so the result survives the lock screen. */
+    onChoose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var confirmReplace by remember { mutableStateOf(false) }
-    // The system file picker: no storage permission needed, and the app sees only the one file Don picks.
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) onPicked(uri)
-    }
-    val pick = { picker.launch(arrayOf("text/*", "application/octet-stream", "application/vnd.ms-excel")) }
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    val pick = onChoose
 
     LazyColumn(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
@@ -86,6 +84,11 @@ fun ImportScreen(
                         Text("Import stopped", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
                         Text(importUi.message)
                         Text("Nothing was changed.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        importUi.details?.let { details ->
+                            TextButton(onClick = { clipboard.setText(AnnotatedString(details)); copied = true }) {
+                                Text(if (copied) "Copied. Paste it to Claude" else "Copy details for Claude")
+                            }
+                        }
                     }
                 }
             }

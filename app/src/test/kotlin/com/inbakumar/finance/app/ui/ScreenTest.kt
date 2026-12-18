@@ -83,7 +83,7 @@ class ScreenTest {
     }
 
     @Test fun import() = shot("09-import") {
-        ImportScreen(ImportUi.Idle, existingTransactions = 0, zone = zone, onPicked = {})
+        ImportScreen(ImportUi.Idle, existingTransactions = 0, zone = zone, onChoose = {})
     }
 
     @Config(qualifiers = "+night")

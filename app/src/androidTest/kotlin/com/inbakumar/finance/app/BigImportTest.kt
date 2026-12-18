@@ -1,0 +1,111 @@
+package com.inbakumar.finance.app
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.net.Uri
+import android.util.Log
+import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.swipeUp
+import androidx.test.espresso.intent.Intents
+import androidx.test.espresso.intent.Intents.intending
+import androidx.test.espresso.intent.matcher.IntentMatchers.hasAction
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Don's phone condition: a full-size backup file (made-up data, real shape) picked through the
+ * system file picker, imported into the encrypted database, then every screen opened and
+ * scrolled. Each test starts with a cleared app (test orchestrator), like a first install.
+ */
+@RunWith(AndroidJUnit4::class)
+class BigImportTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private lateinit var backup: File
+    private var transactions = 0
+
+    @Before fun setUp() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        backup = File(context.cacheDir, "Backup(test).csv")
+        transactions = SyntheticCsvBackup.write(backup, LocalDate.now(ZoneId.of("Asia/Kolkata")))
+        Log.i(TAG, "synthetic backup: ${backup.length()} bytes, $transactions transactions")
+        Intents.init()
+        // The system picker hands back the made-up backup, as if Don picked it.
+        intending(hasAction(Intent.ACTION_OPEN_DOCUMENT))
+            .respondWith(Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(Uri.fromFile(backup))))
+    }
+
+    @After fun tearDown() {
+        Intents.release()
+        backup.delete()
+    }
+
+    private fun has(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+
+    private fun waitFor(text: String, millis: Long = 15_000) {
+        try {
+            compose.waitUntil(millis) { has(text) }
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError("\"$text\" never showed. Screen was:\n" + compose.onRoot().printToString(), e)
+        }
+    }
+
+    private fun scrollAll() = repeat(6) {
+        compose.onRoot().performTouchInput { swipeUp() }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun importsAFullSizeBackupThroughThePickerAndOpensEveryScreen() {
+        compose.waitUntil(15_000) { has("Finance is locked") || has("No transactions yet") }
+        if (has("Finance is locked")) compose.onNodeWithText("Continue without a lock").performClick()
+        waitFor("No transactions yet")
+        compose.onNodeWithText("Import backup file").performClick()
+        waitFor("Choose backup file")
+
+        val started = System.currentTimeMillis()
+        compose.onNodeWithText("Choose backup file").performClick()
+        Intents.intended(hasAction(Intent.ACTION_OPEN_DOCUMENT))
+        waitFor("Possible duplicates to review", millis = 240_000)
+        Log.i(TAG, "import took ${System.currentTimeMillis() - started} ms")
+        assertTrue("import summary missing", has("%,d".format(transactions)))
+        assertTrue("import failed", !has("Import stopped"))
+
+        compose.onAllNodesWithText("Today").onFirst().performClick()
+        waitFor("Today"); scrollAll()
+        compose.onAllNodesWithText("Bills").onFirst().performClick()
+        waitFor("Add a bill"); scrollAll()
+        compose.onAllNodesWithText("Budgets").onFirst().performClick()
+        waitFor("Set budgets from history")
+        compose.onNodeWithText("Set budgets from history").performClick()
+        waitFor("of ₹", millis = 60_000); scrollAll()
+        compose.onAllNodesWithText("Report").onFirst().performClick()
+        waitFor("Spent", millis = 60_000); scrollAll()
+        compose.onAllNodesWithText("Review").onFirst().performClick()
+        compose.waitForIdle(); scrollAll()
+
+        compose.onAllNodesWithText("Today").onFirst().performClick()
+        waitFor("Today")
+        assertTrue("no crash note expected", !has("closed unexpectedly"))
+        Log.i(TAG, "all screens opened after a full-size import")
+    }
+
+    private companion object { const val TAG = "BigImportTest" }
+}

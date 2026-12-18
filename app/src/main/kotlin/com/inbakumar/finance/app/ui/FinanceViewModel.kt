@@ -22,7 +22,9 @@ import java.time.YearMonth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,12 +74,13 @@ sealed interface ImportUi {
     data object Idle : ImportUi
     data object Running : ImportUi
     data class Done(val summary: ImportEntity) : ImportUi
-    data class Failed(val message: String) : ImportUi
+    data class Failed(val message: String, val details: String? = null) : ImportUi
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     private val repository = (app as FinanceApp).repository
+    private val crashLog = (app as FinanceApp).crashLog
     private val database = MutableStateFlow<FinanceDatabase?>(null)
     private val openError = MutableStateFlow<String?>(null)
 
@@ -111,6 +114,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+        .orOnError(TodayState(loading = false, error = "This screen could not be loaded."), "Today screen")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayState())
 
     val review: StateFlow<ReviewState> = database
@@ -120,14 +124,21 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                 ReviewState(pending = p, decided = d)
             }
         }
+        .orOnError(ReviewState(), "Review screen")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReviewState())
 
     fun decide(pairId: Long, sameSpend: Boolean) {
-        viewModelScope.launch { repository.decideDuplicate(pairId, sameSpend); checkBudgets() }
+        viewModelScope.launch {
+            runCatching { repository.decideDuplicate(pairId, sameSpend) }.onFailure { crashLog.record("Duplicate call not saved", it) }
+            checkBudgets()
+        }
     }
 
     fun undo(pairId: Long) {
-        viewModelScope.launch { repository.undoDuplicate(pairId); checkBudgets() }
+        viewModelScope.launch {
+            runCatching { repository.undoDuplicate(pairId) }.onFailure { crashLog.record("Duplicate undo not saved", it) }
+            checkBudgets()
+        }
     }
 
     private val budgetWork = MutableStateFlow(false to (null as String?))
@@ -147,6 +158,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         .combine(budgetWork) { rows, (working, message) -> BudgetsState(rows, working, message) }
+        .orOnError(BudgetsState(message = "Budgets could not be loaded."), "Budgets screen")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BudgetsState())
 
     fun suggestBudgets() = runBudgetWork {
@@ -168,10 +180,11 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     /** Called after anything that can move a budget or a bill, and when the app opens. */
     fun checkBudgets() {
         viewModelScope.launch {
-            runCatching { repository.newBudgetAlerts() }
-                .onSuccess { BudgetNotifier.post(getApplication<Application>(), it) }
-            runCatching { repository.newBillReminders() }
-                .onSuccess { BillNotifier.post(getApplication<Application>(), it, repository.zone) }
+            // A notification that cannot be posted must never close the app.
+            runCatching { BudgetNotifier.post(getApplication<Application>(), repository.newBudgetAlerts()) }
+                .onFailure { crashLog.record("Budget alert not posted", it) }
+            runCatching { BillNotifier.post(getApplication<Application>(), repository.newBillReminders(), repository.zone) }
+                .onFailure { crashLog.record("Bill reminder not posted", it) }
         }
     }
 
@@ -190,6 +203,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     val bills: StateFlow<BillsState> = database
         .flatMapLatest { db -> if (db == null) flowOf(emptyList<BillEntity>()) else db.bills().all() }
         .combine(billMessage) { rows, message -> BillsState(rows, message) }
+        .orOnError(BillsState(message = "Bills could not be loaded."), "Bills screen")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BillsState())
 
     fun markBillPaid(id: Long) = billWork { repository.markBillPaid(id) }
@@ -245,10 +259,30 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _importUi.value = runCatching { repository.importBackupCsv(uri) }.fold(
                 onSuccess = { checkBudgets(); ImportUi.Done(it) },
-                // Importer messages are short and hold no data ("Not a supported backup file").
-                onFailure = { ImportUi.Failed(it.message ?: "The backup could not be read.") },
+                onFailure = { importFailed(it) },
             )
         }
+    }
+
+    /** The phone could not open a file picker, or the import failed: say so instead of closing. */
+    fun importFailed(error: Throwable) {
+        crashLog.record("Import stopped", error)
+        _importUi.value = ImportUi.Failed(
+            // Our own importer messages are short and hold no data ("Not a supported backup file").
+            message = when (error) {
+                is OutOfMemoryError -> "The phone ran out of memory reading the backup."
+                is SecurityException -> "The app was not allowed to read that file. Try picking it again from Files or Drive."
+                is IllegalArgumentException, is IllegalStateException -> error.message ?: "The backup could not be read."
+                else -> "The backup could not be read."
+            },
+            details = crashLog.pendingReport(),
+        )
+    }
+
+    /** A database error on one screen shows a message there instead of closing the app. */
+    private fun <T> Flow<T>.orOnError(fallback: T, where: String): Flow<T> = catch {
+        crashLog.record("$where error", it)
+        emit(fallback)
     }
 
     private companion object {

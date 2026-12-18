@@ -13,9 +13,11 @@ android {
         applicationId = "com.inbakumar.finance"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Each device test starts from a cleared app, like a fresh install.
+        testInstrumentationRunnerArguments["clearPackageData"] = "true"
     }
 
     // Room's exported layouts, so on-device migration tests can build each old version.
@@ -27,6 +29,7 @@ android {
             isIncludeAndroidResources = true
             all { it.systemProperty("roborazzi.test.record", "true") }
         }
+        execution = "ANDROIDX_TEST_ORCHESTRATOR"
     }
 
     lint {
@@ -115,6 +118,8 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test.espresso:espresso-intents:3.6.1")
+    androidTestUtil("androidx.test:orchestrator:1.5.1")
     androidTestImplementation("androidx.room:room-testing:2.6.1")
     androidTestImplementation("androidx.work:work-testing:2.10.0")
     androidTestImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
