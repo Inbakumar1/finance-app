@@ -156,13 +156,17 @@ class BigImportTest {
                 .any { !it.config.contains(SemanticsProperties.Disabled) }
         }
         compose.onNodeWithText("Set budgets from history").assertIsEnabled().performClick()
+        // The monthly budget card sits on top, so the category total can be below the screen: scroll to it.
+        fun budgetTotalShown(): Boolean = runCatching {
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("of ₹", substring = true)); true
+        }.getOrDefault(false)
         try {
-            compose.waitUntil(20_000) { has("of ₹") || has("Not enough history") }
+            compose.waitUntil(20_000) { budgetTotalShown() || has("Not enough history") }
         } catch (e: ComposeTimeoutException) {
             // A tap that lands while the list is still settling can be lost on a slow emulator; tap once more.
             compose.onNodeWithText("Set budgets from history").performClick()
         }
-        waitFor("of ₹", millis = 60_000); scrollAll()
+        compose.waitUntil(60_000) { budgetTotalShown() }; scrollAll()
         menu("Monthly report")
         waitFor("Spent", millis = 60_000); scrollAll()
         menu("Review duplicates")
