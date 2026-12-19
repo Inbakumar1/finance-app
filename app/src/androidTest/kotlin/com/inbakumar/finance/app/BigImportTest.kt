@@ -12,7 +12,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTextInput
@@ -154,8 +156,10 @@ class BigImportTest {
 
         menu("Home")
         waitFor("View charts")
-        compose.onRoot().performTouchInput { swipeUp() }
-        waitFor("Safe to spend"); scrollAll()
+        // Budgets were set above, so Home's Budgets card shows the monthly budget line.
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Manage all budgets"))
+        compose.waitUntil(10_000) { has("a day") || has("Budget used up") }
+        scrollAll()
         assertTrue("no crash note expected", !has("closed unexpectedly"))
         Log.i(TAG, "all screens opened after a full-size import")
     }
