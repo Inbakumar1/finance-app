@@ -164,3 +164,43 @@ jobs:
           path: apk/*.apk
           retention-days: 14
           if-no-files-found: error
+
+  # One download address that always gives the newest build that passed every check:
+  # https://github.com/Inbakumar1/finance-app/releases/latest/download/Aagaaru.apk
+  # Each version gets its own release (tag v<versionName>); a later build of the same version
+  # replaces that release's file. The repo stays private, so the link needs a GitHub sign-in.
+  release:
+    needs: [install-build]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-candidate
+          path: apk
+      - name: Publish this version as a release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          test -n "$version"
+          tag="v$version"
+          apk=$(ls apk/*.apk | head -1)
+          cp "$apk" Aagaaru.apk
+          cp "$apk" "Aagaaru-$version.apk"
+          changed=$(grep "^| $version |" docs/RELEASES.md | head -1 | cut -d'|' -f5 | sed 's/^ *//; s/ *$//')
+          notes="Aagaaru $version. ${changed:-See docs/RELEASES.md.}
+
+          Install: open Aagaaru.apk on the phone. It installs over the earlier version and keeps your data.
+          Built from $GITHUB_SHA after unit, screen and device tests passed (run $GITHUB_RUN_ID)."
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" Aagaaru.apk "Aagaaru-$version.apk" --clobber
+            gh release edit "$tag" --notes "$notes" --latest
+          else
+            gh release create "$tag" Aagaaru.apk "Aagaaru-$version.apk" --title "Aagaaru $version" \
+              --notes "$notes" --target "$GITHUB_SHA" --latest
+          fi
+          gh release view "$tag" --json assets --jq '.assets[] | "\(.name) \(.size) bytes"'

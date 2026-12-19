@@ -19,6 +19,7 @@ Two numbers come from this log (Google's DORA measures):
 2. Any crash on Don's phone leaves a report he can copy from the app (andon).
 3. Compiler warnings and lint errors stop the build (poka-yoke).
 4. A crash Don reports first becomes a test that fails, then gets fixed.
+5. Each version that passes every check is published as a GitHub Release with the APK attached. The newest is always at https://github.com/Inbakumar1/finance-app/releases/latest/download/Aagaaru.apk (private repo: sign in to GitHub first).
 
 ## Failed runs and what fixed them
 | Date | Run | What failed | Cause | Fix | Time to fix |
