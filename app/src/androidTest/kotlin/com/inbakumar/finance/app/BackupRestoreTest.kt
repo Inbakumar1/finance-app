@@ -3,10 +3,10 @@ package com.inbakumar.finance.app
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.inbakumar.finance.app.backup.BackupFile
+import com.inbakumar.finance.app.datasafety.BackupFile
 import com.inbakumar.finance.app.data.FinanceDatabase
 import com.inbakumar.finance.app.reinstall.sample
-import com.inbakumar.finance.core.backup.BackupCrypto
+import com.inbakumar.finance.core.datasafety.BackupCrypto
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After

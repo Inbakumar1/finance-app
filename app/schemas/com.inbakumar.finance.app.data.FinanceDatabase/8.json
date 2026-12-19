@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 8,
-    "identityHash": "4e68cfab84dfac925b1f1934ebb752a0",
+    "identityHash": "e34a216bcb0cfe34fbf1c74fb90bd035",
     "entities": [
       {
         "tableName": "transactions",
@@ -675,7 +675,7 @@
       },
       {
         "tableName": "transaction_edits",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`spendKey` TEXT NOT NULL, `category` TEXT, `updatedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`spendKey`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`spendKey` TEXT NOT NULL, `category` TEXT, `updatedAtMillis` INTEGER NOT NULL, `amountPaise` INTEGER, `merchant` TEXT, `timeMillis` INTEGER, `kind` TEXT, `editedKey` TEXT, `original` TEXT, PRIMARY KEY(`spendKey`))",
         "fields": [
           {
             "fieldPath": "spendKey",
@@ -694,6 +694,42 @@
             "columnName": "updatedAtMillis",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "amountPaise",
+            "columnName": "amountPaise",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "merchant",
+            "columnName": "merchant",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "timeMillis",
+            "columnName": "timeMillis",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "editedKey",
+            "columnName": "editedKey",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "original",
+            "columnName": "original",
+            "affinity": "TEXT",
+            "notNull": false
           }
         ],
         "primaryKey": {
@@ -903,7 +939,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4e68cfab84dfac925b1f1934ebb752a0')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e34a216bcb0cfe34fbf1c74fb90bd035')"
     ]
   }
 }

@@ -260,7 +260,7 @@ data class SettingsState(
     /** A backup file was picked and waits for its password. */
     val restoreAsksPassword: Boolean = false,
     /** A backup was opened: what it holds, waiting for Don to confirm the restore. */
-    val restoreReady: com.inbakumar.finance.app.backup.BackupFile.Summary? = null,
+    val restoreReady: com.inbakumar.finance.app.datasafety.BackupFile.Summary? = null,
     val backupMessage: String? = null,
     val folderName: String? = null,
     val sharing: Boolean = false,
@@ -897,7 +897,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             fadeNonSpend = appSettings.fadeNonSpend,
             appLockOn = appSettings.appLockOn,
             backupFolderName = appSettings.backupFolder?.let { SharedFolder.name(app, it) ?: "Picked folder" },
-            backupPasswordSet = com.inbakumar.finance.app.backup.BackupFile.password(app) != null,
+            backupPasswordSet = com.inbakumar.finance.app.datasafety.BackupFile.password(app) != null,
             lastBackupMillis = appSettings.lastBackupMillis,
             lastBackupBytes = appSettings.lastBackupBytes,
             folderName = appSettings.ilakyaFolder?.let { SharedFolder.name(app, it) ?: "Picked folder" },
@@ -934,10 +934,10 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     private fun backupNote(message: String?) { _settings.value = _settings.value.copy(backupMessage = message) }
 
     fun setBackupPassword(password: CharArray) {
-        if (password.size < com.inbakumar.finance.core.backup.BackupCrypto.MIN_PASSWORD) {
+        if (password.size < com.inbakumar.finance.core.datasafety.BackupCrypto.MIN_PASSWORD) {
             backupNote("Use at least 8 characters."); return
         }
-        com.inbakumar.finance.app.backup.BackupFile.savePassword(getApplication(), password)
+        com.inbakumar.finance.app.datasafety.BackupFile.savePassword(getApplication(), password)
         password.fill(' ')
         _settings.value = _settings.value.copy(backupPasswordSet = true, backupMessage = "Backup password saved. Keep a copy in your password manager.")
         if (appSettings.backupFolder != null) backupNow()
@@ -984,7 +984,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { repository.openBackup(uri, password).also { password.fill(' ') } }
                 .onSuccess { bytes ->
                     restoreBytes = bytes
-                    val summary = runCatching { com.inbakumar.finance.app.backup.BackupFile.summary(bytes) }.getOrNull()
+                    val summary = runCatching { com.inbakumar.finance.app.datasafety.BackupFile.summary(bytes) }.getOrNull()
                     _settings.value = _settings.value.copy(
                         backupWorking = false, restoreAsksPassword = summary == null, restoreReady = summary,
                         backupMessage = if (summary == null) "This file isn't an Aagaaru backup." else null,

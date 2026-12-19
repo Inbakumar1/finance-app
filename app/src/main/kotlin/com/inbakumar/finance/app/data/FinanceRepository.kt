@@ -657,10 +657,10 @@ class FinanceRepository(
      * five there. Returns the file's size in bytes.
      */
     suspend fun backupNow(tree: Uri, nowMillis: Long = System.currentTimeMillis()): Long = withContext(Dispatchers.IO) {
-        val plain = com.inbakumar.finance.app.backup.BackupFile.dump(database(), nowMillis)
-        val locked = com.inbakumar.finance.app.backup.BackupFile.lock(context, plain)
-        com.inbakumar.finance.app.backup.BackupFile.writeToFolder(
-            context, tree, com.inbakumar.finance.app.backup.BackupFile.fileName(nowMillis, zone), locked,
+        val plain = com.inbakumar.finance.app.datasafety.BackupFile.dump(database(), nowMillis)
+        val locked = com.inbakumar.finance.app.datasafety.BackupFile.lock(context, plain)
+        com.inbakumar.finance.app.datasafety.BackupFile.writeToFolder(
+            context, tree, com.inbakumar.finance.app.datasafety.BackupFile.fileName(nowMillis, zone), locked,
         )
         settings.lastBackupMillis = nowMillis
         settings.lastBackupBytes = locked.size.toLong()
@@ -671,12 +671,12 @@ class FinanceRepository(
     suspend fun openBackup(uri: Uri, password: CharArray): ByteArray = withContext(Dispatchers.IO) {
         val file = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read that file.")
         require(file.size < 200L * 1024 * 1024) { "That file is too big to be an Aagaaru backup." }
-        com.inbakumar.finance.core.backup.BackupCrypto.decrypt(file, password)
+        com.inbakumar.finance.core.datasafety.BackupCrypto.decrypt(file, password)
     }
 
     /** Replaces everything on this phone with an opened backup. Returns how many transactions came back. */
     suspend fun restoreBackup(plain: ByteArray): Int = withContext(Dispatchers.IO) {
-        com.inbakumar.finance.app.backup.BackupFile.restore(database(), plain)
+        com.inbakumar.finance.app.datasafety.BackupFile.restore(database(), plain)
     }
 
     /** Writes transactions as CSV for Excel: all of them, or one [month]. Returns how many rows. */
@@ -689,7 +689,7 @@ class FinanceRepository(
         val date = java.time.format.DateTimeFormatter.ISO_LOCAL_DATE
         val time = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
         context.contentResolver.openOutputStream(uri, "w")?.bufferedWriter(Charsets.UTF_8)?.use { out ->
-            com.inbakumar.finance.core.backup.Csv.write(
+            com.inbakumar.finance.core.datasafety.Csv.write(
                 listOf("Date", "Time", "Type", "Amount", "Shop", "Category", "Account", "Card last 4", "Note", "Source"),
                 rows.asSequence().map { t ->
                     val at = Instant.ofEpochMilli(t.timeMillis).atZone(zone)

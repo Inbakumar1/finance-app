@@ -5,13 +5,13 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.inbakumar.finance.app.FinanceApp
-import com.inbakumar.finance.app.backup.BackupFile
+import com.inbakumar.finance.app.datasafety.BackupFile
 import com.inbakumar.finance.app.data.BudgetEntity
 import com.inbakumar.finance.app.data.MonthlyBudgetEntity
 import com.inbakumar.finance.app.data.ORIGIN_MANUAL
 import com.inbakumar.finance.app.data.TransactionEditEntity
 import com.inbakumar.finance.app.data.TransactionEntity
-import com.inbakumar.finance.core.backup.BackupCrypto
+import com.inbakumar.finance.core.datasafety.BackupCrypto
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
