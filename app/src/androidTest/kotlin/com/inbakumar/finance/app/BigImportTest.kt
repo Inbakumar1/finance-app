@@ -22,6 +22,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.swipeUp
@@ -84,7 +85,7 @@ class BigImportTest {
     /** Opens the side menu and taps [name] in it; a category can have the same name as a menu item. */
     private fun menu(name: String) {
         compose.onNodeWithContentDescription("Open menu").performClick()
-        compose.onNode(hasText(name) and hasAnyAncestor(hasTestTag("drawer")) and hasClickAction()).performClick()
+        compose.onNode(hasText(name) and hasAnyAncestor(hasTestTag("drawer")) and hasClickAction()).performScrollTo().performClick()
         compose.waitForIdle()
     }
 

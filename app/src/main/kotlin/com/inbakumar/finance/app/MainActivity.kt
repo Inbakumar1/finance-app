@@ -17,6 +17,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountBalance
@@ -286,7 +288,9 @@ private fun MainContent(zone: ZoneId, onChooseFile: () -> Unit, onAskSms: () -> 
         // The category strip scrolls sideways, so the menu opens from its button there.
         gesturesEnabled = drawer.isOpen || route != Route.CATEGORY,
         drawerContent = {
-            ModalDrawerSheet(Modifier.testTag("drawer"), drawerContainerColor = MaterialTheme.colorScheme.surface) {
+            ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surface) {
+              // Scrolls, so every item can be reached on a short screen or with large text.
+              Column(Modifier.testTag("drawer").verticalScroll(rememberScrollState())) {
                 Row(Modifier.padding(start = 24.dp, top = 24.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     BrandTile(40.dp)
                     Column(Modifier.padding(start = 12.dp)) {
@@ -314,6 +318,7 @@ private fun MainContent(zone: ZoneId, onChooseFile: () -> Unit, onAskSms: () -> 
                         HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
+              }
             }
         },
     ) {

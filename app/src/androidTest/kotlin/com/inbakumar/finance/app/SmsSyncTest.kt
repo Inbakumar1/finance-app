@@ -3,7 +3,6 @@ package com.inbakumar.finance.app
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.inbakumar.finance.app.data.FinanceRepository
 import com.inbakumar.finance.app.data.ORIGIN_IMPORT
 import com.inbakumar.finance.app.data.TransactionEntity
 import com.inbakumar.finance.core.sms.SmsMessage
@@ -46,7 +45,8 @@ class SmsSyncTest {
 
     @Test
     fun readsNewSpendsOnceAndSkipsWhatTheImportHas() = runBlocking {
-        val repo = FinanceRepository(context)
+        // The app's own repository: a second one could make its own key for the same file.
+        val repo = (context as FinanceApp).repository
         val db = repo.database()
         db.transactions().insertAll(listOf(imported(t, 1_250, "SWIGGY", "Food", "1234")))
 
@@ -75,6 +75,5 @@ class SmsSyncTest {
         db.sms().markReplaced()
         assertEquals(3, db.transactions().count().first())
         assertTrue(repo.smsReadFrom() >= t)
-        db.close()
     }
 }
