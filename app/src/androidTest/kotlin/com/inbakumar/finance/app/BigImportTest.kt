@@ -184,6 +184,9 @@ class BigImportTest {
         waitFor("Every bank SMS with an amount was read.")
 
         menu("Home")
+        compose.waitUntil(30_000) {
+            runCatching { compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("View charts")) }.isSuccess
+        }
         waitFor("View charts")
         // Budgets were set above, so Home's Budgets card shows the monthly budget line.
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Manage all budgets"))
