@@ -29,10 +29,37 @@ class AppSettings(context: Context) {
         get() = prefs.getInt(KEY_SMS_RULES, 1)
         set(value) { prefs.edit().putInt(KEY_SMS_RULES, value).apply() }
 
-    private companion object {
-        const val KEY_SCREENSHOTS = "allow_screenshots"
-        const val KEY_FOLDER = "ilakya_folder"
-        const val KEY_SHARED_AT = "ilakya_shared_at"
-        const val KEY_SMS_RULES = "sms_rules_version"
+    /** Shows ₹ •••• in place of every amount, for showing the app to someone. */
+    var hideAmounts: Boolean
+        get() = prefs.getBoolean(KEY_HIDE, false)
+        set(value) { prefs.edit().putBoolean(KEY_HIDE, value).apply() }
+
+    /** "system", "light" or "dark". */
+    var theme: String
+        get() = prefs.getString(KEY_THEME, THEME_SYSTEM) ?: THEME_SYSTEM
+        set(value) { prefs.edit().putString(KEY_THEME, value).apply() }
+
+    /** Dims transfers, card payments and other entries that are neither spend nor money in. */
+    var fadeNonSpend: Boolean
+        get() = prefs.getBoolean(KEY_FADE, false)
+        set(value) { prefs.edit().putBoolean(KEY_FADE, value).apply() }
+
+    /** Fingerprint or phone PIN on opening. On unless Don turns it off. */
+    var appLockOn: Boolean
+        get() = prefs.getBoolean(KEY_LOCK, true)
+        set(value) { prefs.edit().putBoolean(KEY_LOCK, value).apply() }
+
+    companion object {
+        const val THEME_SYSTEM = "system"
+        const val THEME_LIGHT = "light"
+        const val THEME_DARK = "dark"
+        private const val KEY_HIDE = "hide_amounts"
+        private const val KEY_THEME = "theme"
+        private const val KEY_FADE = "fade_non_spend"
+        private const val KEY_LOCK = "app_lock"
+        private const val KEY_SCREENSHOTS = "allow_screenshots"
+        private const val KEY_FOLDER = "ilakya_folder"
+        private const val KEY_SHARED_AT = "ilakya_shared_at"
+        private const val KEY_SMS_RULES = "sms_rules_version"
     }
 }

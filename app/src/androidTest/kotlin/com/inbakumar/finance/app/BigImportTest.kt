@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.swipeDown
 import androidx.test.espresso.intent.Intents
 import androidx.test.espresso.intent.Intents.intending
 import androidx.test.espresso.intent.matcher.IntentMatchers.hasAction
@@ -127,11 +128,19 @@ class BigImportTest {
         compose.onNode(hasSetTextAction()).performTextInput("zzq")
         waitFor("found"); scrollAll()
 
-        // The + button adds a cash spend.
+        // The + button hides while the list scrolls down; scrolling up brings it back.
+        compose.onRoot().performTouchInput { swipeDown() }
+        compose.waitForIdle()
+        // The + button opens Add transaction: pick a type that needs no category, type 250 on the keypad, save.
         compose.onNodeWithContentDescription("Add a spend").performClick()
-        compose.onNodeWithText("Amount in rupees").performTextInput("250")
-        compose.onNodeWithText("Save").performClick()
-        waitFor("Spend added")
+        waitFor("Add transaction")
+        compose.onNodeWithText("Expense").performClick()
+        compose.onNodeWithText("Cash received").performClick()
+        compose.onNodeWithText("₹ Amount").performClick()
+        listOf("2", "5", "0").forEach { k -> compose.onNode(hasText(k) and hasAnyAncestor(hasTestTag("keypad"))).performClick() }
+        compose.onNodeWithText("OK").performClick()
+        compose.onNodeWithText("Save & close").performClick()
+        waitFor("Cash received saved")
 
         menu("Bills")
         // With found bills, "Add a bill" sits below them; the list's first section shows at once.

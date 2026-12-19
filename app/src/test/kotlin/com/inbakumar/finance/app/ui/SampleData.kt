@@ -203,4 +203,24 @@ object SampleData {
             ),
         ),
     )
+
+    /** Home with Don's fixed monthly budget set, as in the concept (sample figures only). */
+    val homeWithBudget = homeState.copy(monthlyBudgetPaise = 60_000_00)
+
+    val budgetsWithMonthly = budgets.copy(monthlyBudgetPaise = 60_000_00, monthSpendPaise = 42_315_00)
+
+    val addCategories = listOf(
+        "Food", "Groceries", "Fuel", "Health", "Shopping", "Travel", "Bills", "Misc",
+        "Clothing", "Education", "Entertainment", "Household", "Gift", "Personal care", "Rent", "Utilities",
+        "Insurance", "Transport", "Dining", "Electronics", "Books", "Sports", "Charity", "Subscriptions",
+        "Repairs", "Fees", "Taxes", "Savings", "Office", "Hobbies", "Pets", "Other",
+    )
+
+    val addAccounts = listOf(
+        PickAccount("Cash", null), PickAccount("TESTBANK", "1111"), PickAccount("SAMPLE CARD", "2222"), PickAccount("WALLET", null),
+    )
+
+    val tagNotes = listOf("Dinner #trip", "#trip tickets", "#tax receipt", "#tea")
+
+    val transactionsToday = transactionsState.copy(quick = QuickFilter.TODAY)
 }

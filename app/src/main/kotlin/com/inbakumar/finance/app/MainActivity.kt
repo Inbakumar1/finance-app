@@ -1,5 +1,17 @@
 package com.inbakumar.finance.app
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.inbakumar.finance.app.ui.AddTransactionScreen
+import com.inbakumar.finance.app.ui.LocalFadeNonSpend
+import com.inbakumar.finance.app.ui.pickAccounts
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -215,8 +227,8 @@ class MainActivity : FragmentActivity() {
         setContent {
             val settingsState by vm.settings.collectAsStateWithLifecycle()
             LaunchedEffect(settingsState.allowScreenshots) { applyScreenshots(settingsState.allowScreenshots) }
-            FinanceTheme {
-                if (!lockState.unlocked) {
+            FinanceTheme(settingsState.theme) {
+                if (!lockState.unlocked && settingsState.appLockOn) {
                     val available = appLock.isAvailable()
                     // Show the unlock sheet straight away each time the lock screen appears.
                     LaunchedEffect(Unit) { if (available) appLock.show() }
@@ -289,7 +301,7 @@ private enum class Route(val menuLabel: String?) {
     HOME("Home"), EXPENSES("Expenses"), TRANSACTIONS("Transactions"), BUDGETS("Budgets"), BILLS("Bills"),
     ACCOUNTS("Accounts"), BEST_CARD("Best card to use"), SUBSCRIPTIONS("Subscriptions"), CATEGORIES("Categories"),
     REPORT("Monthly report"), REVIEW("Review duplicates"), SMS("Bank SMS"), IMPORT("Import backup"), SETTINGS("Settings"),
-    CATEGORY(null),
+    CATEGORY(null), ADD(null),
 }
 
 private val defaultCategories = listOf("Food", "Groceries", "Fuel", "Health", "Shopping", "Travel", "Bills", "Misc")
@@ -322,6 +334,7 @@ private fun MainContent(
     val bestCard by vm.bestCard.collectAsStateWithLifecycle()
     val subscriptions by vm.subscriptions.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val pastTagNotes by vm.pastTagNotes.collectAsStateWithLifecycle()
 
     // The back stack, saved as names so it survives rotation: "HOME,EXPENSES,CATEGORY".
     var stackText by rememberSaveable { mutableStateOf(Route.HOME.name) }
@@ -335,7 +348,17 @@ private fun MainContent(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var openTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
-    var adding by rememberSaveable { mutableStateOf(false) }
+    // The + button hides while a list scrolls down and comes back on scrolling up, so it never
+    // sits over a chart or the last row.
+    val fabVisible = remember { mutableStateOf(true) }
+    val fabScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -4f) fabVisible.value = false else if (available.y > 4f) fabVisible.value = true
+                return Offset.Zero
+            }
+        }
+    }
     val categoryNames = categories.rows.map { it.name }.ifEmpty { defaultCategories }
 
     LaunchedEffect(notice) {
@@ -345,14 +368,16 @@ private fun MainContent(
         when (route) {
             Route.BEST_CARD -> vm.openBestCard()
             Route.SUBSCRIPTIONS -> vm.loadSubscriptions()
+            Route.ADD -> vm.loadTagNotes()
             else -> {}
         }
+        fabVisible.value = true
     }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(enabled = !drawer.isOpen && stack.size > 1) { back() }
 
     val categoryOrder = remember(categories.rows) { categories.rows.mapIndexed { i, c -> c.name to i }.toMap() }
-    CompositionLocalProvider(LocalCategoryOrder provides categoryOrder) {
+    CompositionLocalProvider(LocalCategoryOrder provides categoryOrder, LocalFadeNonSpend provides settings.fadeNonSpend) {
     ModalNavigationDrawer(
         drawerState = drawer,
         // The category strip scrolls sideways, so the menu opens from its button there.
@@ -393,6 +418,7 @@ private fun MainContent(
         },
     ) {
         Scaffold(
+            modifier = Modifier.nestedScroll(fabScroll),
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
@@ -436,9 +462,9 @@ private fun MainContent(
             },
             floatingActionButton = {
                 val showAdd = route in setOf(Route.HOME, Route.TRANSACTIONS, Route.EXPENSES, Route.CATEGORY) && home.transactionCount > 0
-                if (showAdd) {
+                AnimatedVisibility(visible = showAdd && fabVisible.value, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
                     FloatingActionButton(
-                        onClick = { adding = true },
+                        onClick = { go(Route.ADD) },
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                     ) { Icon(Icons.Rounded.Add, contentDescription = "Add a spend") }
@@ -486,6 +512,8 @@ private fun MainContent(
                     onQuery = vm::setQuery,
                     onOpen = { openTransaction = it },
                     modifier = m,
+                    onQuick = vm::setQuickFilter,
+                    onKinds = vm::setKindFilter,
                 )
                 Route.BUDGETS -> BudgetsScreen(
                     state = budgets,
@@ -494,6 +522,7 @@ private fun MainContent(
                     onSave = vm::setBudget,
                     onRemove = vm::removeBudget,
                     modifier = m,
+                    onSetMonthly = vm::setMonthlyBudget,
                 )
                 Route.BILLS -> BillsScreen(
                     state = bills,
@@ -552,6 +581,22 @@ private fun MainContent(
                     onShareNow = vm::shareWithIlakya,
                     onStopSharing = onStopSharing,
                     modifier = m,
+                    onHideAmounts = vm::setHideAmounts,
+                    onAppLock = vm::setAppLock,
+                    onTheme = vm::setTheme,
+                    onFade = vm::setFadeNonSpend,
+                )
+                Route.ADD -> AddTransactionScreen(
+                    categories = categoryNames,
+                    accounts = pickAccounts(accounts.rows),
+                    pastTagNotes = pastTagNotes,
+                    zone = zone,
+                    onSave = { entry, addMore, done ->
+                        vm.addTransaction(entry) { saved -> done(saved); if (saved && !addMore) back() }
+                    },
+                    onManageCategories = { go(Route.CATEGORIES) },
+                    onAddCategory = vm::addCategory,
+                    modifier = m,
                 )
                 Route.IMPORT -> ImportScreen(
                     importUi = importUi,
@@ -575,17 +620,6 @@ private fun MainContent(
             onDismiss = { openTransaction = null },
         )
     }
-    if (adding) {
-        AddSpendSheet(
-            categories = categoryNames,
-            zone = zone,
-            onSave = { rupees, merchant, category, paidWith, date ->
-                vm.addSpend(rupees, merchant, category, paidWith, date)
-                adding = false
-            },
-            onDismiss = { adding = false },
-        )
-    }
     }
 }
 
@@ -605,4 +639,5 @@ private fun menuIcon(r: Route): ImageVector = when (r) {
     Route.SUBSCRIPTIONS -> Icons.Rounded.Autorenew
     Route.SETTINGS -> Icons.Rounded.Settings
     Route.CATEGORY -> Icons.Rounded.Category
+    Route.ADD -> Icons.Rounded.Add
 }

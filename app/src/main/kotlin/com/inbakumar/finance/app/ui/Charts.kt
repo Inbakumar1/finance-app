@@ -35,6 +35,7 @@ import java.util.Locale
 
 /** ₹82K, ₹1.4L or ₹2.3Cr: short Indian amounts for chart labels. */
 fun shortRupees(paise: Long): String {
+    if (AmountDisplay.hidden) return "₹••"
     val r = paise / 100.0
     return when {
         r >= 1_00_00_000 -> String.format(Locale.ENGLISH, "₹%.1fCr", r / 1_00_00_000)
@@ -134,9 +135,13 @@ fun DonutChart(
     modifier: Modifier = Modifier,
     thickness: Dp = 34.dp,
     description: String = "",
+    /** When true, each slice of 6% or more shows its % in white on the ring. */
+    percentLabels: Boolean = false,
     center: @Composable BoxScope.() -> Unit = {},
 ) {
     val track = MaterialTheme.colorScheme.outlineVariant
+    val measurer = rememberTextMeasurer()
+    val labelStyle = TextStyle(color = Color.White, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
     Box(modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxWidth().aspectRatio(1f).semantics { contentDescription = description }) {
             val stroke = thickness.toPx()
@@ -156,6 +161,15 @@ fun DonutChart(
                     colors.getOrElse(i) { track }, start + gap / 2, (sweep - gap).coerceAtLeast(0.5f), false,
                     topLeft, arcSize, style = Stroke(stroke),
                 )
+                val pct = Math.round(v * 100f / total)
+                if (percentLabels && pct >= 6) {
+                    val mid = Math.toRadians((start + sweep / 2).toDouble())
+                    val r = arcSize.width / 2
+                    val cx = topLeft.x + r + (r * Math.cos(mid)).toFloat()
+                    val cy = topLeft.y + r + (r * Math.sin(mid)).toFloat()
+                    val text = measurer.measure("$pct%", labelStyle)
+                    drawText(text, topLeft = Offset(cx - text.size.width / 2f, cy - text.size.height / 2f))
+                }
                 start += sweep
             }
         }

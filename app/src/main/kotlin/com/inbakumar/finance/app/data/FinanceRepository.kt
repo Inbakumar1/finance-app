@@ -408,6 +408,49 @@ class FinanceRepository(
         }
     }
 
+    /**
+     * Saves an entry from the Add transaction screen. [kind] is one of [ENTRY_TYPES]'s kinds and
+     * [rawType] its label, kept as the backup file has it. [bank] is "Cash" or an account's bank,
+     * with [last4] its last 4 digits. Only Expense needs a category; others default to their label.
+     */
+    suspend fun addTransaction(
+        kind: String,
+        rawType: String,
+        amountPaise: Long,
+        merchant: String,
+        category: String,
+        bank: String,
+        last4: String?,
+        note: String,
+        timeMillis: Long,
+    ): Long {
+        require(amountPaise > 0) { "The amount must be more than zero." }
+        require(kind != "EXPENSE" || category.isNotBlank()) { "Pick a category." }
+        val cat = category.trim().ifEmpty { rawType }
+        val database = database()
+        return database.withTransaction {
+            database.categories().insertNew(listOf(CategoryEntity(cat, null)))
+            database.transactions().insert(
+                TransactionEntity(
+                    sourceRow = 0, timeMillis = timeMillis, amountPaise = amountPaise, currency = "INR",
+                    kind = kind, rawType = rawType.uppercase(), bank = bank.trim().ifEmpty { "Cash" },
+                    accountLast4 = last4?.filter(Char::isDigit)?.takeLast(4)?.ifEmpty { null },
+                    merchant = merchant.trim().ifEmpty { null }, note = note.trim().take(500).ifEmpty { null },
+                    category = cat, referenceNo = null, fromSms = false, origin = ORIGIN_MANUAL,
+                ),
+            )
+        }
+    }
+
+    /** Notes with #tags, newest first, for tag suggestions on the Add transaction screen. */
+    suspend fun notesWithTags(): List<String> = database().transactions().notesWithTags(500)
+
+    /** Sets Don's fixed monthly budget from [fromMonth] on. Months before it keep their budget. */
+    suspend fun setMonthlyBudget(amountPaise: Long, fromMonth: java.time.YearMonth) {
+        require(amountPaise in 0..com.inbakumar.finance.core.input.AmountExpression.MAX_PAISE) { "Enter a budget up to ₹99,99,999." }
+        database().budgets().upsertMonthly(MonthlyBudgetEntity(fromMonth.toString(), amountPaise, System.currentTimeMillis()))
+    }
+
     /** Deletes a spend Don added himself. Imported rows can't be deleted here. */
     suspend fun deleteSpend(id: Long): Boolean = database().transactions().deleteManual(id) > 0
 

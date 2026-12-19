@@ -133,6 +133,17 @@ data class BudgetEntity(
     val updatedAtMillis: Long,
 )
 
+/**
+ * Don's one fixed monthly budget, kept by the month it starts from ("2026-12"), so past months
+ * keep the budget they had when he changes it. No carry-forward between months.
+ */
+@Entity(tableName = "monthly_budget")
+data class MonthlyBudgetEntity(
+    @PrimaryKey val fromMonth: String,
+    val amountPaise: Long,
+    val updatedAtMillis: Long,
+)
+
 const val BUDGET_AUTO = "auto"
 const val BUDGET_MANUAL = "manual"
 

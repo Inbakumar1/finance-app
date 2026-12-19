@@ -18,6 +18,9 @@ const val CATEGORY_OR_UNCATEGORISED = "COALESCE(NULLIF(TRIM(category), ''), 'Unc
 
 @Dao
 interface TransactionDao {
+    @Query("SELECT note FROM transactions WHERE note LIKE '%#%' ORDER BY timeMillis DESC LIMIT :limit")
+    suspend fun notesWithTags(limit: Int): List<String>
+
     @Insert suspend fun insertAll(rows: List<TransactionEntity>): List<Long>
 
     @Query("DELETE FROM transactions WHERE origin = :origin")
@@ -308,6 +311,12 @@ interface BudgetDao {
 
     @Query("DELETE FROM budgets WHERE category = :category")
     suspend fun delete(category: String)
+
+    @Query("SELECT * FROM monthly_budget ORDER BY fromMonth")
+    fun monthlyChanges(): Flow<List<MonthlyBudgetEntity>>
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun upsertMonthly(row: MonthlyBudgetEntity)
 
     /** Returns -1 when this alert was already sent. */
     @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)

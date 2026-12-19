@@ -18,6 +18,9 @@ object Money {
         }
     }
 
+    /** [paise] rounded to the nearest whole rupee (half a rupee rounds up), still in paise. */
+    fun roundToRupee(paise: Long): Long = Math.floorDiv(paise + 50, 100) * 100
+
     /** "₹1,23,456.50": Indian grouping (last three digits, then pairs), always two decimals. */
     fun format(paise: Long): String {
         val sign = if (paise < 0) "-" else ""

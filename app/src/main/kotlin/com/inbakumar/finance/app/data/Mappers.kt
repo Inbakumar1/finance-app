@@ -138,3 +138,21 @@ fun applyCarriedDecisions(
         p.copy(decision = c.decision, decidedAtMillis = c.decidedAtMillis)
     }
 }
+
+/** One choice in the Add transaction screen's Type list: its label and the kind it is saved as. */
+data class EntryType(val label: String, val kind: String)
+
+/**
+ * The types Don can pick when adding a transaction. Cash received counts as money
+ * in; a Khata entry (money lent or borrowed) is kept but counted on neither side.
+ */
+val ENTRY_TYPES: List<EntryType> = listOf(
+    EntryType("Expense", "EXPENSE"),
+    EntryType("Income", "INCOME"),
+    EntryType("Transfer", "TRANSFER"),
+    EntryType("ATM withdrawal", "ATM"),
+    EntryType("Cash received", "INCOME"),
+    EntryType("Cashback", "CASHBACK"),
+    EntryType("Refund", "REFUND"),
+    EntryType("Khata entry", "OTHER"),
+)

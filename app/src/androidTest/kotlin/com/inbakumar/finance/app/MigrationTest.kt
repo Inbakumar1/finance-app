@@ -9,6 +9,7 @@ import com.inbakumar.finance.app.data.MIGRATION_3_4
 import com.inbakumar.finance.app.data.MIGRATION_4_5
 import com.inbakumar.finance.app.data.MIGRATION_5_6
 import com.inbakumar.finance.app.data.MIGRATION_6_7
+import com.inbakumar.finance.app.data.MIGRATION_7_8
 import androidx.sqlite.db.SupportSQLiteDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -120,5 +121,19 @@ class MigrationTest {
         db.execSQL("INSERT INTO sms_leftovers (smsId, receivedMillis, bank, kind) VALUES (5, 6, 'HDFC Bank', 'bill due')")
         db.execSQL("INSERT INTO email_seen (emailId, readAtMillis, transactionId, outcome) VALUES ('m1', 7, 1, 'MATCHED')")
         assertEquals(1L, db.single("SELECT COUNT(*) FROM email_seen WHERE transactionId = 1"))
+    }
+
+    @Test
+    fun version7To8KeepsDataAndAddsMonthlyBudget() {
+        helper.createDatabase("m7.db", 7).apply {
+            addSampleRows()
+            execSQL("INSERT INTO email_seen (emailId, readAtMillis, transactionId, outcome) VALUES ('m1', 7, 1, 'MATCHED')")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m7.db", 8, true, MIGRATION_7_8)
+        db.assertSampleRowsKept()
+        assertEquals(1L, db.single("SELECT COUNT(*) FROM email_seen"))
+        db.execSQL("INSERT INTO monthly_budget (fromMonth, amountPaise, updatedAtMillis) VALUES ('2026-12', 10000000, 8)")
+        assertEquals(10000000L, db.single("SELECT amountPaise FROM monthly_budget WHERE fromMonth = '2026-12'"))
     }
 }

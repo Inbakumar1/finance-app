@@ -2,6 +2,7 @@ package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Event
@@ -42,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.inbakumar.finance.core.insights.MeterFigures
 
 /** A circle that fills to [fraction] (more than 1 shows full), with [label] in the middle. */
 @Composable
@@ -121,32 +124,34 @@ fun accountIcon(bank: String?, last4: String?): ImageVector = when {
 
 /**
  * The Aagaaru meter: a half circle split between money in (left, teal) and money out (right),
- * with what is left this month in the middle. Named after Kural 478, which this app is named from.
+ * with the surplus or deficit in the middle and how much of money in was spent. Each figure is
+ * rounded to the rupee once, so the three always add up on screen. Named after Kural 478.
  */
 @Composable
 fun AagaaruMeter(inPaise: Long, outPaise: Long, modifier: Modifier = Modifier) {
+    val m = MeterFigures.of(inPaise, outPaise)
     val inColor = aagaaru.good
     val outColor = aagaaru.outflow
     val track = MaterialTheme.colorScheme.outlineVariant
-    val total = (inPaise + outPaise).coerceAtLeast(1)
-    val inShare = inPaise.toFloat() / total
-    val left = inPaise - outPaise
+    val total = (m.inPaise + m.outPaise).coerceAtLeast(1)
+    val inShare = m.inPaise.toFloat() / total
+    val surplus = m.surplusPaise >= 0
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth(0.82f).aspectRatio(2f), contentAlignment = Alignment.BottomCenter) {
             Canvas(
                 Modifier.fillMaxWidth().aspectRatio(2f).semantics {
-                    contentDescription = "Money in ${rupeesWhole(inPaise)}, money out ${rupeesWhole(outPaise)}"
+                    contentDescription = "Money in ${rupeesWhole(m.inPaise)}, money out ${rupeesWhole(m.outPaise)}"
                 },
             ) {
                 val stroke = size.width * 0.09f
                 val d = size.width - stroke
                 val topLeft = Offset(stroke / 2, stroke / 2)
                 val arc = Size(d, d)
-                if (inPaise + outPaise <= 0) {
+                if (m.inPaise + m.outPaise <= 0) {
                     drawArc(track, 180f, 180f, false, topLeft, arc, style = Stroke(stroke, cap = StrokeCap.Butt))
                     return@Canvas
                 }
-                val gap = if (inPaise > 0 && outPaise > 0) 1.5f else 0f
+                val gap = if (m.inPaise > 0 && m.outPaise > 0) 1.5f else 0f
                 val inSweep = 180f * inShare
                 if (inSweep > 0f) drawArc(inColor, 180f, (inSweep - gap / 2).coerceAtLeast(0.5f), false, topLeft, arc, style = Stroke(stroke))
                 if (inSweep < 180f) {
@@ -155,46 +160,58 @@ fun AagaaruMeter(inPaise: Long, outPaise: Long, modifier: Modifier = Modifier) {
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(bottom = 2.dp)) {
                 Text(
-                    if (left >= 0) rupeesWhole(left) else rupeesWhole(-left),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = if (left >= 0) MaterialTheme.colorScheme.onSurface else outColor,
+                    if (surplus) "Surplus" else "Deficit",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (surplus) inColor else outColor,
                 )
                 Text(
-                    if (left >= 0) "left this month" else "more out than in",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    rupeesWhole(if (surplus) m.surplusPaise else -m.surplusPaise),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = if (surplus) MaterialTheme.colorScheme.onSurface else outColor,
                 )
+                m.percentSpent?.let { pct ->
+                    Text(
+                        "Spent $pct% of money in",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Column(Modifier.weight(1f)) {
                 Text("Money in", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(rupeesWhole(inPaise), style = MaterialTheme.typography.titleMedium, color = inColor)
+                Text(rupeesWhole(m.inPaise), style = MaterialTheme.typography.titleMedium, color = inColor)
             }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                 Text("Money out", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(rupeesWhole(outPaise), style = MaterialTheme.typography.titleMedium, color = outColor, textAlign = TextAlign.End)
+                Text(rupeesWhole(m.outPaise), style = MaterialTheme.typography.titleMedium, color = outColor, textAlign = TextAlign.End)
             }
         }
     }
 }
 
-/** Kural 478, which Aagaaru is named from, in Tamil with its meaning in English. */
+/**
+ * Kural 478, which Aagaaru is named from: its number with a book icon, then the two Tamil lines
+ * and the English meaning, all left-aligned on the card's margins.
+ */
 @Composable
 fun KuralLine(modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = aagaaru.gold, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Kural 478", style = MaterialTheme.typography.labelLarge, color = aagaaru.gold)
+        }
         Text(
             "ஆகாறு அளவிட்டி தாயினும் கேடில்லை\nபோகாறு அகலாக் கடை",
             style = MaterialTheme.typography.bodyMedium,
-            color = aagaaru.gold,
-            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            "Even when little comes in, there is no harm, as long as what goes out is not wider. (Kural 478)",
+            "Even when little comes in, there is no harm, as long as what goes out is not wider.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 4.dp),
         )
     }
 }

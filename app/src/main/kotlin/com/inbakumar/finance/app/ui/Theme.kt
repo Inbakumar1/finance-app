@@ -141,9 +141,10 @@ private val LocalAagaaru = staticCompositionLocalOf { LightTokens }
 val aagaaru: AagaaruColors
     @Composable @ReadOnlyComposable get() = LocalAagaaru.current
 
+/** [theme] is Settings > Theme: "system" follows the phone, or "light" / "dark". */
 @Composable
-fun FinanceTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+fun FinanceTheme(theme: String = "system", content: @Composable () -> Unit) {
+    val dark = when (theme) { "light" -> false; "dark" -> true; else -> isSystemInDarkTheme() }
     CompositionLocalProvider(LocalAagaaru provides if (dark) DarkTokens else LightTokens) {
         MaterialTheme(colorScheme = if (dark) Dark else Light, typography = AppleType, content = content)
     }

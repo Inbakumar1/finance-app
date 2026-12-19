@@ -52,17 +52,40 @@ fun BudgetsScreen(
     onSave: (category: String, rupees: Long) -> Unit,
     onRemove: (category: String) -> Unit,
     modifier: Modifier = Modifier,
+    onSetMonthly: (rupees: Long) -> Unit = {},
 ) {
     val context = LocalContext.current
     var canNotify by remember { mutableStateOf(BudgetNotifier.canNotify(context)) }
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { canNotify = it }
     var editing by remember { mutableStateOf<BudgetProgress?>(null) }
+    var editingMonthly by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item { LargeTitle("Budgets") }
+        item { SectionLabel("Monthly budget") }
+        item {
+            Group {
+                val monthly = state.monthlyBudgetPaise
+                if (monthly != null) {
+                    MonthlyBudgetBlock(monthly, state.monthSpendPaise, java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")), Modifier.padding(16.dp))
+                    TextButton(onClick = { editingMonthly = true }, modifier = Modifier.padding(start = 4.dp)) { Text("Change monthly budget") }
+                } else {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("One budget for the whole month", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Set one amount for everything you spend in a month. Home then shows what's left, days left and " +
+                                "what's safe to spend each day. Your category budgets below stay as they are.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp,
+                        )
+                        Button(onClick = { editingMonthly = true }) { Text("Set monthly budget") }
+                    }
+                }
+            }
+        }
 
         if (state.rows.isEmpty()) {
             item {
@@ -102,7 +125,7 @@ fun BudgetsScreen(
                     }
                 }
             }
-            item { SectionLabel("By category") }
+            item { SectionLabel("By category · most over first") }
             item {
                 Group {
                     state.rows.forEachIndexed { i, row ->
@@ -161,6 +184,13 @@ fun BudgetsScreen(
         }
     }
 
+    if (editingMonthly) {
+        MonthlyBudgetDialog(
+            currentPaise = state.monthlyBudgetPaise,
+            onDismiss = { editingMonthly = false },
+            onSave = { rupees -> editingMonthly = false; onSetMonthly(rupees) },
+        )
+    }
     editing?.let { row ->
         EditBudgetDialog(
             row = row,
@@ -194,11 +224,15 @@ private fun BudgetRow(row: BudgetProgress, onClick: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 Text(row.category + if (row.edited) " (edited)" else "", modifier = Modifier.weight(1f), maxLines = 1)
             }
-            Text(
-                "${rupees(row.spentPaise)} of ${rupees(row.budgetPaise)}",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp,
-            )
+            Row(Modifier.fillMaxWidth()) {
+                Text(
+                    "${rupeesWhole(row.spentPaise)} of ${rupeesWhole(row.budgetPaise)}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                OverByText(row.spentPaise, row.budgetPaise)
+            }
             LinearProgressIndicator(
                 progress = { fraction.coerceIn(0f, 1f) },
                 color = colour,

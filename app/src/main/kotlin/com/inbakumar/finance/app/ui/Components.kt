@@ -16,6 +16,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -94,10 +97,20 @@ fun BrandTile(size: Dp = 34.dp) {
     Image(painterResource(R.drawable.ic_brand_tile), contentDescription = null, modifier = Modifier.size(size))
 }
 
-fun rupees(paise: Long): String = Money.format(paise)
+/**
+ * Settings > Hide amounts. A Compose state, so every amount on screen changes as soon as Don
+ * flips the switch.
+ */
+object AmountDisplay {
+    var hidden by mutableStateOf(false)
+    const val MASK = "₹ ••••"
+}
 
-/** Whole rupees for headlines: ₹3,200 rather than ₹3,200.00. */
-fun rupeesWhole(paise: Long): String = Money.format(paise / 100 * 100).removeSuffix(".00")
+fun rupees(paise: Long): String = if (AmountDisplay.hidden) AmountDisplay.MASK else Money.format(paise)
+
+/** Whole rupees for headlines: ₹3,200 rather than ₹3,200.00, rounded to the nearest rupee. */
+fun rupeesWhole(paise: Long): String =
+    if (AmountDisplay.hidden) AmountDisplay.MASK else Money.format(Money.roundToRupee(paise)).removeSuffix(".00")
 
 private val shortDate = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 private val longDate = DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a", Locale.ENGLISH)

@@ -24,8 +24,9 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         SmsSeenEntity::class,
         SmsLeftoverEntity::class,
         EmailSeenEntity::class,
+        MonthlyBudgetEntity::class,
     ],
-    version = 7,
+    version = 8,
     // From version 3 the schema is exported (app/schemas) so each migration can be checked.
     exportSchema = true,
 )
@@ -61,7 +62,7 @@ abstract class FinanceDatabase : RoomDatabase() {
                 // version change gets a real migration.
                 .fallbackToDestructiveMigrationFrom(1)
                 // Version 2 holds Don's duplicate decisions, so it is migrated, not rebuilt.
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .build()
         }
     }
@@ -146,5 +147,18 @@ val MIGRATION_6_7_SQL = listOf(
 val MIGRATION_6_7 = object : Migration(6, 7) {
     override fun migrate(db: SupportSQLiteDatabase) {
         MIGRATION_6_7_SQL.forEach(db::execSQL)
+    }
+}
+
+/** The SQL MIGRATION_7_8 runs; MigrationSqlTest checks it against the exported version 8 schema. */
+val MIGRATION_7_8_SQL = listOf(
+    "CREATE TABLE IF NOT EXISTS `monthly_budget` (`fromMonth` TEXT NOT NULL, `amountPaise` INTEGER NOT NULL, " +
+        "`updatedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`fromMonth`))",
+)
+
+/** Adds Don's one fixed monthly budget. Transactions and every other table stay as they are. */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        MIGRATION_7_8_SQL.forEach(db::execSQL)
     }
 }

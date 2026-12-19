@@ -60,4 +60,12 @@ class MigrationSqlTest {
             assertTrue("Room schema 7 has no statement:\n$sql\nExported:\n${exported.joinToString("\n")}", sql in exported)
         }
     }
+
+    @Test
+    fun migration7to8MatchesRoomSchema8() {
+        val exported = exportedCreateSql(8)
+        MIGRATION_7_8_SQL.forEach { sql ->
+            assertTrue("Room schema 8 has no statement:\n$sql\nExported:\n${exported.joinToString("\n")}", sql in exported)
+        }
+    }
 }

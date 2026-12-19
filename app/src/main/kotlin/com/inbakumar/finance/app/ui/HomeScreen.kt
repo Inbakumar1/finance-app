@@ -165,6 +165,8 @@ private fun MeterCard(state: HomeState) {
 @Composable
 private fun ExpensesCard(state: HomeState, onViewCharts: () -> Unit) {
     HomeCard("Expenses", action = "View charts", onAction = onViewCharts) {
+        // The whole card opens the expenses analysis.
+        Column(Modifier.fillMaxWidth().clickable(onClick = onViewCharts)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
                 Text(rupeesWhole(state.monthSpendPaise), style = MaterialTheme.typography.headlineMedium)
@@ -180,6 +182,15 @@ private fun ExpensesCard(state: HomeState, onViewCharts: () -> Unit) {
                     Text("of monthly avg", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+        }
+        state.monthlyBudgetPaise?.let { budget ->
+            val left = budget - state.monthSpendPaise
+            Text(
+                "Budget ${rupeesWhole(budget)} · " + if (left >= 0) "${rupeesWhole(left)} left" else "over by ${rupeesWhole(-left)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (left >= 0) MaterialTheme.colorScheme.onSurfaceVariant else aagaaru.outflow,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+            )
         }
         state.pace?.let { p ->
             Text(
@@ -198,6 +209,7 @@ private fun ExpensesCard(state: HomeState, onViewCharts: () -> Unit) {
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
             )
         }
+        }
     }
 }
 
@@ -215,7 +227,7 @@ private fun Bar(fraction: Float, over: Boolean) {
 
 @Composable
 private fun BudgetsCard(state: HomeState, onManageBudgets: () -> Unit) {
-    if (state.budgets.isEmpty()) {
+    if (state.budgets.isEmpty() && state.monthlyBudgetPaise == null) {
         HomeCard("Budgets", action = "Set budgets", onAction = onManageBudgets) {
             Text(
                 "No budgets yet. Aagaaru can set them from your last 6 months in one tap.",
@@ -226,9 +238,12 @@ private fun BudgetsCard(state: HomeState, onManageBudgets: () -> Unit) {
         return
     }
     HomeCard("Budgets", action = "Manage all budgets", onAction = onManageBudgets) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val monthly = state.monthlyBudgetPaise
+        if (monthly != null) {
+            MonthlyBudgetBlock(monthly, state.monthSpendPaise, LocalDate.now(ZoneId.of("Asia/Kolkata")), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        } else if (state.budgetTotalPaise > 0) Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth()) {
-                Text("Monthly budget", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                Text("All category budgets", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                 Text(
                     "${rupeesWhole(state.monthSpendPaise)} of ${rupeesWhole(state.budgetTotalPaise)}",
                     style = MaterialTheme.typography.bodySmall,
@@ -237,6 +252,19 @@ private fun BudgetsCard(state: HomeState, onManageBudgets: () -> Unit) {
             }
             Bar(state.monthSpendPaise.toFloat() / state.budgetTotalPaise, state.monthSpendPaise > state.budgetTotalPaise)
             SafeLine(state.safePerDayPaise)
+            Text(
+                "Set one monthly budget on Budgets to see days left and what's safe to spend.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (state.budgets.isNotEmpty()) {
+            Text(
+                "Category budgets · most over first",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, top = 8.dp),
+            )
         }
         state.budgets.take(3).forEach { line ->
             val p = line.progress
@@ -256,7 +284,11 @@ private fun BudgetsCard(state: HomeState, onManageBudgets: () -> Unit) {
                         )
                     }
                     Bar(p.spentPaise.toFloat() / p.budgetPaise, p.spentPaise > p.budgetPaise)
-                    SafeLine(line.safePerDayPaise)
+                    if (p.spentPaise > p.budgetPaise) {
+                        OverByText(p.spentPaise, p.budgetPaise)
+                    } else {
+                        SafeLine(line.safePerDayPaise)
+                    }
                 }
             }
         }
@@ -291,9 +323,9 @@ private fun LatestCard(state: HomeState, zone: ZoneId, onViewTransactions: () ->
 @Composable
 private fun TilesRow(state: HomeState, onCash: () -> Unit, onAccounts: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Tile(Icons.Rounded.Payments, "Cash", rupeesWhole(state.cashSpendPaise) + " this month", onCash, Modifier.weight(1f))
+        Tile(Icons.Rounded.Payments, aagaaru.gold, "Cash", rupeesWhole(state.cashSpendPaise) + " this month", onCash, Modifier.weight(1f))
         Tile(
-            Icons.Rounded.AccountBalance, "Accounts",
+            Icons.Rounded.AccountBalance, MaterialTheme.colorScheme.primary, "Accounts",
             if (state.accountCount == 1) "1 account or card" else "${state.accountCount} accounts and cards",
             onAccounts, Modifier.weight(1f),
         )
@@ -301,13 +333,13 @@ private fun TilesRow(state: HomeState, onCash: () -> Unit, onAccounts: () -> Uni
 }
 
 @Composable
-private fun Tile(icon: ImageVector, title: String, value: String, onClick: () -> Unit, modifier: Modifier) {
+private fun Tile(icon: ImageVector, tint: androidx.compose.ui.graphics.Color, title: String, value: String, onClick: () -> Unit, modifier: Modifier) {
     Row(
         modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(Space.cardCorner))
             .clickable(onClick = onClick).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = aagaaru.gold, modifier = Modifier.size(28.dp))
+        IconTile(icon, tint, 40.dp)
         Spacer(Modifier.width(10.dp))
         Column {
             Text(title, style = MaterialTheme.typography.labelLarge)

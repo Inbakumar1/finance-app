@@ -21,6 +21,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -138,7 +140,8 @@ class ScreenTest {
                 SettingsScreen(SampleData.settingsState, zone, onAllowScreenshots = { allowed = it }, onPickFolder = {}, onShareNow = {}, onStopSharing = {})
             }
         }
-        compose.onAllNodes(isToggleable())[0].performClick()
+        // Hide amounts and App lock come first; Allow screenshots is the third switch.
+        compose.onAllNodes(isToggleable())[2].performClick()
         assertEquals(false, allowed)
     }
 
@@ -241,5 +244,87 @@ private class RegisterHostActivity : ExternalResource() {
             packageName = app.packageName
         }
         Shadows.shadowOf(app.packageManager).addOrUpdateActivity(info)
+    }
+
+    // --- 0.6.0 (phase 1) ---
+
+    @Test fun addTransaction() = shot("27-add-transaction") {
+        AddTransactionScreen(
+            SampleData.addCategories, SampleData.addAccounts, SampleData.tagNotes, zone,
+            onSave = { _, _, _ -> }, onManageCategories = {}, onAddCategory = {},
+        )
+    }
+
+    @Test fun categoryPicker() {
+        compose.setContent {
+            FinanceTheme { CategoryPickerSheet(SampleData.addCategories, "Fuel", onPick = {}, onManage = {}, onNew = {}, onDismiss = {}) }
+        }
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/28-category-picker.png")
+    }
+
+    @Test fun keypadAddsAmounts() {
+        var done: String? = null
+        compose.setContent { FinanceTheme { AmountKeypadSheet("", onDone = { done = it }, onDismiss = {}) } }
+        listOf("1", "2", "0", "+", "4", "5").forEach { compose.onNodeWithText(it).performClick() }
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/29-keypad.png")
+        compose.onNodeWithText("OK").performClick()
+        assertEquals("120+45", done)
+    }
+
+    @Test fun addTransactionWaitsForAnAmount() {
+        compose.setContent {
+            FinanceTheme {
+                AddTransactionScreen(
+                    SampleData.addCategories, SampleData.addAccounts, emptyList(), zone,
+                    onSave = { _, _, _ -> }, onManageCategories = {}, onAddCategory = {},
+                )
+            }
+        }
+        compose.onNodeWithText("Save & close").assertIsNotEnabled()
+        compose.onNodeWithText("Save & add more").assertIsNotEnabled()
+    }
+
+    @Test fun homeWithMonthlyBudget() = shot("30-home-budget") { noHomeTaps(SampleData.homeWithBudget) }
+
+    @Test fun homeBudgetScrolled() {
+        compose.setContent { FinanceTheme { Surface(color = MaterialTheme.colorScheme.background) { noHomeTaps(SampleData.homeWithBudget) } } }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Category budgets · most over first"))
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/30b-home-budget-card.png")
+        compose.onNodeWithText("Over by ₹640").assertExists()
+    }
+
+    @Test fun budgetsWithMonthly() = shot("31-budgets-monthly") {
+        BudgetsScreen(SampleData.budgetsWithMonthly, hasTransactions = true, onSuggest = {}, onSave = { _, _ -> }, onRemove = {})
+    }
+
+    @Test fun transactionsToday() = shot("32-transactions-today") {
+        TransactionsScreen(SampleData.transactionsToday, zone, onMonth = {}, onQuery = {}, onOpen = {})
+    }
+
+    @Test fun hiddenAmounts() {
+        AmountDisplay.hidden = true
+        try {
+            shot("33-home-amounts-hidden") { noHomeTaps(SampleData.homeWithBudget) }
+            compose.onAllNodesWithText("₹ ••••").fetchSemanticsNodes().let { assertEquals(true, it.isNotEmpty()) }
+        } finally {
+            AmountDisplay.hidden = false
+        }
+    }
+
+    @Test fun meterAddsUp() {
+        compose.setContent { FinanceTheme { AagaaruMeter(94_260_40, 81_823_49) } }
+        compose.onNodeWithText("₹12,437").assertExists()
+        compose.onNodeWithText("Spent 87% of money in").assertExists()
+    }
+
+    @Config(qualifiers = "+night")
+    @Test fun addTransactionDark() = shot("34-add-transaction-dark") {
+        AddTransactionScreen(
+            SampleData.addCategories, SampleData.addAccounts, SampleData.tagNotes, zone,
+            onSave = { _, _, _ -> }, onManageCategories = {}, onAddCategory = {},
+        )
     }
 }

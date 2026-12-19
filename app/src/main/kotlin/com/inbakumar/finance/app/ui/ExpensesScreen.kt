@@ -111,8 +111,9 @@ private fun DonutCard(state: ExpensesState, onCategory: (String) -> Unit) {
         DonutChart(
             values = state.slices.map { it.totalPaise },
             colors = colors,
-            modifier = Modifier.padding(horizontal = 48.dp, vertical = 16.dp),
-            thickness = 30.dp,
+            modifier = Modifier.padding(horizontal = 32.dp, vertical = 16.dp),
+            thickness = 46.dp,
+            percentLabels = true,
             description = state.slices.joinToString(", ") { "${it.category} ${it.percent}%" },
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {

@@ -13,6 +13,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -41,11 +48,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.inbakumar.finance.app.data.MONEY_IN_KINDS
 import com.inbakumar.finance.app.data.ORIGIN_MANUAL
 import com.inbakumar.finance.app.data.SPEND_KINDS
 import com.inbakumar.finance.app.data.TransactionEntity
@@ -85,32 +94,60 @@ private fun amountText(t: TransactionEntity): Pair<String, Color> = when {
 private fun accountText(t: TransactionEntity): String =
     listOfNotNull(t.bank?.trim()?.ifEmpty { null }, t.accountLast4?.let { "••$it" }).joinToString(" ")
 
-/** One transaction: category icon, merchant and time, amount and account. */
+/**
+ * How it was paid, from what the row already says: Cash, UPI (a UPI id or "UPI" in its text),
+ * ATM, Card when a card's last 4 digits are known, or nothing when it can't be told.
+ */
+fun paymentMethod(t: TransactionEntity): String? {
+    val text = listOfNotNull(t.merchant, t.note, t.rawType, t.bank).joinToString(" ").lowercase()
+    return when {
+        t.bank.equals("Cash", ignoreCase = true) -> "Cash"
+        t.kind == "ATM" -> "ATM"
+        t.bank.equals("UPI", ignoreCase = true) || "upi" in text || Regex("""\S@[a-z]""").containsMatchIn(text) -> "UPI"
+        t.bank.equals("Card", ignoreCase = true) || t.accountLast4 != null && t.kind in SPEND_KINDS -> "Card"
+        else -> null
+    }
+}
+
+/** Settings > Fade out: transfers, card payments and other moves are dimmed in lists. */
+val LocalFadeNonSpend = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/**
+ * One transaction, as in the concept: category tile; shop; category, payment method and account;
+ * time; amount on the right.
+ */
 @Composable
 fun TransactionRow(t: TransactionEntity, zone: ZoneId, divider: Boolean, onClick: () -> Unit) {
     val category = categoryName(t.category)
     val (amount, color) = amountText(t)
+    val faded = LocalFadeNonSpend.current && t.kind !in SPEND_KINDS && t.kind !in MONEY_IN_KINDS
+    val account = listOfNotNull(t.bank?.trim()?.ifEmpty { null }?.takeUnless { it.equals(paymentMethod(t), true) }, t.accountLast4?.let { "••$it" })
+        .joinToString(" ")
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 60.dp)
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 64.dp)
+            .alpha(if (faded) 0.45f else 1f)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CategoryBadge(category)
+        CategoryBadge(category, 40.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(t.merchant?.trim()?.ifEmpty { null } ?: category, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                whenText(t.timeMillis, zone) + " · " + category,
+                listOfNotNull(category, paymentMethod(t), account.ifEmpty { null }).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Text(
+                whenText(t.timeMillis, zone),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
         }
-        Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 8.dp)) {
-            Text(amount, color = color)
-            Text(accountText(t), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        }
+        Text(amount, color = color, modifier = Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleSmall)
     }
     if (divider) HorizontalDivider(Modifier.padding(start = 64.dp), color = MaterialTheme.colorScheme.outlineVariant)
 }
@@ -138,8 +175,11 @@ fun TransactionsScreen(
     onQuery: (String) -> Unit,
     onOpen: (TransactionEntity) -> Unit,
     modifier: Modifier = Modifier,
+    onQuick: (QuickFilter) -> Unit = {},
+    onKinds: (KindFilter) -> Unit = {},
 ) {
     val searching = state.query.trim().length >= 2
+    var kindsOpen by remember { mutableStateOf(false) }
     val byDay = remember(state.rows) {
         state.rows.groupBy { Instant.ofEpochMilli(it.timeMillis).atZone(zone).toLocalDate() }.toList()
     }
@@ -160,6 +200,33 @@ fun TransactionsScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
+        if (!searching) {
+            item {
+                // Quick filters, then the filter button for kinds of entry.
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    QuickFilter.entries.forEach { f ->
+                        FilterChip(selected = state.quick == f, onClick = { onQuick(f) }, label = { Text(f.label) })
+                    }
+                    Box {
+                        FilterChip(
+                            selected = state.kinds != KindFilter.ALL,
+                            onClick = { kindsOpen = true },
+                            label = { Text(if (state.kinds == KindFilter.ALL) "Filter" else state.kinds.label) },
+                            leadingIcon = { Icon(Icons.Rounded.FilterList, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        )
+                        DropdownMenu(expanded = kindsOpen, onDismissRequest = { kindsOpen = false }) {
+                            KindFilter.entries.forEach { k ->
+                                DropdownMenuItem(text = { Text(k.label) }, onClick = { onKinds(k); kindsOpen = false })
+                            }
+                        }
+                    }
+                }
+            }
+        }
         item {
             if (searching) {
                 Text(
@@ -167,6 +234,14 @@ fun TransactionsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 32.dp),
+                )
+            } else if (state.quick != QuickFilter.ALL) {
+                Text(
+                    "${state.quick.label}: ${state.rows.size} transactions · ${rupeesWhole(state.spendPaise)} spent",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
             } else {
                 MonthSwitcher(state.month, onMonth)
@@ -180,7 +255,18 @@ fun TransactionsScreen(
             }
         }
         if (!state.loading && state.rows.isEmpty()) {
-            item { Group { GroupRow(if (searching) "Nothing matches." else "No transactions this month.", "", divider = false) } }
+            item {
+                Group {
+                    GroupRow(
+                        when {
+                            searching -> "Nothing matches."
+                            state.quick != QuickFilter.ALL -> "No transactions ${state.quick.label.lowercase()}."
+                            else -> "No transactions this month."
+                        },
+                        "", divider = false,
+                    )
+                }
+            }
         }
         byDay.forEach { (day, rows) ->
             item(key = "h$day") { SectionLabel(dayHeader.format(day)) }

@@ -3,9 +3,23 @@ package com.inbakumar.finance.app.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Handshake
+import androidx.compose.material.icons.rounded.Chair
+import androidx.compose.material.icons.rounded.Apartment
+import androidx.compose.material.icons.rounded.Landscape
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.SetMeal
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.FamilyRestroom
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Work
+import androidx.compose.material.icons.rounded.Attractions
+import androidx.compose.material.icons.rounded.CarRepair
+import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Category
@@ -79,6 +93,22 @@ fun categoryColor(category: String): Color {
 private const val GREY = 9
 
 private val iconWords: List<Pair<List<String>, ImageVector>> = listOf(
+    // Checked first, so these names don't fall into a broader word below.
+    listOf("loan", "lent", "borrow", "khata") to Icons.Rounded.Handshake,
+    listOf("household") to Icons.Rounded.Chair,
+    listOf("maintenance", "society") to Icons.Rounded.Apartment,
+    listOf("real estate", "plot", "land") to Icons.Rounded.Landscape,
+    listOf("maid", "salary", "staff") to Icons.Rounded.Badge,
+    listOf("meat", "chicken", "fish", "mutton") to Icons.Rounded.SetMeal,
+    listOf("png", "lpg", "cylinder") to Icons.Rounded.LocalFireDepartment,
+    listOf("family", "appa", "amma", "parents") to Icons.Rounded.FamilyRestroom,
+    listOf("personal") to Icons.Rounded.Person,
+    listOf("gadget", "electronic", "laptop") to Icons.Rounded.Devices,
+    listOf("office", "work") to Icons.Rounded.Work,
+    listOf("leisure", "outing", "hobby", "hobbies") to Icons.Rounded.Attractions,
+    listOf("vehicle service", "car service", "bike service") to Icons.Rounded.CarRepair,
+    listOf("subscription") to Icons.Rounded.Subscriptions,
+    listOf("income", "refund", "cashback", "received") to Icons.Rounded.Savings,
     listOf("grocer", "vegetable", "fruit", "milk", "kirana", "supermarket") to Icons.Rounded.LocalGroceryStore,
     listOf("food", "restaurant", "dining", "eat", "swiggy", "zomato", "lunch", "dinner") to Icons.Rounded.Restaurant,
     listOf("coffee", "cafe", "tea", "snack") to Icons.Rounded.LocalCafe,
@@ -118,12 +148,15 @@ fun categoryIcon(category: String): ImageVector {
     return iconWords.firstOrNull { (words, _) -> words.any { name.contains(it) } }?.second ?: Icons.Rounded.Category
 }
 
-/** The category's icon in a soft circle of its colour, as on every list row. */
+/**
+ * The category's icon on a rounded tile of its colour: one colourful set, the same on budgets,
+ * transactions and the Add transaction screen.
+ */
 @Composable
 fun CategoryBadge(category: String, size: Dp = 36.dp) {
     val color = categoryColor(category)
     Box(
-        Modifier.size(size).background(color.copy(alpha = 0.14f), CircleShape),
+        Modifier.size(size).background(color.copy(alpha = 0.18f), RoundedCornerShape(size * 0.3f)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(categoryIcon(category), contentDescription = null, tint = color, modifier = Modifier.size(size * 0.56f))

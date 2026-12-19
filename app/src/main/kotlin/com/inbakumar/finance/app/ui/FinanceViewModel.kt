@@ -102,6 +102,10 @@ data class BudgetsState(
     val rows: List<BudgetProgress> = emptyList(),
     val working: Boolean = false,
     val message: String? = null,
+    /** Don's one fixed monthly budget for this month, or null when he hasn't set one. */
+    val monthlyBudgetPaise: Long? = null,
+    /** Counted spends this month, what the fixed budget is measured against. */
+    val monthSpendPaise: Long = 0,
 )
 
 data class ReviewState(
@@ -149,6 +153,8 @@ data class HomeState(
     val lastImport: ImportEntity? = null,
     /** Salary, refunds and cashback this month, for the Aagaaru meter. */
     val moneyInPaise: Long = 0,
+    /** Don's one fixed monthly budget for this month, or null when he hasn't set one. */
+    val monthlyBudgetPaise: Long? = null,
 )
 
 /** One category's share of a month, for the bar list and the donut. */
@@ -177,12 +183,33 @@ data class CategoryDetailState(
     val allTimePaise: Long = 0,
 )
 
+/** The quick time filters above the transaction list, as in the concept. */
+enum class QuickFilter(val label: String) { ALL("All"), TODAY("Today"), YESTERDAY("Yesterday"), WEEK("This week") }
+
+/** The filter button's choice: which kinds of entry the list shows. */
+enum class KindFilter(val label: String) { ALL("Everything"), SPENDS("Spends"), MONEY_IN("Money in"), OTHER("Transfers and others") }
+
 data class TransactionsState(
     val loading: Boolean = true,
     val month: YearMonth = YearMonth.now(ZoneId.of("Asia/Kolkata")),
     val query: String = "",
     val rows: List<TransactionEntity> = emptyList(),
     val spendPaise: Long = 0,
+    val quick: QuickFilter = QuickFilter.ALL,
+    val kinds: KindFilter = KindFilter.ALL,
+)
+
+/** One entry from the Add transaction screen, ready to save. */
+data class NewEntry(
+    val typeLabel: String,
+    val kind: String,
+    val amountPaise: Long,
+    val merchant: String,
+    val category: String,
+    val bank: String,
+    val last4: String?,
+    val note: String,
+    val timeMillis: Long,
 )
 
 data class CategoriesState(val rows: List<CategoryEntity> = emptyList())
@@ -220,6 +247,10 @@ data class SubscriptionsState(
 /** Settings: screenshots, and the folder shared with Ilakya. */
 data class SettingsState(
     val allowScreenshots: Boolean = true,
+    val hideAmounts: Boolean = false,
+    val theme: String = AppSettings.THEME_SYSTEM,
+    val fadeNonSpend: Boolean = false,
+    val appLockOn: Boolean = true,
     val folderName: String? = null,
     val sharing: Boolean = false,
     val lastSharedMillis: Long = 0,
@@ -303,18 +334,27 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     val budgets: StateFlow<BudgetsState> = database
         .flatMapLatest { db ->
             if (db == null) {
-                flowOf(emptyList<BudgetProgress>())
+                flowOf(BudgetsState())
             } else {
                 val (from, to) = monthRange(Instant.now(), repository.zone)
-                combine(db.budgets().all(), db.transactions().spendByCategory(SPEND_KINDS, from, to)) { budgets, spent ->
+                combine(
+                    db.budgets().all(),
+                    db.transactions().spendByCategory(SPEND_KINDS, from, to),
+                    db.budgets().monthlyChanges(),
+                    db.transactions().spendBetween(SPEND_KINDS, from, to),
+                ) { budgets, spent, monthly, total ->
                     val byCategory = spent.associate { it.category to it.totalPaise }
-                    budgets.map {
-                        BudgetProgress(it.category, it.monthlyPaise, byCategory[it.category] ?: 0, it.source == BUDGET_MANUAL)
-                    }
+                    BudgetsState(
+                        rows = budgets.map {
+                            BudgetProgress(it.category, it.monthlyPaise, byCategory[it.category] ?: 0, it.source == BUDGET_MANUAL)
+                        }.sortedByDescending { it.spentPaise * 1_000 / maxOf(it.budgetPaise, 1) },
+                        monthlyBudgetPaise = monthlyBudgetFor(monthly, YearMonth.now(repository.zone)),
+                        monthSpendPaise = total.totalPaise ?: 0,
+                    )
                 }
             }
         }
-        .combine(budgetWork) { rows, (working, message) -> BudgetsState(rows, working, message) }
+        .combine(budgetWork) { state, (working, message) -> state.copy(working = working, message = message) }
         .orOnError(BudgetsState(message = "Budgets could not be loaded."), "Budgets screen")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BudgetsState())
 
@@ -328,6 +368,21 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         repository.setBudget(category, rupees * 100)
         null
     }
+
+    /** Sets the fixed monthly budget from this month on; 0 removes it from this month on. */
+    fun setMonthlyBudget(rupees: Long) = dataWork(if (rupees > 0) "Monthly budget saved" else "Monthly budget removed") {
+        repository.setMonthlyBudget(rupees * 100, YearMonth.now(repository.zone))
+    }
+
+    private fun monthlyBudgetFor(rows: List<com.inbakumar.finance.app.data.MonthlyBudgetEntity>, month: YearMonth): Long? =
+        com.inbakumar.finance.core.budget.MonthlyBudget.forMonth(
+            rows.mapNotNull { r ->
+                runCatching { YearMonth.parse(r.fromMonth) }.getOrNull()?.let {
+                    com.inbakumar.finance.core.budget.MonthlyBudget.Change(it, r.amountPaise)
+                }
+            },
+            month,
+        )
 
     fun removeBudget(category: String) = runBudgetWork {
         repository.removeBudget(category)
@@ -453,9 +508,9 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                     ) { bills, pending, latestImport, accounts, moneyIn ->
                         HomeMore(bills, pending, latestImport, accounts, moneyIn.totalPaise ?: 0)
                     }
-                    combine(parts, more) { p, m -> p to m }.mapLatest { (p, m) ->
+                    combine(parts, more, db.budgets().monthlyChanges()) { p, m, monthly -> Triple(p, m, monthly) }.mapLatest { (p, m, monthly) ->
                         val trend = if (p.count == 0) emptyList() else repository.monthlyTotals(month, TREND_MONTHS)
-                        homeState(month, p, m, trend)
+                        homeState(month, p, m, trend).copy(monthlyBudgetPaise = monthlyBudgetFor(monthly, month))
                     }
                 }
             }
@@ -578,16 +633,47 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     fun setTransactionsMonth(month: YearMonth) { txMonth.value = month.coerceAtMost(YearMonth.now(repository.zone)) }
     fun setQuery(text: String) { txQuery.value = text.take(60) }
 
-    val transactions: StateFlow<TransactionsState> = combine(database, txMonth, txQuery) { db, mo, q -> Triple(db, mo, q) }
-        .flatMapLatest { (db, month, query) ->
-            if (db == null) flowOf(TransactionsState(month = month, query = query)) else {
+    private val txQuick = MutableStateFlow(QuickFilter.ALL)
+    private val txKinds = MutableStateFlow(KindFilter.ALL)
+    fun setQuickFilter(f: QuickFilter) { txQuick.value = f }
+    fun setKindFilter(f: KindFilter) { txKinds.value = f }
+
+    /** Start and end (exclusive) of a quick filter's days, or null for All. Weeks start on Monday. */
+    private fun quickRange(f: QuickFilter): Pair<Long, Long>? {
+        val zone = repository.zone
+        val today = LocalDate.now(zone)
+        fun start(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
+        return when (f) {
+            QuickFilter.ALL -> null
+            QuickFilter.TODAY -> start(today) to start(today.plusDays(1))
+            QuickFilter.YESTERDAY -> start(today.minusDays(1)) to start(today)
+            QuickFilter.WEEK -> start(today.minusDays((today.dayOfWeek.value - 1).toLong())) to start(today.plusDays(1))
+        }
+    }
+
+    val transactions: StateFlow<TransactionsState> =
+        combine(database, txMonth, txQuery, txQuick, txKinds) { db, mo, q, quick, kinds -> TxArgs(db, mo, q, quick, kinds) }
+        .flatMapLatest { (db, month, query, quick, kinds) ->
+            if (db == null) flowOf(TransactionsState(month = month, query = query, quick = quick, kinds = kinds)) else {
                 val text = query.trim()
-                val rows = if (text.length >= 2) db.transactions().search(text, SEARCH_LIMIT)
-                else monthBounds(month).let { (from, to) -> db.transactions().listBetween(from, to) }
-                rows.combine(db.categories().all()) { list, categories ->
+                val range = quickRange(quick)
+                val rows = when {
+                    text.length >= 2 -> db.transactions().search(text, SEARCH_LIMIT)
+                    range != null -> db.transactions().listBetween(range.first, range.second)
+                    else -> monthBounds(month).let { (from, to) -> db.transactions().listBetween(from, to) }
+                }
+                rows.combine(db.categories().all()) { all, categories ->
                     val uncounted = categories.filter { !it.counted }.map { it.name }.toSet()
+                    val list = all.filter { t ->
+                        when (kinds) {
+                            KindFilter.ALL -> true
+                            KindFilter.SPENDS -> t.kind in SPEND_KINDS
+                            KindFilter.MONEY_IN -> t.kind in MONEY_IN_KINDS
+                            KindFilter.OTHER -> t.kind !in SPEND_KINDS && t.kind !in MONEY_IN_KINDS
+                        }
+                    }
                     TransactionsState(
-                        loading = false, month = month, query = query, rows = list,
+                        loading = false, month = month, query = query, rows = list, quick = quick, kinds = kinds,
                         spendPaise = list.filter { it.kind in SPEND_KINDS && categoryName(it.category) !in uncounted }
                             .sumOf { it.amountPaise },
                     )
@@ -619,6 +705,34 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         val now = java.time.LocalTime.now(repository.zone)
         val time = if (date == LocalDate.now(repository.zone)) date.atTime(now) else date.atTime(12, 0)
         repository.addSpend(rupees * 100, merchant, category, paidWith, time.atZone(repository.zone).toInstant().toEpochMilli())
+    }
+
+    /** Saves an entry from the Add transaction screen; [onResult] says whether it saved. */
+    fun addTransaction(e: NewEntry, onResult: (saved: Boolean) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                repository.addTransaction(e.kind, e.typeLabel, e.amountPaise, e.merchant, e.category, e.bank, e.last4, e.note, e.timeMillis)
+            }.onSuccess {
+                _notice.value = "${e.typeLabel} saved"
+                tagNotes.value = (listOf(e.note) + tagNotes.value).filter { it.contains('#') }
+                onResult(true)
+            }.onFailure {
+                if (it is CancellationException) throw it
+                crashLog.record("Entry not saved", it)
+                _notice.value = it.message?.takeIf { m -> m.length < 120 } ?: "That didn't save."
+                onResult(false)
+            }
+        }
+    }
+
+    /** Past notes with #tags, for suggestions while typing a note. */
+    private val tagNotes = MutableStateFlow<List<String>>(emptyList())
+    val pastTagNotes: StateFlow<List<String>> = tagNotes.asStateFlow()
+    fun loadTagNotes() {
+        viewModelScope.launch {
+            runCatching { repository.notesWithTags() }.onSuccess { tagNotes.value = it }
+                .onFailure { if (it is CancellationException) throw it; crashLog.record("Tags not loaded", it) }
+        }
     }
 
     fun deleteSpend(id: Long) = dataWork("Spend deleted") {
@@ -760,11 +874,38 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     private val _settings = MutableStateFlow(
         SettingsState(
             allowScreenshots = appSettings.allowScreenshots,
+            hideAmounts = appSettings.hideAmounts,
+            theme = appSettings.theme,
+            fadeNonSpend = appSettings.fadeNonSpend,
+            appLockOn = appSettings.appLockOn,
             folderName = appSettings.ilakyaFolder?.let { SharedFolder.name(app, it) ?: "Picked folder" },
             lastSharedMillis = appSettings.lastSharedMillis,
         ),
     )
     val settings: StateFlow<SettingsState> = _settings.asStateFlow()
+
+    init { AmountDisplay.hidden = appSettings.hideAmounts }
+
+    fun setHideAmounts(hide: Boolean) {
+        appSettings.hideAmounts = hide
+        AmountDisplay.hidden = hide
+        _settings.value = _settings.value.copy(hideAmounts = hide)
+    }
+
+    fun setTheme(theme: String) {
+        appSettings.theme = theme
+        _settings.value = _settings.value.copy(theme = theme)
+    }
+
+    fun setFadeNonSpend(fade: Boolean) {
+        appSettings.fadeNonSpend = fade
+        _settings.value = _settings.value.copy(fadeNonSpend = fade)
+    }
+
+    fun setAppLock(on: Boolean) {
+        appSettings.appLockOn = on
+        _settings.value = _settings.value.copy(appLockOn = on)
+    }
 
     fun setAllowScreenshots(allow: Boolean) {
         appSettings.allowScreenshots = allow
@@ -856,3 +997,11 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         const val SEARCH_LIMIT = 300
     }
 }
+
+private data class TxArgs(
+    val db: FinanceDatabase?,
+    val month: YearMonth,
+    val query: String,
+    val quick: QuickFilter,
+    val kinds: KindFilter,
+)
