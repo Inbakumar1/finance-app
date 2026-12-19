@@ -56,7 +56,7 @@ class SmsSyncTest {
         assertEquals(1, first.notUnderstood)
         assertEquals(3, db.transactions().count().first())
 
-        val swiggy = db.transactions().search("SWIGGY", 10).first().first { it.origin == "sms" }
+        val swiggy = db.transactions().search("SWIGGY", fromMillis = null, toMillis = null, last4 = null, category = null, minPaise = null, maxPaise = null, limit = 10).first().first { it.origin == "sms" }
         assertEquals("Food", swiggy.category)
         assertEquals("4321", swiggy.accountLast4)
 
