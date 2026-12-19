@@ -57,7 +57,7 @@ fun SmsScreen(
             val total = state.added + state.duplicates + state.ignored + state.notUnderstood.size
             if (total > 0) item {
                 val values = listOf(state.added.toLong(), state.duplicates.toLong(), state.notUnderstood.size.toLong(), state.ignored.toLong())
-                val colors = listOf(aagaaru.good, MaterialTheme.colorScheme.primary, aagaaru.warn, MaterialTheme.colorScheme.outline)
+                val colors = listOf(aagaaru.good, aagaaru.categories[2], aagaaru.warn, MaterialTheme.colorScheme.outline)
                 Group {
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         DonutChart(
