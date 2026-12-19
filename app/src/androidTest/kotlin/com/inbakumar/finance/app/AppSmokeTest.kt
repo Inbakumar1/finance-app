@@ -98,6 +98,10 @@ class AppSmokeTest {
         menu("Settings")
         waitFor("Allow screenshots")
         menu("Home")
+        // Home now opens with the setup and SMS cards, so on a small screen the import button is below the fold.
+        compose.waitUntil(15_000) {
+            runCatching { compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Import backup file")) }.isSuccess
+        }
         compose.onNodeWithText("Import backup file").performClick()
         waitFor("Choose backup file")
         compose.onAllNodesWithText("Aagaaru is locked").assertCountEquals(0)

@@ -116,8 +116,11 @@ class BigImportTest {
 
         // Home's Expenses card opens the charts, in all three views.
         menu("Home")
+        // The health banner and setup card sit above the Expenses card, so scroll down to it first.
+        compose.waitUntil(30_000) {
+            runCatching { compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("View charts")) }.isSuccess
+        }
         waitFor("View charts")
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("View charts"))
         compose.onNodeWithText("View charts").performClick()
         waitFor(" spends", millis = 30_000)
         compose.onNodeWithText("Bars").performClick(); compose.waitForIdle()
