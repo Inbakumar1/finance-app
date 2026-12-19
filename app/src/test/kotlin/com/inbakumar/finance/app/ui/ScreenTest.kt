@@ -244,6 +244,7 @@ class ScreenTest {
         )
     }
 
+    @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
     @Test fun categoryPicker() {
         compose.setContent {
             FinanceTheme { CategoryPickerSheet(SampleData.addCategories, "Fuel", onPick = {}, onManage = {}, onNew = {}, onDismiss = {}) }
@@ -252,6 +253,7 @@ class ScreenTest {
         captureScreenRoboImage("build/outputs/roborazzi/28-category-picker.png")
     }
 
+    @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
     @Test fun keypadAddsAmounts() {
         var done: String? = null
         compose.setContent { FinanceTheme { AmountKeypadSheet("", onDone = { done = it }, onDismiss = {}) } }
