@@ -37,7 +37,7 @@ class AppSmokeTest {
 
     private fun waitFor(text: String) {
         try {
-            compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(10_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
         } catch (e: ComposeTimeoutException) {
             throw AssertionError("\"$text\" never showed. Screen was:\n" + compose.onRoot().printToString(), e)
         }

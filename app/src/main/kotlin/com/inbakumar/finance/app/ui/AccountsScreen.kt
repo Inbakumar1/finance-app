@@ -25,7 +25,7 @@ fun AccountsScreen(state: AccountsState, zone: ZoneId, modifier: Modifier = Modi
         if (state.rows.isEmpty()) {
             item { Group { GroupRow("Accounts appear here after you import your backup file.", "", divider = false) } }
         } else {
-            item { SectionLabel("Spent this month") }
+            item { SectionLabel("Used in the last 90 days") }
             item {
                 Group {
                     state.rows.forEachIndexed { i, a ->

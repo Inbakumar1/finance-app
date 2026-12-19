@@ -257,7 +257,20 @@ fun AddSpendSheet(
     val rupeesValue = amount.toLongOrNull()?.takeIf { it in 1..99_99_999 }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Add a spend", style = MaterialTheme.typography.titleMedium)
+            // Cancel and Save sit at the top, as on iPhone sheets, so Save is never below the fold.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+                Text(
+                    "Add a spend", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                TextButton(
+                    enabled = rupeesValue != null && category.isNotBlank(),
+                    onClick = {
+                        onSave(rupeesValue ?: 0, merchant, category, paidWith, LocalDate.now(zone).minusDays(daysAgo.toLong()))
+                    },
+                ) { Text("Save") }
+            }
             OutlinedTextField(
                 value = amount,
                 onValueChange = { amount = it.filter(Char::isDigit).take(8) },
@@ -286,7 +299,7 @@ fun AddSpendSheet(
                 }
             }
             Text("Category", style = MaterialTheme.typography.labelLarge)
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
                 items(categories) { c ->
                     Row(
                         Modifier.fillMaxWidth().clickable { category = c }.heightIn(min = Space.minTouch).padding(vertical = 4.dp),
@@ -298,15 +311,6 @@ fun AddSpendSheet(
                         if (c == category) Icon(Icons.Rounded.Check, contentDescription = "Picked", tint = MaterialTheme.colorScheme.primary)
                     }
                 }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-                TextButton(
-                    enabled = rupeesValue != null && category.isNotBlank(),
-                    onClick = {
-                        onSave(rupeesValue ?: 0, merchant, category, paidWith, LocalDate.now(zone).minusDays(daysAgo.toLong()))
-                    },
-                ) { Text("Save") }
             }
         }
     }

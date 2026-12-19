@@ -105,9 +105,6 @@ class BigImportTest {
         assertTrue("import summary missing", has("%,d".format(transactions)))
         assertTrue("import failed", !has("Import stopped"))
 
-        menu("Home")
-        waitFor("View charts"); scrollAll()
-
         // Home's Expenses card opens the charts, in all three views.
         menu("Home")
         waitFor("View charts")
@@ -154,7 +151,9 @@ class BigImportTest {
         waitFor("transactions · last"); scrollAll()
 
         menu("Home")
-        waitFor("Safe to spend")
+        waitFor("View charts")
+        compose.onRoot().performTouchInput { swipeUp() }
+        waitFor("Safe to spend"); scrollAll()
         assertTrue("no crash note expected", !has("closed unexpectedly"))
         Log.i(TAG, "all screens opened after a full-size import")
     }

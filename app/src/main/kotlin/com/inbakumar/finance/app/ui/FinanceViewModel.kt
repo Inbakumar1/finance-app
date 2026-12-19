@@ -398,7 +398,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                         db.bills().all(),
                         db.duplicates().pendingCount(),
                         db.imports().latest(),
-                        db.transactions().accounts(SPEND_KINDS, from),
+                        db.transactions().accounts(SPEND_KINDS, from, activeSince()),
                     ) { bills, pending, latestImport, accounts -> HomeMore(bills, pending, latestImport, accounts) }
                     combine(parts, more) { p, m -> p to m }.mapLatest { (p, m) ->
                         val trend = if (p.count == 0) emptyList() else repository.monthlyTotals(month, TREND_MONTHS)
@@ -551,7 +551,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
 
     val accounts: StateFlow<AccountsState> = database
         .flatMapLatest { db ->
-            if (db == null) flowOf(emptyList<AccountSummary>()) else db.transactions().accounts(SPEND_KINDS, monthRange(Instant.now(), repository.zone).first)
+            if (db == null) flowOf(emptyList<AccountSummary>()) else db.transactions().accounts(SPEND_KINDS, monthRange(Instant.now(), repository.zone).first, activeSince())
         }
         .mapLatest { AccountsState(it) }
         .orOnError(AccountsState(), "Accounts screen")
@@ -587,6 +587,9 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             checkBudgets()
         }
     }
+
+    /** Accounts used in the last 90 days count as current. */
+    private fun activeSince(): Long = System.currentTimeMillis() - 90L * 86_400_000L
 
     private fun monthBounds(month: YearMonth): Pair<Long, Long> =
         month.atDay(1).atStartOfDay(repository.zone).toInstant().toEpochMilli() to

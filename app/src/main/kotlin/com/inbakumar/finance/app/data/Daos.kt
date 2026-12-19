@@ -101,14 +101,18 @@ interface TransactionDao {
     )
     fun inCategory(spendKinds: List<String>, category: String, fromMillis: Long, toMillis: Long): Flow<List<TransactionEntity>>
 
-    /** Each bank account or card the transactions name, most used first. */
+    /**
+     * Each account or card (by its last 4 digits) used since [activeSinceMillis], plus cash, most
+     * spent this month first. Old cards and one-off UPI handles are left out: Don's backup names
+     * 82 of them, of which 12 were used in the last 90 days.
+     */
     @Query(
         "SELECT bank, accountLast4, COUNT(*) AS count, MAX(timeMillis) AS lastMillis, " +
             "SUM(CASE WHEN kind IN (:spendKinds) AND timeMillis >= :monthStartMillis THEN amountPaise ELSE 0 END) AS monthSpendPaise " +
-            "FROM transactions WHERE excluded = 0 AND kind != 'BILL' AND (bank IS NOT NULL OR accountLast4 IS NOT NULL) " +
-            "GROUP BY bank, accountLast4 ORDER BY monthSpendPaise DESC, count DESC",
+            "FROM transactions WHERE excluded = 0 AND kind != 'BILL' AND (accountLast4 IS NOT NULL OR bank = 'Cash') " +
+            "GROUP BY bank, accountLast4 HAVING MAX(timeMillis) >= :activeSinceMillis ORDER BY monthSpendPaise DESC, count DESC",
     )
-    fun accounts(spendKinds: List<String>, monthStartMillis: Long): Flow<List<AccountSummary>>
+    fun accounts(spendKinds: List<String>, monthStartMillis: Long, activeSinceMillis: Long): Flow<List<AccountSummary>>
 
     @Query("SELECT * FROM transactions WHERE id = :id")
     suspend fun get(id: Long): TransactionEntity?
