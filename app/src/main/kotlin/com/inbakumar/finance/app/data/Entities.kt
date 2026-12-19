@@ -57,6 +57,34 @@ data class BillReminderEntity(
 data class CategoryEntity(
     @PrimaryKey val name: String,
     val iconKey: String?,
+    /**
+     * False for categories Don keeps out of charts, reports and budgets (investments, one-offs),
+     *. The spends stay visible in lists.
+     */
+    @ColumnInfo(defaultValue = "1") val counted: Boolean = true,
+)
+
+/**
+ * A category Don changed on a imported row. Kept by what the spend is ([spendKey]), so the change
+ * survives the next backup import, which replaces every imported row.
+ */
+@Entity(tableName = "transaction_edits")
+data class TransactionEditEntity(
+    @PrimaryKey val spendKey: String,
+    val category: String?,
+    val updatedAtMillis: Long,
+)
+
+/** What a chart needs from one spend. Blank categories come back as "Uncategorised". */
+data class SpendRow(val timeMillis: Long, val amountPaise: Long, val category: String)
+
+/** One bank account or card, from the transactions that name it. */
+data class AccountSummary(
+    val bank: String?,
+    val accountLast4: String?,
+    val count: Int,
+    val lastMillis: Long,
+    val monthSpendPaise: Long,
 )
 
 /** One row per import, so the app can say what came in and when. */

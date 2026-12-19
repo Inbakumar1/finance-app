@@ -13,8 +13,8 @@ android {
         applicationId = "com.inbakumar.finance"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Each device test starts from a cleared app, like a fresh install.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
@@ -86,6 +86,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material:material-icons-core")
+    // One rounded icon family for the whole app, category icons included (Apache 2.0).
+    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")

@@ -5,50 +5,90 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.net.Uri
 import android.os.Bundle
-import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
-import androidx.lifecycle.ViewModelProvider
 import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.PieChart
+import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.inbakumar.finance.app.data.TransactionEntity
+import com.inbakumar.finance.app.lock.AppLock
+import com.inbakumar.finance.app.ui.AccountsScreen
+import com.inbakumar.finance.app.ui.AddSpendSheet
 import com.inbakumar.finance.app.ui.BillsScreen
+import com.inbakumar.finance.app.ui.BrandTile
 import com.inbakumar.finance.app.ui.BudgetsScreen
+import com.inbakumar.finance.app.ui.CategoriesScreen
+import com.inbakumar.finance.app.ui.CategoryDetailScreen
+import com.inbakumar.finance.app.ui.ExpensesScreen
 import com.inbakumar.finance.app.ui.FinanceTheme
 import com.inbakumar.finance.app.ui.FinanceViewModel
-import com.inbakumar.finance.app.lock.AppLock
+import com.inbakumar.finance.app.ui.HomeScreen
 import com.inbakumar.finance.app.ui.ImportScreen
 import com.inbakumar.finance.app.ui.LockScreen
 import com.inbakumar.finance.app.ui.ReportScreen
 import com.inbakumar.finance.app.ui.ReviewScreen
-import com.inbakumar.finance.app.ui.TodayScreen
+import com.inbakumar.finance.app.ui.TransactionSheet
+import com.inbakumar.finance.app.ui.TransactionsScreen
 import java.time.ZoneId
+import kotlinx.coroutines.launch
 
 class MainActivity : FragmentActivity() {
     private val lockState get() = (application as FinanceApp).lock
@@ -159,103 +199,265 @@ private fun CrashReportDialog(report: String, onCopy: () -> Unit, onLater: () ->
     )
 }
 
+/** Where the app can go. Home is always at the bottom of the back stack. */
+private enum class Route(val menuLabel: String?) {
+    HOME("Home"), EXPENSES("Expenses"), TRANSACTIONS("Transactions"), BUDGETS("Budgets"), BILLS("Bills"),
+    ACCOUNTS("Accounts"), CATEGORIES("Categories"), REPORT("Monthly report"), REVIEW("Review duplicates"),
+    IMPORT("Import backup"), CATEGORY(null),
+}
+
+private val defaultCategories = listOf("Food", "Groceries", "Fuel", "Health", "Shopping", "Travel", "Bills", "Misc")
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainContent(zone: ZoneId, onChooseFile: () -> Unit) {
     val vm: FinanceViewModel = viewModel()
     val today by vm.today.collectAsStateWithLifecycle()
+    val home by vm.home.collectAsStateWithLifecycle()
     val importUi by vm.importUi.collectAsStateWithLifecycle()
     val review by vm.review.collectAsStateWithLifecycle()
     val budgets by vm.budgets.collectAsStateWithLifecycle()
     val report by vm.report.collectAsStateWithLifecycle()
     val bills by vm.bills.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val expenses by vm.expenses.collectAsStateWithLifecycle()
+    val categoryDetail by vm.categoryDetail.collectAsStateWithLifecycle()
+    val transactions by vm.transactions.collectAsStateWithLifecycle()
+    val categories by vm.categories.collectAsStateWithLifecycle()
+    val accounts by vm.accounts.collectAsStateWithLifecycle()
+    val notice by vm.notice.collectAsStateWithLifecycle()
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, modifier = Modifier.testTag("tabs")) {
-                NavigationBarItem(
-                    selected = tab == 0,
-                    onClick = { tab = 0 },
-                    icon = { Icon(Icons.Filled.Home, contentDescription = null) },
-                    label = { Text("Today") },
-                )
-                NavigationBarItem(
-                    selected = tab == 5,
-                    onClick = { tab = 5 },
-                    icon = { Icon(Icons.Filled.DateRange, contentDescription = null) },
-                    label = { Text("Bills") },
-                )
-                NavigationBarItem(
-                    selected = tab == 3,
-                    onClick = { tab = 3 },
-                    icon = { Icon(Icons.Filled.ShoppingCart, contentDescription = null) },
-                    label = { Text("Budgets") },
-                )
-                NavigationBarItem(
-                    selected = tab == 4,
-                    onClick = { tab = 4 },
-                    icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) },
-                    label = { Text("Report") },
-                )
-                NavigationBarItem(
-                    selected = tab == 2,
-                    onClick = { tab = 2 },
-                    icon = { Icon(Icons.Filled.Check, contentDescription = null) },
-                    label = { Text("Review") },
-                )
+    // The back stack, saved as names so it survives rotation: "HOME,EXPENSES,CATEGORY".
+    var stackText by rememberSaveable { mutableStateOf(Route.HOME.name) }
+    val stack = stackText.split(',').mapNotNull { n -> Route.entries.firstOrNull { it.name == n } }.ifEmpty { listOf(Route.HOME) }
+    val route = stack.last()
+    fun go(to: Route) { stackText = (stack + to).joinToString(",") { it.name } }
+    fun goFromMenu(to: Route) { stackText = if (to == Route.HOME) Route.HOME.name else "HOME," + to.name }
+    fun back() { if (stack.size > 1) stackText = stack.dropLast(1).joinToString(",") { it.name } }
+
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var openTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    val categoryNames = categories.rows.map { it.name }.ifEmpty { defaultCategories }
+
+    LaunchedEffect(notice) {
+        notice?.let { snackbar.showSnackbar(it); vm.noticeShown() }
+    }
+    BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+    BackHandler(enabled = !drawer.isOpen && stack.size > 1) { back() }
+
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        // The category strip scrolls sideways, so the menu opens from its button there.
+        gesturesEnabled = drawer.isOpen || route != Route.CATEGORY,
+        drawerContent = {
+            ModalDrawerSheet(Modifier.testTag("drawer"), drawerContainerColor = MaterialTheme.colorScheme.surface) {
+                Row(Modifier.padding(start = 24.dp, top = 24.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BrandTile(40.dp)
+                    Column(Modifier.padding(start = 12.dp)) {
+                        Text("Aagaaru", style = MaterialTheme.typography.titleLarge)
+                        Text("All accounts", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Route.entries.filter { it.menuLabel != null }.forEach { r ->
+                    val badge = when (r) {
+                        Route.REVIEW -> home.pendingDuplicates
+                        Route.BILLS -> home.billsDueSoon
+                        else -> 0
+                    }
+                    NavigationDrawerItem(
+                        label = { Text(r.menuLabel!!) },
+                        icon = { Icon(menuIcon(r), contentDescription = null) },
+                        badge = { if (badge > 0) Text(badge.toString()) },
+                        selected = route == r || (r == Route.EXPENSES && route == Route.CATEGORY),
+                        onClick = { goFromMenu(r); scope.launch { drawer.close() } },
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                    if (r == Route.HOME || r == Route.ACCOUNTS) {
+                        HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
             }
         },
-    ) { padding ->
-        when (tab) {
-            0 -> TodayScreen(
-                today,
-                zone,
-                onImport = { tab = 1 },
-                onReview = { tab = 2 },
-                onBills = { tab = 5 },
-                modifier = Modifier.padding(padding),
-            )
-            3 -> BudgetsScreen(
-                state = budgets,
-                hasTransactions = today.transactionCount > 0,
-                onSuggest = vm::suggestBudgets,
-                onSave = vm::setBudget,
-                onRemove = vm::removeBudget,
-                modifier = Modifier.padding(padding),
-            )
-            5 -> BillsScreen(
-                state = bills,
-                zone = zone,
-                hasTransactions = today.transactionCount > 0,
-                onPaid = vm::markBillPaid,
-                onUndoPaid = vm::undoBillPaid,
-                onSave = vm::saveBill,
-                onStop = vm::stopBill,
-                onResume = vm::resumeBill,
-                modifier = Modifier.padding(padding),
-            )
-            4 -> ReportScreen(
-                state = report,
-                hasTransactions = today.transactionCount > 0,
-                onOpen = { vm.loadReport() },
-                onMonth = vm::loadReport,
-                modifier = Modifier.padding(padding),
-            )
-            2 -> ReviewScreen(
-                state = review,
-                zone = zone,
-                onDecide = vm::decide,
-                onUndo = vm::undo,
-                modifier = Modifier.padding(padding),
-            )
-            else -> ImportScreen(
-                importUi = importUi,
-                existingTransactions = today.transactionCount,
-                zone = zone,
-                onChoose = onChooseFile,
-                modifier = Modifier.padding(padding),
-            )
+    ) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = {
+                TopAppBar(
+                    title = {
+                        if (route == Route.HOME) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                BrandTile(28.dp)
+                                Text("Aagaaru", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 10.dp))
+                            }
+                        }
+                    },
+                    navigationIcon = {
+                        if (route == Route.HOME) {
+                            IconButton(onClick = { scope.launch { drawer.open() } }) {
+                                Icon(Icons.Rounded.Menu, contentDescription = "Open menu")
+                            }
+                        } else {
+                            IconButton(onClick = ::back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
+                        }
+                    },
+                    actions = {
+                        if (route == Route.HOME) {
+                            IconButton(onClick = { go(Route.BILLS) }) {
+                                BadgedBox(badge = { if (home.billsDueSoon > 0) Badge { Text(home.billsDueSoon.toString()) } }) {
+                                    Icon(Icons.Rounded.Notifications, contentDescription = "Bills due soon: ${home.billsDueSoon}")
+                                }
+                            }
+                        }
+                        if (route == Route.HOME || route == Route.EXPENSES) {
+                            IconButton(onClick = { go(Route.TRANSACTIONS) }) { Icon(Icons.Rounded.Search, contentDescription = "Search transactions") }
+                        }
+                        if (route != Route.HOME) {
+                            IconButton(onClick = { scope.launch { drawer.open() } }) {
+                                Icon(Icons.Rounded.Menu, contentDescription = "Open menu")
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                )
+            },
+            floatingActionButton = {
+                val showAdd = route in setOf(Route.HOME, Route.TRANSACTIONS, Route.EXPENSES, Route.CATEGORY) && home.transactionCount > 0
+                if (showAdd) {
+                    FloatingActionButton(
+                        onClick = { adding = true },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ) { Icon(Icons.Rounded.Add, contentDescription = "Add a spend") }
+                }
+            },
+        ) { padding ->
+            val m = Modifier.padding(padding)
+            when (route) {
+                Route.HOME -> HomeScreen(
+                    state = home,
+                    zone = zone,
+                    onViewCharts = { go(Route.EXPENSES) },
+                    onManageBudgets = { go(Route.BUDGETS) },
+                    onViewTransactions = { go(Route.TRANSACTIONS) },
+                    onOpenTransaction = { id -> openTransaction = home.latest.firstOrNull { it.id == id } },
+                    onCash = { vm.setQuery("Cash"); go(Route.TRANSACTIONS) },
+                    onAccounts = { go(Route.ACCOUNTS) },
+                    onViewBills = { go(Route.BILLS) },
+                    onBillPaid = vm::markBillPaid,
+                    onImport = { go(Route.IMPORT) },
+                    onReview = { go(Route.REVIEW) },
+                    modifier = m,
+                )
+                Route.EXPENSES -> ExpensesScreen(
+                    state = expenses,
+                    onMonth = vm::setExpensesMonth,
+                    onCategory = { vm.openCategory(it); go(Route.CATEGORY) },
+                    modifier = m,
+                )
+                Route.CATEGORY -> CategoryDetailScreen(
+                    state = categoryDetail,
+                    zone = zone,
+                    onCategory = vm::openCategory,
+                    onMonth = vm::setExpensesMonth,
+                    onOpen = { openTransaction = it },
+                    modifier = m,
+                )
+                Route.TRANSACTIONS -> TransactionsScreen(
+                    state = transactions,
+                    zone = zone,
+                    onMonth = vm::setTransactionsMonth,
+                    onQuery = vm::setQuery,
+                    onOpen = { openTransaction = it },
+                    modifier = m,
+                )
+                Route.BUDGETS -> BudgetsScreen(
+                    state = budgets,
+                    hasTransactions = today.transactionCount > 0,
+                    onSuggest = vm::suggestBudgets,
+                    onSave = vm::setBudget,
+                    onRemove = vm::removeBudget,
+                    modifier = m,
+                )
+                Route.BILLS -> BillsScreen(
+                    state = bills,
+                    zone = zone,
+                    hasTransactions = today.transactionCount > 0,
+                    onPaid = vm::markBillPaid,
+                    onUndoPaid = vm::undoBillPaid,
+                    onSave = vm::saveBill,
+                    onStop = vm::stopBill,
+                    onResume = vm::resumeBill,
+                    modifier = m,
+                )
+                Route.ACCOUNTS -> AccountsScreen(accounts, zone, modifier = m)
+                Route.CATEGORIES -> CategoriesScreen(
+                    state = categories,
+                    onAdd = vm::addCategory,
+                    onCounted = vm::setCategoryCounted,
+                    modifier = m,
+                )
+                Route.REPORT -> ReportScreen(
+                    state = report,
+                    hasTransactions = today.transactionCount > 0,
+                    onOpen = { vm.loadReport() },
+                    onMonth = vm::loadReport,
+                    modifier = m,
+                )
+                Route.REVIEW -> ReviewScreen(
+                    state = review,
+                    zone = zone,
+                    onDecide = vm::decide,
+                    onUndo = vm::undo,
+                    modifier = m,
+                )
+                Route.IMPORT -> ImportScreen(
+                    importUi = importUi,
+                    existingTransactions = today.transactionCount,
+                    zone = zone,
+                    onChoose = onChooseFile,
+                    modifier = m,
+                )
+            }
         }
     }
+
+    openTransaction?.let { t ->
+        TransactionSheet(
+            t = t,
+            zone = zone,
+            categories = categoryNames,
+            onCategory = { c -> vm.setCategory(t.id, c); openTransaction = null },
+            onDelete = { vm.deleteSpend(t.id); openTransaction = null },
+            onDismiss = { openTransaction = null },
+        )
+    }
+    if (adding) {
+        AddSpendSheet(
+            categories = categoryNames,
+            zone = zone,
+            onSave = { rupees, merchant, category, paidWith, date ->
+                vm.addSpend(rupees, merchant, category, paidWith, date)
+                adding = false
+            },
+            onDismiss = { adding = false },
+        )
+    }
+}
+
+private fun menuIcon(r: Route): ImageVector = when (r) {
+    Route.HOME -> Icons.Rounded.Home
+    Route.EXPENSES -> Icons.Rounded.PieChart
+    Route.TRANSACTIONS -> Icons.Rounded.SwapVert
+    Route.BUDGETS -> Icons.Rounded.Savings
+    Route.BILLS -> Icons.Rounded.Event
+    Route.ACCOUNTS -> Icons.Rounded.AccountBalance
+    Route.CATEGORIES -> Icons.Rounded.Category
+    Route.REPORT -> Icons.Rounded.Insights
+    Route.REVIEW -> Icons.Rounded.ContentCopy
+    Route.IMPORT -> Icons.Rounded.FileOpen
+    Route.CATEGORY -> Icons.Rounded.Category
 }

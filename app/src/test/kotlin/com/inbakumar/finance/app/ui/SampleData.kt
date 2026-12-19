@@ -3,7 +3,9 @@ package com.inbakumar.finance.app.ui
 import com.inbakumar.finance.app.data.BILL_AUTO
 import com.inbakumar.finance.app.data.BILL_MANUAL
 import com.inbakumar.finance.app.data.BillEntity
+import com.inbakumar.finance.app.data.AccountSummary
 import com.inbakumar.finance.app.data.BudgetProgress
+import com.inbakumar.finance.app.data.CategoryEntity
 import com.inbakumar.finance.app.data.DECISION_PENDING
 import com.inbakumar.finance.app.data.DECISION_SAME
 import com.inbakumar.finance.app.data.DuplicatePairEntity
@@ -11,6 +13,8 @@ import com.inbakumar.finance.app.data.DuplicatePairWithSpends
 import com.inbakumar.finance.app.data.ImportEntity
 import com.inbakumar.finance.app.data.ORIGIN_IMPORT
 import com.inbakumar.finance.app.data.TransactionEntity
+import com.inbakumar.finance.core.insights.Insights
+import com.inbakumar.finance.core.insights.MonthTotal
 import com.inbakumar.finance.core.report.CategoryChange
 import com.inbakumar.finance.core.report.MerchantRise
 import com.inbakumar.finance.core.report.MonthReport
@@ -113,6 +117,58 @@ object SampleData {
             savings = listOf(CategoryChange("Fuel", 4_100_00, 6_200_00)),
             oneOffs = listOf(OneOff("Furniture House", "Home", 14_999_00, LocalDate.now(zone).minusMonths(1).withDayOfMonth(14))),
             historyMonths = 6,
+        ),
+    )
+
+    private val month = YearMonth.now(zone)
+    private val trend = (5 downTo 0).map { i ->
+        MonthTotal(month.minusMonths(i.toLong()), listOf(58_200_00L, 49_900_00, 71_400_00, 52_300_00, 61_200_00, 42_315_00)[5 - i])
+    }
+
+    val homeState = HomeState(
+        loading = false, transactionCount = 1_234, month = month, monthSpendPaise = 42_315_00, monthSpendCount = 86,
+        averagePaise = 58_600_00, percentOfAverage = 72, trend = trend,
+        pace = Pace("₹3,200 less than your usual by the 18th", true),
+        budgetTotalPaise = 60_000_00, safePerDayPaise = 1_360_00,
+        budgets = budgets.rows.take(3).map { BudgetLine(it, maxOf(it.budgetPaise - it.spentPaise, 0) / 12) },
+        latest = recent.take(3), accountCount = 4, cashSpendPaise = 1_200_00,
+        bills = listOf(bills[0], bills[1], bills[4]), unpaidBills = 3, billsDueSoon = 2, pendingDuplicates = 7,
+        lastImport = ImportEntity(1, now - 2 * DAY, 1_300, 1_234, 40, 12, 20, 3, 7),
+    )
+
+    private val shares = listOf(
+        "Groceries" to 12_400_00L, "Food" to 8_640_00L, "Fuel" to 6_100_00L, "Health" to 5_200_00L,
+        "Shopping" to 4_300_00L, "Entertainment" to 2_100_00L, "Misc" to 3_575_00L,
+    )
+
+    val expensesState = ExpensesState(
+        loading = false, month = month, totalPaise = 42_315_00, count = 86,
+        slices = Insights.slices(shares.toMap()),
+        shares = shares.sortedByDescending { it.second }.map { (c, v) -> CategoryShare(c, v, (v * 100 / 42_315_00).toInt()) },
+        trend = trend, averagePaise = 58_600_00,
+    )
+
+    val categoryDetail = CategoryDetailState(
+        category = "Groceries", month = month, strip = shares.map { it.first },
+        rows = listOf(spend(31, 0, 1_850, "City Grocers", "Groceries"), spend(32, 3, 640, "Fresh Market", "Groceries")),
+        totalPaise = 2_490_00,
+        trend = trend.map { it.copy(totalPaise = it.totalPaise / 5) }, averagePaise = 11_500_00, allTimePaise = 67_000_00,
+    )
+
+    val transactionsState = TransactionsState(loading = false, month = month, rows = recent, spendPaise = 6_549_00)
+
+    val categoriesState = CategoriesState(
+        listOf(
+            CategoryEntity("Food", null), CategoryEntity("Fuel", null), CategoryEntity("Groceries", null),
+            CategoryEntity("Investment", null, counted = false), CategoryEntity("Shopping", null),
+        ),
+    )
+
+    val accountsState = AccountsState(
+        listOf(
+            AccountSummary("TESTBANK", "0000", 412, now - DAY, 18_300_00),
+            AccountSummary("OTHERBANK", "1111", 96, now - 3 * DAY, 6_250_00),
+            AccountSummary("Cash", null, 5, now, 1_200_00),
         ),
     )
 }

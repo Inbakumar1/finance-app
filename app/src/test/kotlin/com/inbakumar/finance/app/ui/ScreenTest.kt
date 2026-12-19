@@ -10,7 +10,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -53,17 +56,83 @@ class ScreenTest {
         LockScreen(lockAvailable = true, message = null, onUnlock = {}, onContinueUnlocked = {})
     }
 
-    @Test fun todayWithData() = shot("02-today") {
-        TodayScreen(SampleData.todayState, zone, onImport = {}, onReview = {}, onBills = {})
+    private val noHomeTaps: @Composable (HomeState) -> Unit = { state ->
+        HomeScreen(
+            state, zone, onViewCharts = {}, onManageBudgets = {}, onViewTransactions = {}, onOpenTransaction = {},
+            onCash = {}, onAccounts = {}, onViewBills = {}, onBillPaid = {}, onImport = {}, onReview = {},
+        )
     }
+
+    @Test fun homeWithData() = shot("02-home") { noHomeTaps(SampleData.homeState) }
 
     @Config(qualifiers = "+night")
-    @Test fun todayDark() = shot("03-today-dark") {
-        TodayScreen(SampleData.todayState, zone, onImport = {}, onReview = {}, onBills = {})
+    @Test fun homeDark() = shot("03-home-dark") { noHomeTaps(SampleData.homeState) }
+
+    @Test fun homeEmpty() = shot("04-home-empty") { noHomeTaps(HomeState(loading = false)) }
+
+    @Test fun homeLowerCards() {
+        compose.setContent { FinanceTheme { Surface(color = MaterialTheme.colorScheme.background) { noHomeTaps(SampleData.homeState) } } }
+        compose.onRoot().performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/11-home-lower.png")
     }
 
-    @Test fun todayEmpty() = shot("04-today-empty") {
-        TodayScreen(TodayState(loading = false), zone, onImport = {}, onReview = {}, onBills = {})
+    @Test fun expensesDonut() = shot("12-expenses") { ExpensesScreen(SampleData.expensesState, onMonth = {}, onCategory = {}) }
+
+    @Test fun expensesBars() {
+        compose.setContent {
+            FinanceTheme { Surface(color = MaterialTheme.colorScheme.background) { ExpensesScreen(SampleData.expensesState, onMonth = {}, onCategory = {}) } }
+        }
+        compose.onNodeWithText("Bars").performClick()
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/13-expenses-bars.png")
+    }
+
+    @Test fun categoryDetail() = shot("14-category") {
+        CategoryDetailScreen(SampleData.categoryDetail, zone, onCategory = {}, onMonth = {}, onOpen = {})
+    }
+
+    @Test fun transactions() = shot("15-transactions") {
+        TransactionsScreen(SampleData.transactionsState, zone, onMonth = {}, onQuery = {}, onOpen = {})
+    }
+
+    @Test fun categories() = shot("16-categories") { CategoriesScreen(SampleData.categoriesState, onAdd = {}, onCounted = { _, _ -> }) }
+
+    @Test fun accounts() = shot("17-accounts") { AccountsScreen(SampleData.accountsState, zone) }
+
+    @Config(qualifiers = "+night")
+    @Test fun expensesDark() = shot("18-expenses-dark") { ExpensesScreen(SampleData.expensesState, onMonth = {}, onCategory = {}) }
+
+    // --- Taps ---
+
+    @Test fun billCircleMarksThatBillPaid() {
+        var paid: Long? = null
+        compose.setContent {
+            FinanceTheme {
+                HomeScreen(
+                    SampleData.homeState, zone, onViewCharts = {}, onManageBudgets = {}, onViewTransactions = {}, onOpenTransaction = {},
+                    onCash = {}, onAccounts = {}, onViewBills = {}, onBillPaid = { paid = it }, onImport = {}, onReview = {},
+                )
+            }
+        }
+        compose.onRoot().performTouchInput { swipeUp() }
+        compose.onNodeWithContentDescription("Mark Mobile bill paid").performClick()
+        assertEquals(2L, paid)
+    }
+
+    @Test fun countedSwitchTurnsInvestmentBackOn() {
+        var change: Pair<String, Boolean>? = null
+        compose.setContent { FinanceTheme { CategoriesScreen(SampleData.categoriesState, onAdd = {}, onCounted = { n, c -> change = n to c }) } }
+        compose.onAllNodes(isToggleable())[4].performClick()
+        assertEquals("Investment" to true, change)
+    }
+
+    @Test fun barTapOpensThatCategory() {
+        var opened: String? = null
+        compose.setContent { FinanceTheme { ExpensesScreen(SampleData.expensesState, onMonth = {}, onCategory = { opened = it }) } }
+        compose.onNodeWithText("List").performClick()
+        compose.onNodeWithText("Fuel").performClick()
+        assertEquals("Fuel", opened)
     }
 
     @Test fun bills() = shot("05-bills") {
@@ -90,8 +159,6 @@ class ScreenTest {
     @Test fun billsDark() = shot("10-bills-dark") {
         BillsScreen(BillsState(SampleData.bills), zone, true, {}, {}, { _, _, _, _, _ -> }, {}, {})
     }
-
-    // --- Taps ---
 
     @Test fun paidMarksTheRightBill() {
         var paid: Long? = null

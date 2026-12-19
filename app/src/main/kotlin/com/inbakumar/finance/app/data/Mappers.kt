@@ -13,6 +13,9 @@ import java.time.ZonedDateTime
 
 const val ORIGIN_IMPORT = "import"
 
+/** Transactions Don adds himself with the + button. An import never touches them. */
+const val ORIGIN_MANUAL = "manual"
+
 /** Kinds that count as spending, stored by name in the database. */
 val SPEND_KINDS: List<String> = TxnKind.entries.filter { it.isSpend }.map { it.name }
 

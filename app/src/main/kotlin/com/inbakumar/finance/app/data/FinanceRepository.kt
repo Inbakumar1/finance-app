@@ -10,6 +10,9 @@ import com.inbakumar.finance.core.budget.BudgetPlanner
 import com.inbakumar.finance.core.budget.alertLevel
 import com.inbakumar.finance.core.dedupe.DuplicateDetector
 import com.inbakumar.finance.core.importer.BackupCsvImporter
+import com.inbakumar.finance.core.insights.Insights
+import com.inbakumar.finance.core.insights.MonthTotal
+import com.inbakumar.finance.core.insights.SpendPoint
 import com.inbakumar.finance.core.report.MonthReport
 import com.inbakumar.finance.core.report.MonthReporter
 import java.io.BufferedReader
@@ -66,13 +69,15 @@ class FinanceRepository(
             database.withTransaction {
                 // Keep Don's duplicate calls: they are matched to the new rows by content after insert.
                 val carried = carriedDecisions(database.duplicates().allDecided())
+                // Don's category changes on imported rows, matched to the new rows by what each spend is.
+                val edits = database.edits().all().associate { it.spendKey to it.category }
                 database.duplicates().deleteByOrigin(ORIGIN_IMPORT)
                 database.transactions().deleteByOrigin(ORIGIN_IMPORT)
                 database.reference().deleteRules(ORIGIN_IMPORT)
                 database.reference().deleteBills(ORIGIN_IMPORT)
                 val idsBySourceRow = HashMap<Int, Long>(parsed.transactions.size * 2)
                 parsed.transactions.chunked(CHUNK).forEach { batch ->
-                    val ids = database.transactions().insertAll(batch.map { it.toEntity(ORIGIN_IMPORT) })
+                    val ids = database.transactions().insertAll(batch.map { it.toEntity(ORIGIN_IMPORT).withEdit(edits) })
                     batch.forEachIndexed { i, t -> idsBySourceRow[t.sourceRow] = ids[i] }
                 }
                 val entitiesById = HashMap<Long, TransactionEntity>(parsed.transactions.size * 2)
@@ -88,7 +93,9 @@ class FinanceRepository(
                     database.reference().insertRules(batch.map { it.toEntity(ORIGIN_IMPORT) })
                 }
                 database.reference().insertBills(parsed.billReminders.map { it.toEntity(ORIGIN_IMPORT) })
-                database.reference().upsertCategories(parsed.categories.map { it.toEntity() })
+                // New categories are added; ones already here keep Don's "Counted in reports" choice.
+                database.categories().insertNew(parsed.categories.map { it.toEntity() })
+                database.categories().fillFromTransactions()
                 syncAutoBills(database, plannedBills, nowMillis)
                 database.imports().insert(summary)
             }
@@ -326,8 +333,87 @@ class FinanceRepository(
         database().transactions().oldestSpendMillis(SPEND_KINDS)?.let { YearMonth.from(Instant.ofEpochMilli(it).atZone(zone)) }
     }
 
+    /**
+     * Changes one transaction's category. On a imported row the change is also kept by what the
+     * spend is, so the next backup import doesn't undo it.
+     */
+    suspend fun setTransactionCategory(id: Long, category: String, nowMillis: Long = System.currentTimeMillis()) {
+        val name = category.trim()
+        require(name.isNotEmpty()) { "Pick a category." }
+        val database = database()
+        database.withTransaction {
+            val row = database.transactions().get(id) ?: return@withTransaction
+            database.transactions().setCategory(id, name)
+            if (row.origin == ORIGIN_IMPORT) database.edits().upsert(TransactionEditEntity(spendKey(row), name, nowMillis))
+            database.categories().insertNew(listOf(CategoryEntity(name, null)))
+        }
+    }
+
+    /**
+     * Saves a spend Don typed in with the + button. [paidWith] is "Cash", "Card", "UPI" or a
+     * bank name; it shows as the account. The amount must be more than zero.
+     */
+    suspend fun addSpend(
+        amountPaise: Long,
+        merchant: String,
+        category: String,
+        paidWith: String,
+        timeMillis: Long,
+    ): Long {
+        require(amountPaise > 0) { "The amount must be more than zero." }
+        require(category.isNotBlank()) { "Pick a category." }
+        val database = database()
+        return database.withTransaction {
+            database.categories().insertNew(listOf(CategoryEntity(category.trim(), null)))
+            database.transactions().insert(
+                TransactionEntity(
+                    sourceRow = 0, timeMillis = timeMillis, amountPaise = amountPaise, currency = "INR",
+                    kind = "EXPENSE", rawType = "EXPENSE", bank = paidWith.trim().ifEmpty { "Cash" }, accountLast4 = null,
+                    merchant = merchant.trim().ifEmpty { null }, note = null, category = category.trim(), referenceNo = null,
+                    fromSms = false, origin = ORIGIN_MANUAL,
+                ),
+            )
+        }
+    }
+
+    /** Deletes a spend Don added himself. Imported rows can't be deleted here. */
+    suspend fun deleteSpend(id: Long): Boolean = database().transactions().deleteManual(id) > 0
+
+    suspend fun addCategory(name: String) {
+        val clean = name.trim()
+        require(clean.isNotEmpty()) { "Give the category a name." }
+        require(clean.length <= 40) { "Keep the name under 40 letters." }
+        require(clean.equals("Uncategorised", ignoreCase = true).not()) { "That name is kept for spends with no category." }
+        database().categories().insertNew(listOf(CategoryEntity(clean, null)))
+    }
+
+    suspend fun setCategoryCounted(name: String, counted: Boolean) = database().categories().setCounted(name, counted)
+
+    /** Counted spend totals for the [count] months ending with [last], oldest first. */
+    suspend fun monthlyTotals(last: YearMonth, count: Int = 6): List<MonthTotal> = withContext(Dispatchers.IO) {
+        val from = last.minusMonths((count - 1).toLong()).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val to = last.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val rows = database().transactions().spendRows(SPEND_KINDS, from, to)
+        Insights.monthlyTotals(rows.map { SpendPoint(it.timeMillis, it.amountPaise, it.category) }, last, count, zone)
+    }
+
+    /** One category's totals for the [count] months ending with [last], oldest first. */
+    suspend fun categoryTotals(category: String, last: YearMonth, count: Int = 6): List<MonthTotal> = withContext(Dispatchers.IO) {
+        val from = last.minusMonths((count - 1).toLong()).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val to = last.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val rows = database().transactions().categorySpendRows(SPEND_KINDS, category, from, to)
+        Insights.monthlyTotals(rows.map { SpendPoint(it.timeMillis, it.amountPaise, it.category) }, last, count, zone)
+    }
+
     private companion object {
         const val CHUNK = 1_000
+
+        /** Puts back the category Don chose for this spend before, if any. */
+        fun TransactionEntity.withEdit(edits: Map<String, String?>): TransactionEntity {
+            if (edits.isEmpty()) return this
+            val key = spendKey(this)
+            return if (edits.containsKey(key)) copy(category = edits[key]) else this
+        }
 
         /** UTF-8 reader that drops a leading byte-order mark, which some exports add. */
         fun utf8Reader(stream: InputStream): BufferedReader {

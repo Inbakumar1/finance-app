@@ -1,0 +1,384 @@
+package com.inbakumar.finance.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.inbakumar.finance.app.data.BillEntity
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
+
+/**
+ * Home, in this order: Expenses, Budgets, Latest transactions, Cash and Accounts, Bills.
+ * Each card's link opens the full screen for it. Aagaaru's own look, words and icons.
+ */
+@Composable
+fun HomeScreen(
+    state: HomeState,
+    zone: ZoneId,
+    onViewCharts: () -> Unit,
+    onManageBudgets: () -> Unit,
+    onViewTransactions: () -> Unit,
+    onOpenTransaction: (Long) -> Unit,
+    onCash: () -> Unit,
+    onAccounts: () -> Unit,
+    onViewBills: () -> Unit,
+    onBillPaid: (Long) -> Unit,
+    onImport: () -> Unit,
+    onReview: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item { Spacer(Modifier.height(4.dp)) }
+        when {
+            state.error != null -> item { Group { GroupRow(state.error, "", divider = false) } }
+            state.loading -> item { Group { GroupRow("Opening your data…", "", divider = false) } }
+            state.transactionCount == 0 -> item { EmptyHome(onImport) }
+            else -> {
+                item { ExpensesCard(state, onViewCharts) }
+                item { BudgetsCard(state, onManageBudgets) }
+                item { LatestCard(state, zone, onViewTransactions, onOpenTransaction) }
+                item { TilesRow(state, onCash, onAccounts) }
+                item { BillsCard(state, zone, onViewBills, onBillPaid) }
+                item { FooterLinks(state, zone, onImport, onReview) }
+            }
+        }
+        // Room above the + button.
+        item { Spacer(Modifier.height(88.dp)) }
+    }
+}
+
+@Composable
+private fun EmptyHome(onImport: () -> Unit) {
+    Group {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            BrandTile(48.dp)
+            Text("No transactions yet", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Import your backup file to fill Home with your spending, budgets and bills. " +
+                    "It stays on this phone, encrypted.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(onClick = onImport) { Text("Import backup file") }
+        }
+    }
+}
+
+/** A Home card: title (with an optional figure on the right), content and a link at the bottom. */
+@Composable
+private fun HomeCard(
+    title: String,
+    trailing: String? = null,
+    action: String? = null,
+    onAction: () -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Group {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            if (trailing != null) Text(trailing, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        content()
+        if (action != null) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text(
+                action,
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onAction).heightIn(min = Space.minTouch)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+        }
+    }
+}
+
+private fun monthName(state: HomeState): String =
+    state.month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + state.month.year
+
+/** Three-letter month names for the trend chart. */
+fun trendLabels(months: List<java.time.YearMonth>): List<String> =
+    months.map { it.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH) }
+
+@Composable
+private fun ExpensesCard(state: HomeState, onViewCharts: () -> Unit) {
+    HomeCard("Expenses", action = "View charts", onAction = onViewCharts) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Text(rupeesWhole(state.monthSpendPaise), style = MaterialTheme.typography.headlineMedium)
+                Text(monthName(state), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            state.percentOfAverage?.let { pct ->
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        "$pct%",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = if (pct > 100) aagaaru.outflow else MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text("of monthly avg", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        state.pace?.let { p ->
+            Text(
+                p.text,
+                color = when (p.good) { true -> aagaaru.good; false -> aagaaru.outflow; null -> MaterialTheme.colorScheme.onSurfaceVariant },
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+        if (state.trend.isNotEmpty()) {
+            TrendChart(
+                totals = state.trend.map { it.totalPaise },
+                labels = trendLabels(state.trend.map { it.month }),
+                averagePaise = state.averagePaise,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun Bar(fraction: Float, over: Boolean) {
+    LinearProgressIndicator(
+        progress = { fraction.coerceIn(0f, 1f) },
+        color = if (over) aagaaru.outflow else aagaaru.good,
+        trackColor = MaterialTheme.colorScheme.outlineVariant,
+        modifier = Modifier.fillMaxWidth().height(8.dp),
+        gapSize = 0.dp,
+        drawStopIndicator = {},
+    )
+}
+
+@Composable
+private fun BudgetsCard(state: HomeState, onManageBudgets: () -> Unit) {
+    if (state.budgets.isEmpty()) {
+        HomeCard("Budgets", action = "Set budgets", onAction = onManageBudgets) {
+            Text(
+                "No budgets yet. Aagaaru can set them from your last 6 months in one tap.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+        return
+    }
+    HomeCard("Budgets", action = "Manage all budgets", onAction = onManageBudgets) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth()) {
+                Text("Monthly budget", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                Text(
+                    "${rupeesWhole(state.monthSpendPaise)} of ${rupeesWhole(state.budgetTotalPaise)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Bar(state.monthSpendPaise.toFloat() / state.budgetTotalPaise, state.monthSpendPaise > state.budgetTotalPaise)
+            SafeLine(state.safePerDayPaise)
+        }
+        state.budgets.take(3).forEach { line ->
+            val p = line.progress
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CategoryBadge(p.category, 32.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row {
+                        Text(p.category, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text(
+                            "${rupeesWhole(p.spentPaise)} of ${rupeesWhole(p.budgetPaise)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Bar(p.spentPaise.toFloat() / p.budgetPaise, p.spentPaise > p.budgetPaise)
+                    SafeLine(line.safePerDayPaise)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SafeLine(paise: Long) {
+    Text(
+        if (paise > 0) "Safe to spend ${rupeesWhole(paise)} a day" else "Budget used up for this month",
+        style = MaterialTheme.typography.bodySmall,
+        color = if (paise > 0) MaterialTheme.colorScheme.onSurfaceVariant else aagaaru.outflow,
+        modifier = Modifier.fillMaxWidth(),
+        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+    )
+}
+
+@Composable
+private fun LatestCard(state: HomeState, zone: ZoneId, onViewTransactions: () -> Unit, onOpen: (Long) -> Unit) {
+    HomeCard(
+        "Latest transactions",
+        trailing = "${state.monthSpendCount} this month",
+        action = "View transactions",
+        onAction = onViewTransactions,
+    ) {
+        state.latest.forEachIndexed { i, t ->
+            TransactionRow(t, zone, divider = i < state.latest.lastIndex, onClick = { onOpen(t.id) })
+        }
+    }
+}
+
+@Composable
+private fun TilesRow(state: HomeState, onCash: () -> Unit, onAccounts: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Tile(Icons.Rounded.Payments, "Cash", rupeesWhole(state.cashSpendPaise) + " this month", onCash, Modifier.weight(1f))
+        Tile(
+            Icons.Rounded.AccountBalance, "Accounts",
+            if (state.accountCount == 1) "1 account or card" else "${state.accountCount} accounts and cards",
+            onAccounts, Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun Tile(icon: ImageVector, title: String, value: String, onClick: () -> Unit, modifier: Modifier) {
+    Row(
+        modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(Space.cardCorner))
+            .clickable(onClick = onClick).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = aagaaru.gold, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.labelLarge)
+            Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+        }
+    }
+}
+
+private val paidDate = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+
+@Composable
+private fun BillsCard(state: HomeState, zone: ZoneId, onViewBills: () -> Unit, onPaid: (Long) -> Unit) {
+    val trailing = when (state.unpaidBills) { 0 -> "All paid"; 1 -> "1 unpaid bill"; else -> "${state.unpaidBills} unpaid bills" }
+    HomeCard("Bills", trailing = trailing, action = "View all bills", onAction = onViewBills) {
+        if (state.bills.isEmpty()) {
+            Text(
+                "No bills found yet. Add your own on the Bills screen.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+        val today = LocalDate.now(zone).toEpochDay()
+        state.bills.forEachIndexed { i, b -> HomeBillRow(b, today, zone, onPaid, divider = i < state.bills.lastIndex) }
+    }
+}
+
+@Composable
+private fun HomeBillRow(b: BillEntity, todayEpochDay: Long, zone: ZoneId, onPaid: (Long) -> Unit, divider: Boolean) {
+    val paid = b.lastPaidAtMillis != null && b.nextDueEpochDay - todayEpochDay > 5
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CategoryBadge(b.name, 32.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(b.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (paid) "Paid " + paidDate.format(java.time.Instant.ofEpochMilli(b.lastPaidAtMillis!!).atZone(zone))
+                else nextBillText(b.nextDueEpochDay, zone),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (!paid && b.nextDueEpochDay < todayEpochDay) aagaaru.outflow else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(b.amountPaise?.let(::rupeesWhole) ?: "", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (paid) {
+            Icon(
+                Icons.Rounded.CheckCircle, contentDescription = "Paid", tint = aagaaru.good,
+                modifier = Modifier.padding(12.dp).size(24.dp),
+            )
+        } else {
+            IconButton(onClick = { onPaid(b.id) }) {
+                Icon(Icons.Rounded.RadioButtonUnchecked, contentDescription = "Mark ${b.name} paid", tint = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+    if (divider) HorizontalDivider(Modifier.padding(start = 60.dp), color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+@Composable
+private fun FooterLinks(state: HomeState, zone: ZoneId, onImport: () -> Unit, onReview: () -> Unit) {
+    Column(Modifier.padding(horizontal = 32.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (state.pendingDuplicates > 0) {
+            Text(
+                "${state.pendingDuplicates} possible duplicates to review",
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable(onClick = onReview).padding(vertical = 8.dp),
+            )
+        }
+        state.lastImport?.let {
+            Text(
+                "${state.transactionCount} transactions · imported ${longDate(it.importedAtMillis, zone)}",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+            )
+        }
+        Text(
+            "Import a newer backup file",
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clickable(onClick = onImport).padding(vertical = 8.dp),
+        )
+    }
+}
+
+/** "Due today", "Due tomorrow", "Due in 4 days" or "Overdue since 12 Dec". */
+internal fun nextBillText(dueEpochDay: Long, zone: ZoneId): String {
+    val today = LocalDate.now(zone).toEpochDay()
+    val days = dueEpochDay - today
+    return when {
+        days < 0 -> "Overdue since " + LocalDate.ofEpochDay(dueEpochDay).format(paidDate)
+        days == 0L -> "Due today"
+        days == 1L -> "Due tomorrow"
+        else -> "Due in $days days"
+    }
+}

@@ -40,6 +40,8 @@ data class AagaaruColors(
     val warn: Color,
     val gold: Color,
     val separator: Color,
+    /** 12 category colours; neighbours differ in lightness too, so colour-blind eyes can tell them apart. */
+    val categories: List<Color>,
 )
 
 private val LightTokens = AagaaruColors(
@@ -48,6 +50,10 @@ private val LightTokens = AagaaruColors(
     warn = Color(0xFF9A6200),
     gold = Color(0xFF9C6B2E),
     separator = Color(0xFFE6E0D4),
+    categories = listOf(
+        0xFF0E7C7B, 0xFFC8553D, 0xFF4C5FD5, 0xFFD99A1E, 0xFF8E4A9E, 0xFF5E8C31,
+        0xFF2B8CC4, 0xFFC2477A, 0xFF9C6B2E, 0xFF5B6B7A, 0xFFE07A5F, 0xFF2E7D4F,
+    ).map { Color(it) },
 )
 private val DarkTokens = AagaaruColors(
     good = Color(0xFF5CC8C0),
@@ -55,6 +61,10 @@ private val DarkTokens = AagaaruColors(
     warn = Color(0xFFF2C14E),
     gold = Color(0xFFD9AA5E),
     separator = Color(0xFF2C2E33),
+    categories = listOf(
+        0xFF4FC1BE, 0xFFEE8A72, 0xFF8C9BFF, 0xFFF2C14E, 0xFFC58AD6, 0xFF9CCB6B,
+        0xFF6EC0F0, 0xFFF08DB5, 0xFFD9AA5E, 0xFFA3B1BF, 0xFFF7A88E, 0xFF6CC28F,
+    ).map { Color(it) },
 )
 
 private val Light = lightColorScheme(
@@ -91,8 +101,12 @@ private fun inter(weight: Int) = Font(
 
 val Inter = FontFamily(inter(400), inter(500), inter(600), inter(700))
 
+// "tnum": every digit the same width, so rupee amounts line up in columns.
 private fun style(size: Int, line: Int, weight: FontWeight = FontWeight.Normal, tracking: Double = 0.0) =
-    TextStyle(fontFamily = Inter, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = tracking.sp)
+    TextStyle(
+        fontFamily = Inter, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight,
+        letterSpacing = tracking.sp, fontFeatureSettings = "tnum",
+    )
 
 /** Apple's text sizes mapped onto Material's names, so every Text() gets them by default. */
 private val AppleType = Typography(

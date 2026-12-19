@@ -8,7 +8,11 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -51,19 +55,34 @@ class AppSmokeTest {
         waitFor("No transactions yet")
     }
 
+    /** Opens the side menu and taps [name] in it (Home's cards use some of the same words). */
+    private fun menu(name: String) {
+        compose.onNodeWithContentDescription("Open menu").performClick()
+        compose.onNode(hasText(name) and hasAnyAncestor(hasTestTag("drawer")) and hasClickAction()).performClick()
+        compose.waitForIdle()
+    }
+
     @Test
-    fun opensEveryTab() {
+    fun opensEveryScreenFromTheMenu() {
         openApp()
 
-        compose.onAllNodesWithText("Bills").onFirst().performClick()
+        menu("Bills")
         waitFor("No bills yet")
-        compose.onAllNodesWithText("Budgets").onFirst().performClick()
+        menu("Budgets")
         waitFor("No budgets yet")
-        compose.onAllNodesWithText("Report").onFirst().performClick()
+        menu("Monthly report")
         waitFor("What went wrong")
-        compose.onAllNodesWithText("Review").onFirst().performClick()
+        menu("Review duplicates")
         waitFor("Nothing to review.")
-        compose.onAllNodesWithText("Today").onFirst().performClick()
+        menu("Expenses")
+        waitFor("No counted spends")
+        menu("Transactions")
+        waitFor("No transactions this month.")
+        menu("Categories")
+        waitFor("Categories appear here")
+        menu("Accounts")
+        waitFor("Accounts appear here")
+        menu("Home")
         compose.onNodeWithText("Import backup file").performClick()
         waitFor("Choose backup file")
         compose.onAllNodesWithText("Aagaaru is locked").assertCountEquals(0)
@@ -73,7 +92,7 @@ class AppSmokeTest {
     @Test
     fun addAndDeleteABill() {
         openApp()
-        compose.onAllNodesWithText("Bills").onFirst().performClick()
+        menu("Bills")
         waitFor("Add a bill")
         compose.onNodeWithText("Add a bill").performClick()
         compose.onNodeWithText("Name").performTextInput("Water bill")

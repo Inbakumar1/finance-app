@@ -12,7 +12,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -72,9 +75,10 @@ class BigImportTest {
         }
     }
 
-    /** Taps a tab in the bottom bar; a category can have the same name as a tab. */
-    private fun tab(name: String) {
-        compose.onNode(hasText(name) and hasAnyAncestor(hasTestTag("tabs")) and hasClickAction()).performClick()
+    /** Opens the side menu and taps [name] in it; a category can have the same name as a menu item. */
+    private fun menu(name: String) {
+        compose.onNodeWithContentDescription("Open menu").performClick()
+        compose.onNode(hasText(name) and hasAnyAncestor(hasTestTag("drawer")) and hasClickAction()).performClick()
         compose.waitForIdle()
     }
 
@@ -101,11 +105,31 @@ class BigImportTest {
         assertTrue("import summary missing", has("%,d".format(transactions)))
         assertTrue("import failed", !has("Import stopped"))
 
-        tab("Today")
-        waitFor("Today"); scrollAll()
-        tab("Bills")
-        waitFor("Bills"); scrollAll()
-        tab("Budgets")
+        menu("Home")
+        waitFor("View charts"); scrollAll()
+
+        // Home's Expenses card opens the charts, in all three views.
+        menu("Home")
+        waitFor("View charts")
+        compose.onNodeWithText("View charts").performClick()
+        waitFor(" spends", millis = 30_000)
+        compose.onNodeWithText("Bars").performClick(); compose.waitForIdle()
+        compose.onNodeWithText("List").performClick(); compose.waitForIdle(); scrollAll()
+
+        menu("Transactions")
+        waitFor("transactions ·", millis = 30_000); scrollAll()
+        compose.onNode(hasSetTextAction()).performTextInput("zzq")
+        waitFor("found")
+
+        // The + button adds a cash spend.
+        compose.onNodeWithContentDescription("Add a spend").performClick()
+        compose.onNodeWithText("Amount in rupees").performTextInput("250")
+        compose.onNodeWithText("Save").performClick()
+        waitFor("Spend added")
+
+        menu("Bills")
+        waitFor("Add a bill"); scrollAll()
+        menu("Budgets")
         waitFor("Set budgets from history")
         // The button turns on once the screen has counted the imported spends; wait for that.
         compose.waitUntil(20_000) {
@@ -120,13 +144,17 @@ class BigImportTest {
             compose.onNodeWithText("Set budgets from history").performClick()
         }
         waitFor("of ₹", millis = 60_000); scrollAll()
-        tab("Report")
+        menu("Monthly report")
         waitFor("Spent", millis = 60_000); scrollAll()
-        tab("Review")
+        menu("Review duplicates")
         compose.waitForIdle(); scrollAll()
+        menu("Categories")
+        waitFor("Counted in reports"); scrollAll()
+        menu("Accounts")
+        waitFor("transactions · last"); scrollAll()
 
-        tab("Today")
-        waitFor("Today")
+        menu("Home")
+        waitFor("Safe to spend")
         assertTrue("no crash note expected", !has("closed unexpectedly"))
         Log.i(TAG, "all screens opened after a full-size import")
     }

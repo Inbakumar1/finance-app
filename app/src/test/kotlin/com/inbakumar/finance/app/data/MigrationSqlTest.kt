@@ -32,4 +32,16 @@ class MigrationSqlTest {
             assertTrue("Room schema 4 has no statement:\n$sql\nExported:\n${exported.joinToString("\n")}", sql in exported)
         }
     }
+
+    @Test
+    fun migration4to5MatchesRoomSchema5() {
+        val exported = exportedCreateSql(5)
+        val newTable = MIGRATION_4_5_SQL[1]
+        assertTrue("Room schema 5 has no statement:\n$newTable\nExported:\n${exported.joinToString("\n")}", newTable in exported)
+        // ALTER TABLE adds the column at the end with default 1; the exported table must say the same.
+        assertTrue(
+            "categories in schema 5 should end with `counted` INTEGER NOT NULL DEFAULT 1",
+            exported.any { it.startsWith("CREATE TABLE IF NOT EXISTS `categories`") && it.contains("`counted` INTEGER NOT NULL DEFAULT 1") },
+        )
+    }
 }

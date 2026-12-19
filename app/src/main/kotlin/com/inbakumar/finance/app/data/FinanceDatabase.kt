@@ -20,8 +20,9 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         BudgetAlertEntity::class,
         BillEntity::class,
         BillAlertEntity::class,
+        TransactionEditEntity::class,
     ],
-    version = 4,
+    version = 5,
     // From version 3 the schema is exported (app/schemas) so each migration can be checked.
     exportSchema = true,
 )
@@ -32,6 +33,8 @@ abstract class FinanceDatabase : RoomDatabase() {
     abstract fun duplicates(): DuplicateDao
     abstract fun budgets(): BudgetDao
     abstract fun bills(): BillDao
+    abstract fun categories(): CategoryDao
+    abstract fun edits(): TransactionEditDao
 
     companion object {
         const val FILE_NAME = "finance.db"
@@ -53,7 +56,7 @@ abstract class FinanceDatabase : RoomDatabase() {
                 // version change gets a real migration.
                 .fallbackToDestructiveMigrationFrom(1)
                 // Version 2 holds Don's duplicate decisions, so it is migrated, not rebuilt.
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
         }
     }
@@ -89,5 +92,22 @@ val MIGRATION_3_4_SQL = listOf(
 val MIGRATION_3_4 = object : Migration(3, 4) {
     override fun migrate(db: SupportSQLiteDatabase) {
         MIGRATION_3_4_SQL.forEach(db::execSQL)
+    }
+}
+
+/** The SQL MIGRATION_4_5 runs; MigrationSqlTest checks the new table against the exported version 5 schema. */
+val MIGRATION_4_5_SQL = listOf(
+    "ALTER TABLE `categories` ADD COLUMN `counted` INTEGER NOT NULL DEFAULT 1",
+    "CREATE TABLE IF NOT EXISTS `transaction_edits` (`spendKey` TEXT NOT NULL, `category` TEXT, " +
+        "`updatedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`spendKey`))",
+)
+
+/**
+ * Adds the "Counted in reports" switch to categories (on for every existing one) and the table
+ * that keeps Don's category changes across backup imports. Nothing existing changes.
+ */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        MIGRATION_4_5_SQL.forEach(db::execSQL)
     }
 }

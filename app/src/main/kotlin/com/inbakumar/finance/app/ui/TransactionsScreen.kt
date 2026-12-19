@@ -1,0 +1,313 @@
+package com.inbakumar.finance.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.inbakumar.finance.app.data.ORIGIN_MANUAL
+import com.inbakumar.finance.app.data.SPEND_KINDS
+import com.inbakumar.finance.app.data.TransactionEntity
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
+
+private val timeOnly = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
+private val dayAndDate = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH)
+private val dayHeader = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)
+
+/** "Today, 6:04 PM", "Yesterday, 5:01 PM" or "Thu, 17 Dec". */
+fun whenText(millis: Long, zone: ZoneId): String {
+    val at = Instant.ofEpochMilli(millis).atZone(zone)
+    val days = LocalDate.now(zone).toEpochDay() - at.toLocalDate().toEpochDay()
+    return when (days) {
+        0L -> "Today, " + timeOnly.format(at)
+        1L -> "Yesterday, " + timeOnly.format(at)
+        else -> dayAndDate.format(at)
+    }
+}
+
+fun monthTitle(month: YearMonth): String = month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + month.year
+
+/** Money in (income, refund, cashback) shows with a plus; transfers and card payments in grey. */
+@Composable
+private fun amountText(t: TransactionEntity): Pair<String, Color> = when {
+    t.kind in SPEND_KINDS -> rupees(t.amountPaise) to MaterialTheme.colorScheme.onSurface
+    t.kind in setOf("INCOME", "REFUND", "CASHBACK", "WALLET_IN") -> "+" + rupees(t.amountPaise) to aagaaru.good
+    else -> rupees(t.amountPaise) to MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+private fun accountText(t: TransactionEntity): String =
+    listOfNotNull(t.bank?.trim()?.ifEmpty { null }, t.accountLast4?.let { "••$it" }).joinToString(" ")
+
+/** One transaction: category icon, merchant and time, amount and account. */
+@Composable
+fun TransactionRow(t: TransactionEntity, zone: ZoneId, divider: Boolean, onClick: () -> Unit) {
+    val category = categoryName(t.category)
+    val (amount, color) = amountText(t)
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 60.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CategoryBadge(category)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(t.merchant?.trim()?.ifEmpty { null } ?: category, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                whenText(t.timeMillis, zone) + " · " + category,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 8.dp)) {
+            Text(amount, color = color)
+            Text(accountText(t), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+    }
+    if (divider) HorizontalDivider(Modifier.padding(start = 64.dp), color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/** ‹ December 2026 › */
+@Composable
+fun MonthSwitcher(month: YearMonth, onMonth: (YearMonth) -> Unit, modifier: Modifier = Modifier, label: String = monthTitle(month)) {
+    val canGoOn = month.isBefore(YearMonth.now(ZoneId.of("Asia/Kolkata")))
+    Row(modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { onMonth(month.minusMonths(1)) }) {
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Month before")
+        }
+        Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        IconButton(onClick = { onMonth(month.plusMonths(1)) }, enabled = canGoOn) {
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Month after")
+        }
+    }
+}
+
+@Composable
+fun TransactionsScreen(
+    state: TransactionsState,
+    zone: ZoneId,
+    onMonth: (YearMonth) -> Unit,
+    onQuery: (String) -> Unit,
+    onOpen: (TransactionEntity) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val searching = state.query.trim().length >= 2
+    val byDay = remember(state.rows) {
+        state.rows.groupBy { Instant.ofEpochMilli(it.timeMillis).atZone(zone).toLocalDate() }.toList()
+    }
+    LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("transactions")) {
+        item { LargeTitle("Transactions") }
+        item {
+            OutlinedTextField(
+                value = state.query,
+                onValueChange = onQuery,
+                placeholder = { Text("Search merchant, category or bank") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (state.query.isNotEmpty()) {
+                        IconButton(onClick = { onQuery("") }) { Icon(Icons.Rounded.Close, contentDescription = "Clear search") }
+                    }
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+        item {
+            if (searching) {
+                Text(
+                    "${state.rows.size} found" + if (state.rows.size >= 300) " (newest 300)" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 32.dp),
+                )
+            } else {
+                MonthSwitcher(state.month, onMonth)
+                Text(
+                    "${state.rows.size} transactions · ${rupeesWhole(state.spendPaise)} spent",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
+        }
+        if (!state.loading && state.rows.isEmpty()) {
+            item { Group { GroupRow(if (searching) "Nothing matches." else "No transactions this month.", "", divider = false) } }
+        }
+        byDay.forEach { (day, rows) ->
+            item(key = "h$day") { SectionLabel(dayHeader.format(day)) }
+            item(key = "g$day") {
+                Group {
+                    rows.forEachIndexed { i, t -> TransactionRow(t, zone, divider = i < rows.lastIndex, onClick = { onOpen(t) }) }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(88.dp)) }
+    }
+}
+
+/** The sheet that opens on a transaction: change its category, or delete one Don added himself. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TransactionSheet(
+    t: TransactionEntity,
+    zone: ZoneId,
+    categories: List<String>,
+    onCategory: (String) -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val current = categoryName(t.category)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(t.merchant?.trim()?.ifEmpty { null } ?: current, style = MaterialTheme.typography.titleMedium)
+            Text(
+                listOf(rupees(t.amountPaise), longDate(t.timeMillis, zone), accountText(t)).filter { it.isNotEmpty() }.joinToString(" · "),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text("Category", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                items((listOf(current) + categories.filter { it != current }).distinct()) { c ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onCategory(c) }.heightIn(min = Space.minTouch).padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CategoryBadge(c, 30.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(c, modifier = Modifier.weight(1f))
+                        if (c == current) Icon(Icons.Rounded.Check, contentDescription = "Current category", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            if (t.origin != ORIGIN_MANUAL) {
+                Text(
+                    "Your change stays after the next backup import.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                TextButton(onClick = onDelete) { Text("Delete this spend", color = aagaaru.outflow) }
+            }
+        }
+    }
+}
+
+/** The + button's sheet: a spend Don types in himself, such as cash. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddSpendSheet(
+    categories: List<String>,
+    zone: ZoneId,
+    onSave: (rupees: Long, merchant: String, category: String, paidWith: String, date: LocalDate) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var amount by rememberSaveable { mutableStateOf("") }
+    var merchant by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf(categories.firstOrNull() ?: "") }
+    var paidWith by rememberSaveable { mutableStateOf("Cash") }
+    var daysAgo by rememberSaveable { mutableIntStateOf(0) }
+    val rupeesValue = amount.toLongOrNull()?.takeIf { it in 1..99_99_999 }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Add a spend", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(
+                value = amount,
+                onValueChange = { amount = it.filter(Char::isDigit).take(8) },
+                label = { Text("Amount in rupees") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = merchant,
+                onValueChange = { merchant = it.take(40) },
+                label = { Text("Where (optional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text("Paid with", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Cash", "UPI", "Card").forEach { p ->
+                    FilterChip(selected = paidWith == p, onClick = { paidWith = p }, label = { Text(p) })
+                }
+            }
+            Text("When", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to "Today", 1 to "Yesterday", 2 to "2 days ago").forEach { (d, label) ->
+                    FilterChip(selected = daysAgo == d, onClick = { daysAgo = d }, label = { Text(label) })
+                }
+            }
+            Text("Category", style = MaterialTheme.typography.labelLarge)
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
+                items(categories) { c ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { category = c }.heightIn(min = Space.minTouch).padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CategoryBadge(c, 28.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(c, modifier = Modifier.weight(1f))
+                        if (c == category) Icon(Icons.Rounded.Check, contentDescription = "Picked", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(
+                    enabled = rupeesValue != null && category.isNotBlank(),
+                    onClick = {
+                        onSave(rupeesValue ?: 0, merchant, category, paidWith, LocalDate.now(zone).minusDays(daysAgo.toLong()))
+                    },
+                ) { Text("Save") }
+            }
+        }
+    }
+}

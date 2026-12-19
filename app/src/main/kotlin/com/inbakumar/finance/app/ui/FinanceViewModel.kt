@@ -10,13 +10,20 @@ import com.inbakumar.finance.app.bills.BillNotifier
 import com.inbakumar.finance.app.budget.BudgetNotifier
 import com.inbakumar.finance.app.data.BillEntity
 import com.inbakumar.finance.app.data.BUDGET_MANUAL
+import com.inbakumar.finance.app.data.AccountSummary
 import com.inbakumar.finance.app.data.BudgetProgress
+import com.inbakumar.finance.app.data.CategoryEntity
 import com.inbakumar.finance.app.data.DuplicatePairWithSpends
 import com.inbakumar.finance.app.data.ImportEntity
 import com.inbakumar.finance.app.data.SPEND_KINDS
 import com.inbakumar.finance.app.data.TransactionEntity
 import com.inbakumar.finance.app.data.monthRange
+import com.inbakumar.finance.core.insights.Insights
+import com.inbakumar.finance.core.insights.MonthTotal
+import com.inbakumar.finance.core.insights.Slice
 import com.inbakumar.finance.core.report.MonthReport
+import java.time.LocalDate
+import java.time.ZoneId
 import java.time.Instant
 import java.time.YearMonth
 import kotlinx.coroutines.CancellationException
@@ -31,6 +38,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -63,6 +71,9 @@ fun paceOf(r: MonthReport): Pace? {
     }
 }
 
+/** A spend's category as budgets and charts name it. */
+fun categoryName(raw: String?): String = raw?.trim()?.ifEmpty { null } ?: "Uncategorised"
+
 fun ordinal(n: Int): String = n.toString() + when {
     n % 100 in 11..13 -> "th"
     n % 10 == 1 -> "st"
@@ -94,6 +105,76 @@ data class ReportState(
     val report: MonthReport? = null,
     val error: String? = null,
 )
+
+/** One category budget on Home, with what is still safe to spend per day. */
+data class BudgetLine(val progress: BudgetProgress, val safePerDayPaise: Long)
+
+/**
+ * Home: Expenses (month total against the average, 6-month trend),
+ * Budgets (safe to spend per day), Latest transactions, Cash and Accounts, Bills.
+ */
+data class HomeState(
+    val loading: Boolean = true,
+    val error: String? = null,
+    val transactionCount: Int = 0,
+    val month: YearMonth = YearMonth.now(ZoneId.of("Asia/Kolkata")),
+    val monthSpendPaise: Long = 0,
+    val monthSpendCount: Int = 0,
+    val averagePaise: Long = 0,
+    val percentOfAverage: Int? = null,
+    val trend: List<MonthTotal> = emptyList(),
+    val pace: Pace? = null,
+    val budgetTotalPaise: Long = 0,
+    val safePerDayPaise: Long = 0,
+    val budgets: List<BudgetLine> = emptyList(),
+    val latest: List<TransactionEntity> = emptyList(),
+    val accountCount: Int = 0,
+    val cashSpendPaise: Long = 0,
+    val bills: List<BillEntity> = emptyList(),
+    val unpaidBills: Int = 0,
+    /** Unpaid bills overdue or due within 5 days: the number on the bell. */
+    val billsDueSoon: Int = 0,
+    val pendingDuplicates: Int = 0,
+    val lastImport: ImportEntity? = null,
+)
+
+/** One category's share of a month, for the bar list and the donut. */
+data class CategoryShare(val category: String, val totalPaise: Long, val percent: Int)
+
+data class ExpensesState(
+    val loading: Boolean = true,
+    val month: YearMonth = YearMonth.now(ZoneId.of("Asia/Kolkata")),
+    val totalPaise: Long = 0,
+    val count: Int = 0,
+    val slices: List<Slice> = emptyList(),
+    val shares: List<CategoryShare> = emptyList(),
+    val trend: List<MonthTotal> = emptyList(),
+    val averagePaise: Long = 0,
+)
+
+data class CategoryDetailState(
+    val category: String? = null,
+    val month: YearMonth = YearMonth.now(ZoneId.of("Asia/Kolkata")),
+    /** Categories with spends this month, biggest first: the strip across the top. */
+    val strip: List<String> = emptyList(),
+    val rows: List<TransactionEntity> = emptyList(),
+    val totalPaise: Long = 0,
+    val trend: List<MonthTotal> = emptyList(),
+    val averagePaise: Long = 0,
+    val allTimePaise: Long = 0,
+)
+
+data class TransactionsState(
+    val loading: Boolean = true,
+    val month: YearMonth = YearMonth.now(ZoneId.of("Asia/Kolkata")),
+    val query: String = "",
+    val rows: List<TransactionEntity> = emptyList(),
+    val spendPaise: Long = 0,
+)
+
+data class CategoriesState(val rows: List<CategoryEntity> = emptyList())
+
+data class AccountsState(val rows: List<AccountSummary> = emptyList())
 
 sealed interface ImportUi {
     data object Idle : ImportUi
@@ -275,6 +356,242 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+
+    // ---- Home, Expenses, Transactions, Categories, Accounts  ----
+
+    /** A short message for the bottom of the screen, such as "Saved" or why something didn't save. */
+    private val _notice = MutableStateFlow<String?>(null)
+    val notice: StateFlow<String?> = _notice.asStateFlow()
+    fun noticeShown() { _notice.value = null }
+
+    private data class HomeParts(
+        val count: Int,
+        val month: com.inbakumar.finance.app.data.SpendTotal,
+        val latest: List<TransactionEntity>,
+        val budgets: List<com.inbakumar.finance.app.data.BudgetEntity>,
+        val byCategory: List<com.inbakumar.finance.app.data.CategorySpend>,
+    )
+
+    private data class HomeMore(
+        val bills: List<BillEntity>,
+        val pending: Int,
+        val latestImport: ImportEntity?,
+        val accounts: List<AccountSummary>,
+    )
+
+    val home: StateFlow<HomeState> = combine(database, openError) { db, error -> db to error }
+        .flatMapLatest { (db, error) ->
+            when {
+                error != null -> flowOf(HomeState(loading = false, error = error))
+                db == null -> flowOf(HomeState())
+                else -> {
+                    val month = YearMonth.now(repository.zone)
+                    val (from, to) = monthRange(Instant.now(), repository.zone)
+                    val parts = combine(
+                        db.transactions().count(),
+                        db.transactions().spendBetween(SPEND_KINDS, from, to),
+                        db.transactions().recentSpends(SPEND_KINDS, HOME_LATEST),
+                        db.budgets().all(),
+                        db.transactions().spendByCategory(SPEND_KINDS, from, to),
+                    ) { count, m, latest, budgets, byCategory -> HomeParts(count, m, latest, budgets, byCategory) }
+                    val more = combine(
+                        db.bills().all(),
+                        db.duplicates().pendingCount(),
+                        db.imports().latest(),
+                        db.transactions().accounts(SPEND_KINDS, from),
+                    ) { bills, pending, latestImport, accounts -> HomeMore(bills, pending, latestImport, accounts) }
+                    combine(parts, more) { p, m -> p to m }.mapLatest { (p, m) ->
+                        val trend = if (p.count == 0) emptyList() else repository.monthlyTotals(month, TREND_MONTHS)
+                        homeState(month, p, m, trend)
+                    }
+                }
+            }
+        }
+        .combine(pace) { state, pc -> state.copy(pace = pc) }
+        .orOnError(HomeState(loading = false, error = "Home could not be loaded."), "Home screen")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())
+
+    private fun homeState(month: YearMonth, p: HomeParts, m: HomeMore, trend: List<MonthTotal>): HomeState {
+        val today = LocalDate.now(repository.zone)
+        val spent = p.month.totalPaise ?: 0
+        val average = Insights.averageOfCompleteMonths(trend, month)
+        val byCategory = p.byCategory.associate { it.category to it.totalPaise }
+        val budgetTotal = p.budgets.sumOf { it.monthlyPaise }
+        val lines = p.budgets.map { b ->
+            val used = byCategory[b.category] ?: 0
+            BudgetLine(
+                BudgetProgress(b.category, b.monthlyPaise, used, b.source == BUDGET_MANUAL),
+                Insights.safePerDay(b.monthlyPaise, used, today),
+            )
+        }.sortedByDescending { it.progress.spentPaise * 1_000 / maxOf(it.progress.budgetPaise, 1) }
+        val todayDay = today.toEpochDay()
+        val active = m.bills.filter { it.active }
+        // Paid this round: marked paid and the next due date is more than 5 days off.
+        val paid = active.filter { it.lastPaidAtMillis != null && it.nextDueEpochDay - todayDay > 5 }
+            .sortedByDescending { it.lastPaidAtMillis }
+        val unpaid = active.filter { it !in paid }.sortedBy { it.nextDueEpochDay }
+        return HomeState(
+            loading = false,
+            transactionCount = p.count,
+            month = month,
+            monthSpendPaise = spent,
+            monthSpendCount = p.month.count,
+            averagePaise = average,
+            percentOfAverage = Insights.percentOf(spent, average),
+            trend = trend,
+            budgetTotalPaise = budgetTotal,
+            safePerDayPaise = if (budgetTotal > 0) Insights.safePerDay(budgetTotal, spent, today) else 0,
+            budgets = lines,
+            latest = p.latest,
+            accountCount = m.accounts.count { !it.bank.equals("Cash", ignoreCase = true) },
+            cashSpendPaise = m.accounts.filter { it.bank.equals("Cash", ignoreCase = true) }.sumOf { it.monthSpendPaise },
+            bills = (unpaid + paid).take(HOME_BILLS),
+            unpaidBills = unpaid.size,
+            billsDueSoon = unpaid.count { it.nextDueEpochDay - todayDay <= 5 },
+            pendingDuplicates = m.pending,
+            lastImport = m.latestImport,
+        )
+    }
+
+    private val expensesMonth = MutableStateFlow(YearMonth.now(repository.zone))
+
+    fun setExpensesMonth(month: YearMonth) {
+        expensesMonth.value = month.coerceAtMost(YearMonth.now(repository.zone))
+    }
+
+    val expenses: StateFlow<ExpensesState> = combine(database, expensesMonth) { db, mo -> db to mo }
+        .flatMapLatest { (db, month) ->
+            if (db == null) flowOf(ExpensesState(month = month)) else {
+                val (from, to) = monthBounds(month)
+                combine(
+                    db.transactions().spendByCategory(SPEND_KINDS, from, to),
+                    db.transactions().spendBetween(SPEND_KINDS, from, to),
+                ) { byCategory, total -> byCategory to total }.mapLatest { (byCategory, total) ->
+                    val map = byCategory.associate { it.category to it.totalPaise }
+                    val sum = total.totalPaise ?: 0
+                    val trend = repository.monthlyTotals(month, TREND_MONTHS)
+                    ExpensesState(
+                        loading = false,
+                        month = month,
+                        totalPaise = sum,
+                        count = total.count,
+                        slices = Insights.slices(map),
+                        shares = byCategory.filter { it.totalPaise > 0 }.sortedByDescending { it.totalPaise }
+                            .map { CategoryShare(it.category, it.totalPaise, Insights.percentOf(it.totalPaise, sum) ?: 0) },
+                        trend = trend,
+                        averagePaise = Insights.averageOfCompleteMonths(trend, month),
+                    )
+                }
+            }
+        }
+        .orOnError(ExpensesState(loading = false), "Expenses screen")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ExpensesState())
+
+    private val selectedCategory = MutableStateFlow<String?>(null)
+
+    fun openCategory(category: String) { selectedCategory.value = category }
+
+    val categoryDetail: StateFlow<CategoryDetailState> =
+        combine(database, expensesMonth, selectedCategory) { db, mo, c -> Triple(db, mo, c) }
+            .flatMapLatest { (db, month, category) ->
+                if (db == null || category == null) flowOf(CategoryDetailState(category, month)) else {
+                    val (from, to) = monthBounds(month)
+                    combine(
+                        db.transactions().inCategory(SPEND_KINDS, category, from, to),
+                        db.transactions().spendByCategory(SPEND_KINDS, from, to),
+                    ) { rows, byCategory -> rows to byCategory }.mapLatest { (rows, byCategory) ->
+                        val trend = repository.categoryTotals(category, month, TREND_MONTHS)
+                        val strip = byCategory.filter { it.totalPaise > 0 }.sortedByDescending { it.totalPaise }.map { it.category }
+                        CategoryDetailState(
+                            category = category,
+                            month = month,
+                            strip = if (category in strip) strip else listOf(category) + strip,
+                            rows = rows,
+                            totalPaise = rows.sumOf { it.amountPaise },
+                            trend = trend,
+                            averagePaise = Insights.averageOfCompleteMonths(trend, month),
+                            allTimePaise = trend.sumOf { it.totalPaise },
+                        )
+                    }
+                }
+            }
+            .orOnError(CategoryDetailState(), "Category screen")
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CategoryDetailState())
+
+    private val txMonth = MutableStateFlow(YearMonth.now(repository.zone))
+    private val txQuery = MutableStateFlow("")
+
+    fun setTransactionsMonth(month: YearMonth) { txMonth.value = month.coerceAtMost(YearMonth.now(repository.zone)) }
+    fun setQuery(text: String) { txQuery.value = text.take(60) }
+
+    val transactions: StateFlow<TransactionsState> = combine(database, txMonth, txQuery) { db, mo, q -> Triple(db, mo, q) }
+        .flatMapLatest { (db, month, query) ->
+            if (db == null) flowOf(TransactionsState(month = month, query = query)) else {
+                val text = query.trim()
+                val rows = if (text.length >= 2) db.transactions().search(text, SEARCH_LIMIT)
+                else monthBounds(month).let { (from, to) -> db.transactions().listBetween(from, to) }
+                rows.combine(db.categories().all()) { list, categories ->
+                    val uncounted = categories.filter { !it.counted }.map { it.name }.toSet()
+                    TransactionsState(
+                        loading = false, month = month, query = query, rows = list,
+                        spendPaise = list.filter { it.kind in SPEND_KINDS && categoryName(it.category) !in uncounted }
+                            .sumOf { it.amountPaise },
+                    )
+                }
+            }
+        }
+        .orOnError(TransactionsState(loading = false), "Transactions screen")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TransactionsState())
+
+    val categories: StateFlow<CategoriesState> = database
+        .flatMapLatest { db -> if (db == null) flowOf(emptyList<CategoryEntity>()) else db.categories().all() }
+        .mapLatest { CategoriesState(it) }
+        .orOnError(CategoriesState(), "Categories screen")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CategoriesState())
+
+    val accounts: StateFlow<AccountsState> = database
+        .flatMapLatest { db ->
+            if (db == null) flowOf(emptyList<AccountSummary>()) else db.transactions().accounts(SPEND_KINDS, monthRange(Instant.now(), repository.zone).first)
+        }
+        .mapLatest { AccountsState(it) }
+        .orOnError(AccountsState(), "Accounts screen")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountsState())
+
+    fun setCategory(transactionId: Long, category: String) = dataWork("Category changed") {
+        repository.setTransactionCategory(transactionId, category)
+    }
+
+    fun addSpend(rupees: Long, merchant: String, category: String, paidWith: String, date: LocalDate) = dataWork("Spend added") {
+        val now = java.time.LocalTime.now(repository.zone)
+        val time = if (date == LocalDate.now(repository.zone)) date.atTime(now) else date.atTime(12, 0)
+        repository.addSpend(rupees * 100, merchant, category, paidWith, time.atZone(repository.zone).toInstant().toEpochMilli())
+    }
+
+    fun deleteSpend(id: Long) = dataWork("Spend deleted") {
+        if (!repository.deleteSpend(id)) error("Only spends you added yourself can be deleted.")
+    }
+
+    fun addCategory(name: String) = dataWork("Category added") { repository.addCategory(name) }
+
+    fun setCategoryCounted(name: String, counted: Boolean) = dataWork(null) { repository.setCategoryCounted(name, counted) }
+
+    private fun dataWork(done: String?, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            runCatching { block() }
+                .onSuccess { if (done != null) _notice.value = done }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Change not saved", it)
+                    _notice.value = it.message?.takeIf { m -> m.length < 120 } ?: "That didn't save."
+                }
+            checkBudgets()
+        }
+    }
+
+    private fun monthBounds(month: YearMonth): Pair<Long, Long> =
+        month.atDay(1).atStartOfDay(repository.zone).toInstant().toEpochMilli() to
+            month.plusMonths(1).atDay(1).atStartOfDay(repository.zone).toInstant().toEpochMilli()
+
     init {
         viewModelScope.launch {
             runCatching { repository.database() }
@@ -317,5 +634,9 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val RECENT_LIMIT = 15
         const val DECIDED_LIMIT = 10
+        const val HOME_LATEST = 3
+        const val HOME_BILLS = 3
+        const val TREND_MONTHS = 6
+        const val SEARCH_LIMIT = 300
     }
 }

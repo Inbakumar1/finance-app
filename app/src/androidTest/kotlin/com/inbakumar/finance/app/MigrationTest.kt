@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.inbakumar.finance.app.data.FinanceDatabase
 import com.inbakumar.finance.app.data.MIGRATION_2_3
 import com.inbakumar.finance.app.data.MIGRATION_3_4
+import com.inbakumar.finance.app.data.MIGRATION_4_5
 import androidx.sqlite.db.SupportSQLiteDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -74,5 +75,21 @@ class MigrationTest {
         val db = helper.runMigrationsAndValidate("m2.db", 4, true, MIGRATION_2_3, MIGRATION_3_4)
         db.assertSampleRowsKept()
         assertEquals(0L, db.single("SELECT COUNT(*) FROM budgets"))
+    }
+
+    @Test
+    fun version4To5KeepsDataAndCountsEveryCategory() {
+        helper.createDatabase("m4.db", 4).apply {
+            addSampleRows()
+            execSQL("INSERT INTO categories (name, iconKey) VALUES ('Food', NULL), ('Investment', 'chart')")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m4.db", 5, true, MIGRATION_4_5)
+        db.assertSampleRowsKept()
+        assertEquals(2L, db.single("SELECT COUNT(*) FROM categories WHERE counted = 1"))
+        db.execSQL("UPDATE categories SET counted = 0 WHERE name = 'Investment'")
+        assertEquals(1L, db.single("SELECT COUNT(*) FROM categories WHERE counted = 0"))
+        db.execSQL("INSERT INTO transaction_edits (spendKey, category, updatedAtMillis) VALUES ('k', 'Food', 1)")
+        assertEquals(1L, db.single("SELECT COUNT(*) FROM transaction_edits"))
     }
 }

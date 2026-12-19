@@ -6,6 +6,16 @@ import androidx.room.Query
 import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
+/**
+ * Leaves out spends in categories Don switched off with "Counted in reports". Used by every total,
+ * chart, budget and report; lists of transactions still show them.
+ */
+const val COUNTED_ONLY =
+    " AND COALESCE(NULLIF(TRIM(category), ''), 'Uncategorised') NOT IN (SELECT name FROM categories WHERE counted = 0) "
+
+/** A spend's category as budgets and charts name it. */
+const val CATEGORY_OR_UNCATEGORISED = "COALESCE(NULLIF(TRIM(category), ''), 'Uncategorised')"
+
 @Dao
 interface TransactionDao {
     @Insert suspend fun insertAll(rows: List<TransactionEntity>): List<Long>
@@ -18,7 +28,7 @@ interface TransactionDao {
 
     @Query(
         "SELECT COUNT(*) AS count, SUM(amountPaise) AS totalPaise FROM transactions " +
-            "WHERE excluded = 0 AND kind IN (:spendKinds) AND timeMillis >= :fromMillis AND timeMillis < :toMillis",
+            "WHERE excluded = 0 AND kind IN (:spendKinds) AND timeMillis >= :fromMillis AND timeMillis < :toMillis" + COUNTED_ONLY,
     )
     fun spendBetween(spendKinds: List<String>, fromMillis: Long, toMillis: Long): Flow<SpendTotal>
 
@@ -27,7 +37,7 @@ interface TransactionDao {
 
     @Query(
         "SELECT * FROM transactions WHERE excluded = 0 AND kind IN (:spendKinds) " +
-            "AND timeMillis >= :fromMillis AND timeMillis < :toMillis",
+            "AND timeMillis >= :fromMillis AND timeMillis < :toMillis" + COUNTED_ONLY,
     )
     suspend fun spendsBetween(spendKinds: List<String>, fromMillis: Long, toMillis: Long): List<TransactionEntity>
 
@@ -35,14 +45,14 @@ interface TransactionDao {
     @Query(
         "SELECT COALESCE(NULLIF(TRIM(category), ''), 'Uncategorised') AS category, SUM(amountPaise) AS totalPaise " +
             "FROM transactions WHERE excluded = 0 AND kind IN (:spendKinds) " +
-            "AND timeMillis >= :fromMillis AND timeMillis < :toMillis GROUP BY 1",
+            "AND timeMillis >= :fromMillis AND timeMillis < :toMillis" + COUNTED_ONLY + "GROUP BY 1",
     )
     fun spendByCategory(spendKinds: List<String>, fromMillis: Long, toMillis: Long): Flow<List<CategorySpend>>
 
     @Query(
         "SELECT COALESCE(NULLIF(TRIM(category), ''), 'Uncategorised') AS category, SUM(amountPaise) AS totalPaise " +
             "FROM transactions WHERE excluded = 0 AND kind IN (:spendKinds) " +
-            "AND timeMillis >= :fromMillis AND timeMillis < :toMillis GROUP BY 1",
+            "AND timeMillis >= :fromMillis AND timeMillis < :toMillis" + COUNTED_ONLY + "GROUP BY 1",
     )
     suspend fun spendByCategoryNow(spendKinds: List<String>, fromMillis: Long, toMillis: Long): List<CategorySpend>
 
@@ -52,6 +62,97 @@ interface TransactionDao {
 
     @Query("UPDATE transactions SET excluded = :excluded WHERE id = :id")
     suspend fun setExcluded(id: Long, excluded: Boolean)
+
+    /** Counted spends for charts: time, amount and category only. */
+    @Query(
+        "SELECT timeMillis, amountPaise, " + CATEGORY_OR_UNCATEGORISED + " AS category FROM transactions " +
+            "WHERE excluded = 0 AND kind IN (:spendKinds) AND timeMillis >= :fromMillis AND timeMillis < :toMillis" + COUNTED_ONLY,
+    )
+    suspend fun spendRows(spendKinds: List<String>, fromMillis: Long, toMillis: Long): List<SpendRow>
+
+    /** One category's spends for its trend, counted or not (Don is looking at that category). */
+    @Query(
+        "SELECT timeMillis, amountPaise, " + CATEGORY_OR_UNCATEGORISED + " AS category FROM transactions " +
+            "WHERE excluded = 0 AND kind IN (:spendKinds) AND " + CATEGORY_OR_UNCATEGORISED + " = :category " +
+            "AND timeMillis >= :fromMillis AND timeMillis < :toMillis",
+    )
+    suspend fun categorySpendRows(spendKinds: List<String>, category: String, fromMillis: Long, toMillis: Long): List<SpendRow>
+
+    /** Every money movement in a time span, newest first. Bill notices are reminders, not money, so they are left out. */
+    @Query(
+        "SELECT * FROM transactions WHERE excluded = 0 AND kind != 'BILL' " +
+            "AND timeMillis >= :fromMillis AND timeMillis < :toMillis ORDER BY timeMillis DESC",
+    )
+    fun listBetween(fromMillis: Long, toMillis: Long): Flow<List<TransactionEntity>>
+
+    /** Finds rows by merchant, category, note or bank, newest first. */
+    @Query(
+        "SELECT * FROM transactions WHERE excluded = 0 AND kind != 'BILL' AND (" +
+            "merchant LIKE '%' || :text || '%' OR category LIKE '%' || :text || '%' OR " +
+            "note LIKE '%' || :text || '%' OR bank LIKE '%' || :text || '%') " +
+            "ORDER BY timeMillis DESC LIMIT :limit",
+    )
+    fun search(text: String, limit: Int): Flow<List<TransactionEntity>>
+
+    /** One category's spends in a time span, newest first. */
+    @Query(
+        "SELECT * FROM transactions WHERE excluded = 0 AND kind IN (:spendKinds) AND " + CATEGORY_OR_UNCATEGORISED +
+            " = :category AND timeMillis >= :fromMillis AND timeMillis < :toMillis ORDER BY timeMillis DESC",
+    )
+    fun inCategory(spendKinds: List<String>, category: String, fromMillis: Long, toMillis: Long): Flow<List<TransactionEntity>>
+
+    /** Each bank account or card the transactions name, most used first. */
+    @Query(
+        "SELECT bank, accountLast4, COUNT(*) AS count, MAX(timeMillis) AS lastMillis, " +
+            "SUM(CASE WHEN kind IN (:spendKinds) AND timeMillis >= :monthStartMillis THEN amountPaise ELSE 0 END) AS monthSpendPaise " +
+            "FROM transactions WHERE excluded = 0 AND kind != 'BILL' AND (bank IS NOT NULL OR accountLast4 IS NOT NULL) " +
+            "GROUP BY bank, accountLast4 ORDER BY monthSpendPaise DESC, count DESC",
+    )
+    fun accounts(spendKinds: List<String>, monthStartMillis: Long): Flow<List<AccountSummary>>
+
+    @Query("SELECT * FROM transactions WHERE id = :id")
+    suspend fun get(id: Long): TransactionEntity?
+
+    @Query("UPDATE transactions SET category = :category WHERE id = :id")
+    suspend fun setCategory(id: Long, category: String?)
+
+    @Insert suspend fun insert(row: TransactionEntity): Long
+
+    /** Only Don's own entries can be deleted; imported rows come back with the next import. */
+    @Query("DELETE FROM transactions WHERE id = :id AND origin = 'manual'")
+    suspend fun deleteManual(id: Long): Int
+}
+
+@Dao
+interface CategoryDao {
+    @Query("SELECT * FROM categories ORDER BY name COLLATE NOCASE")
+    fun all(): Flow<List<CategoryEntity>>
+
+    @Query("SELECT * FROM categories ORDER BY name COLLATE NOCASE")
+    suspend fun allNow(): List<CategoryEntity>
+
+    /** Adds categories that don't exist yet; existing ones keep Don's settings. */
+    @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)
+    suspend fun insertNew(rows: List<CategoryEntity>)
+
+    @Query("UPDATE categories SET counted = :counted WHERE name = :name")
+    suspend fun setCounted(name: String, counted: Boolean)
+
+    /** Makes sure every category a transaction uses is listed, so it can be switched off. */
+    @Query(
+        "INSERT OR IGNORE INTO categories (name, iconKey, counted) SELECT DISTINCT TRIM(category), NULL, 1 " +
+            "FROM transactions WHERE category IS NOT NULL AND TRIM(category) != ''",
+    )
+    suspend fun fillFromTransactions()
+}
+
+@Dao
+interface TransactionEditDao {
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun upsert(row: TransactionEditEntity)
+
+    @Query("SELECT * FROM transaction_edits")
+    suspend fun all(): List<TransactionEditEntity>
 }
 
 @Dao
@@ -96,7 +197,6 @@ interface DuplicateDao {
 interface ReferenceDao {
     @Insert suspend fun insertRules(rows: List<CategoryRuleEntity>)
     @Insert suspend fun insertBills(rows: List<BillReminderEntity>)
-    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE) suspend fun upsertCategories(rows: List<CategoryEntity>)
 
     @Query("DELETE FROM category_rules WHERE origin = :origin") suspend fun deleteRules(origin: String)
     @Query("DELETE FROM bill_reminders WHERE origin = :origin") suspend fun deleteBills(origin: String)
