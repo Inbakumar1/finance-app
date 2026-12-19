@@ -25,8 +25,10 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         SmsLeftoverEntity::class,
         EmailSeenEntity::class,
         MonthlyBudgetEntity::class,
+        ClassRuleEntity::class,
+        PayeeRuleEntity::class,
     ],
-    version = 8,
+    version = 9,
     // From version 3 the schema is exported (app/schemas) so each migration can be checked.
     exportSchema = true,
 )
@@ -41,6 +43,7 @@ abstract class FinanceDatabase : RoomDatabase() {
     abstract fun edits(): TransactionEditDao
     abstract fun sms(): SmsDao
     abstract fun emails(): EmailDao
+    abstract fun rules(): RuleDao
 
     companion object {
         const val FILE_NAME = "finance.db"
@@ -62,7 +65,14 @@ abstract class FinanceDatabase : RoomDatabase() {
                 // version change gets a real migration.
                 .fallbackToDestructiveMigrationFrom(1)
                 // Version 2 holds Don's duplicate decisions, so it is migrated, not rebuilt.
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                // One line in the phone's log with the layout version, so the upgrade check in CI can
+                // see that the release build opened and upgraded the database. No data is logged.
+                .addCallback(object : RoomDatabase.Callback() {
+                    override fun onOpen(db: SupportSQLiteDatabase) {
+                        android.util.Log.i("AagaaruDb", "opened version " + db.version)
+                    }
+                })
                 .build()
         }
     }
@@ -169,5 +179,46 @@ val MIGRATION_7_8_SQL = listOf(
 val MIGRATION_7_8 = object : Migration(7, 8) {
     override fun migrate(db: SupportSQLiteDatabase) {
         MIGRATION_7_8_SQL.forEach(db::execSQL)
+    }
+}
+
+/** The SQL MIGRATION_8_9 runs; MigrationSqlTest checks it against the exported version 9 schema. */
+val MIGRATION_8_9_SQL = listOf(
+    "ALTER TABLE `transactions` ADD COLUMN `regularityOwn` TEXT",
+    "ALTER TABLE `categories` ADD COLUMN `regularity` TEXT",
+    "ALTER TABLE `transaction_edits` ADD COLUMN `regularity` TEXT",
+    "CREATE TABLE IF NOT EXISTS `class_rules` (`merchantKey` TEXT NOT NULL, `regularity` TEXT NOT NULL, " +
+        "`updatedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`merchantKey`))",
+    "CREATE TABLE IF NOT EXISTS `payee_rules` (`payeeKey` TEXT NOT NULL, `label` TEXT NOT NULL, " +
+        "`updatedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`payeeKey`))",
+)
+
+/**
+ * Data fixes that come with version 9, kept apart from the table changes so the schema check
+ * covers only the tables. Both only touch rows that are surely wrong.
+ */
+val MIGRATION_8_9_FIXES = listOf(
+    // 0.6.0 and older read the backup file's colour codes as category names ("-11534436", "sBGColor16",
+    // "CategoryColorBills"). Remove them where nothing uses them.
+    "DELETE FROM `categories` WHERE (" +
+        "(LTRIM(`name`, '-') != '' AND LTRIM(`name`, '-') NOT GLOB '*[^0-9]*') OR " +
+        "`name` GLOB 'sBGColor*' OR `name` GLOB 'CategoryColor*') " +
+        "AND `name` NOT IN (SELECT DISTINCT TRIM(`category`) FROM `transactions` WHERE `category` IS NOT NULL) " +
+        "AND `name` NOT IN (SELECT `category` FROM `category_rules`) " +
+        "AND `name` NOT IN (SELECT `category` FROM `budgets`)",
+    // An SMS spend whose "shop" is only a masked account number ("X5050") was money sent to an
+    // account: a transfer, not a spend. Don's own edits to such a row are kept.
+    "UPDATE `transactions` SET `kind` = 'TRANSFER', `merchant` = NULL WHERE `origin` = 'sms' AND `kind` = 'EXPENSE' " +
+        "AND `merchant` IS NOT NULL AND RTRIM(`merchant`, '0123456789') != '' " +
+        "AND RTRIM(`merchant`, '0123456789') NOT GLOB '*[^xX*]*' " +
+        "AND LENGTH(`merchant`) - LENGTH(RTRIM(`merchant`, '0123456789')) BETWEEN 3 AND 4",
+)
+
+/** Adds Regular/Exceptional classes, shop rules and own-account payees; removes fake categories. */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        MIGRATION_8_9_SQL.forEach(db::execSQL)
+        MIGRATION_8_9_FIXES.forEach(db::execSQL)
+        android.util.Log.i("AagaaruDb", "upgraded 8 to 9")
     }
 }

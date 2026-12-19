@@ -1,5 +1,7 @@
 package com.inbakumar.finance.app.data
 
+import com.inbakumar.finance.core.period.FinMonth
+
 import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
@@ -125,6 +127,7 @@ class FinanceRepository(
                 // New categories are added; ones already here keep Don's "Counted in reports" choice.
                 database.categories().insertNew(parsed.categories.map { it.toEntity() })
                 database.categories().fillFromTransactions()
+                database.transactions().applyPayeeRules(SPEND_KINDS)
                 syncAutoBills(database, plannedBills, nowMillis)
                 // Spends read from SMS that this backup surely holds go, so nothing counts twice.
                 // Ones that only may be in it (card digits missing) go to Review instead.
@@ -179,9 +182,9 @@ class FinanceRepository(
         val database = database()
         val now = Instant.ofEpochMilli(nowMillis)
         val (thisMonthStart, _) = monthRange(now, zone)
-        val from = YearMonth.from(now.atZone(zone)).minusMonths(6).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val from = monthBounds(currentMonth(zone).minusMonths(6), zone).first
         val spends = database.transactions().spendsBetween(SPEND_KINDS, from, thisMonthStart).map { it.toModel() }
-        val suggestions = BudgetPlanner(zone).suggest(spends, now.atZone(zone).toLocalDate())
+        val suggestions = BudgetPlanner(zone, startDay = Period.startDay).suggest(spends, now.atZone(zone).toLocalDate())
         database.withTransaction {
             val existing = database.budgets().allNow().associateBy { it.category }
             existing.values.filter { it.source == BUDGET_AUTO && suggestions.none { s -> s.category == it.category } }
@@ -211,7 +214,7 @@ class FinanceRepository(
             val database = database()
             val now = Instant.ofEpochMilli(nowMillis)
             val (from, to) = monthRange(now, zone)
-            val month = YearMonth.from(now.atZone(zone)).toString()
+            val month = FinMonth.of(now.atZone(zone).toLocalDate(), Period.startDay).toString()
             val spent = database.transactions().spendByCategoryNow(SPEND_KINDS, from, to)
                 .associate { it.category to it.totalPaise }
             database.budgets().allNow().mapNotNull { b ->
@@ -370,12 +373,12 @@ class FinanceRepository(
             val spends = database.transactions().spendsBetween(SPEND_KINDS, from, to).map { it.toModel() }
             val budgets = database.budgets().allNow().associate { it.category to it.monthlyPaise }
             val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
-            MonthReporter(zone).report(spends, month, today, budgets)
+            MonthReporter(zone, startDay = Period.startDay).report(spends, month, today, budgets)
         }
 
     /** The month of the oldest counted spend, or null with none. */
     suspend fun oldestSpendMonth(): YearMonth? = withContext(Dispatchers.IO) {
-        database().transactions().oldestSpendMillis(SPEND_KINDS)?.let { YearMonth.from(Instant.ofEpochMilli(it).atZone(zone)) }
+        database().transactions().oldestSpendMillis(SPEND_KINDS)?.let { FinMonth.of(it, zone, Period.startDay) }
     }
 
     /**
@@ -509,6 +512,91 @@ class FinanceRepository(
         }
     }
 
+    /** When the newest imported spend happened, or null when no backup file was imported. */
+    suspend fun lastBackupImportMillis(): Long? = database().transactions().latestImportedMillis()
+
+    /** The spending month today falls in (Settings > Month start day). */
+    fun thisMonth(): YearMonth = currentMonth(zone)
+
+    /**
+     * Don's Regular or Exceptional choice for one spend ([regularity] null clears it). It is kept by
+     * what the spend is, so a backup import keeps it. With [wholeShop] it becomes the rule for every
+     * spend at that shop, past and future, unless he chose otherwise on one.
+     */
+    suspend fun setRegularity(id: Long, regularity: String?, wholeShop: Boolean, nowMillis: Long = System.currentTimeMillis()) {
+        val database = database()
+        database.withTransaction {
+            val row = database.transactions().get(id) ?: return@withTransaction
+            val shop = row.merchant?.trim()?.lowercase()?.ifEmpty { null }
+            if (wholeShop && shop != null && regularity != null) {
+                database.rules().upsertClassRule(ClassRuleEntity(shop, regularity, nowMillis))
+                database.transactions().setRegularityOwn(id, null)
+                saveRegularityEdit(database, row, null, nowMillis)
+            } else {
+                database.transactions().setRegularityOwn(id, regularity)
+                saveRegularityEdit(database, row, regularity, nowMillis)
+            }
+        }
+    }
+
+    private suspend fun saveRegularityEdit(database: FinanceDatabase, row: TransactionEntity, regularity: String?, nowMillis: Long) {
+        if (row.origin != ORIGIN_IMPORT) return
+        val key = spendKey(row)
+        val old = database.edits().find(key)
+        database.edits().upsert((old ?: TransactionEditEntity(key, null, nowMillis)).copy(regularity = regularity, updatedAtMillis = nowMillis))
+    }
+
+    /** Regular or Exceptional for every spend in [category]; null clears the rule. */
+    suspend fun setCategoryRegularity(category: String, regularity: String?) = database().rules().setCategoryRegularity(category, regularity)
+
+    suspend fun removeShopRule(merchantKey: String) = database().rules().deleteClassRule(merchantKey)
+
+    /**
+     * Marks the payee of [id] as Don's own or his family's account: every spend paid there, past and
+     * future, becomes a transfer. Returns how many entries changed.
+     */
+    suspend fun markOwnPayee(id: Long, nowMillis: Long = System.currentTimeMillis()): Int {
+        val database = database()
+        return database.withTransaction {
+            val row = database.transactions().get(id) ?: return@withTransaction 0
+            val shop = row.merchant?.trim()?.ifEmpty { null }
+            require(shop != null) { "This entry has no payee name to remember." }
+            database.rules().upsertPayeeRule(PayeeRuleEntity(shop.lowercase(), shop, nowMillis))
+            database.transactions().applyPayeeRules(SPEND_KINDS)
+        }
+    }
+
+    /** Stops treating a payee as Don's own. Entries already changed stay transfers; he can edit any back. */
+    suspend fun removeOwnPayee(payeeKey: String) = database().rules().deletePayeeRule(payeeKey)
+
+    /**
+     * Each of the last [months] months as Aagaaru counts it and as the backup file alone would,
+     * with the entries that make the difference. Only meaningful after a backup import.
+     */
+    suspend fun otherAppComparison(months: Int = 6): List<MonthComparison> = withContext(Dispatchers.IO) {
+        val database = database()
+        val last = thisMonth()
+        val from = monthBounds(last.minusMonths((months - 1).toLong()), zone).first
+        val to = monthBounds(last, zone).second
+        val uncounted = database.categories().allNow().filter { !it.counted }.map { it.name }.toSet()
+        val rows = database.transactions().allSpendsBetween(SPEND_KINDS, from, to)
+        val byMonth = rows.groupBy { FinMonth.of(it.timeMillis, zone, Period.startDay) }
+        (0 until months).map { i ->
+            val month = last.minusMonths((months - 1 - i).toLong())
+            val list = byMonth[month].orEmpty()
+            val counted = { t: TransactionEntity -> !t.excluded && categoryOrUncategorised(t.category) !in uncounted }
+            val imported = list.filter { it.origin == ORIGIN_IMPORT }
+            MonthComparison(
+                month = month,
+                aagaaruPaise = list.filter(counted).sumOf { it.amountPaise },
+                otherAppPaise = imported.sumOf { it.amountPaise },
+                onlyInAagaaru = list.filter { it.origin != ORIGIN_IMPORT && counted(it) },
+                markedSame = imported.filter { it.excluded },
+                notCounted = imported.filter { !it.excluded && categoryOrUncategorised(it.category) in uncounted },
+            )
+        }
+    }
+
     /** Notes with #tags, newest first, for tag suggestions on the Add transaction screen. */
     suspend fun notesWithTags(): List<String> = database().transactions().notesWithTags(500)
 
@@ -533,18 +621,18 @@ class FinanceRepository(
 
     /** Counted spend totals for the [count] months ending with [last], oldest first. */
     suspend fun monthlyTotals(last: YearMonth, count: Int = 6): List<MonthTotal> = withContext(Dispatchers.IO) {
-        val from = last.minusMonths((count - 1).toLong()).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val to = last.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val from = monthBounds(last.minusMonths((count - 1).toLong()), zone).first
+        val to = monthBounds(last, zone).second
         val rows = database().transactions().spendRows(SPEND_KINDS, from, to)
-        Insights.monthlyTotals(rows.map { SpendPoint(it.timeMillis, it.amountPaise, it.category) }, last, count, zone)
+        Insights.monthlyTotals(rows.map { SpendPoint(it.timeMillis, it.amountPaise, it.category) }, last, count, zone, Period.startDay)
     }
 
     /** One category's totals for the [count] months ending with [last], oldest first. */
     suspend fun categoryTotals(category: String, last: YearMonth, count: Int = 6): List<MonthTotal> = withContext(Dispatchers.IO) {
-        val from = last.minusMonths((count - 1).toLong()).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val to = last.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val from = monthBounds(last.minusMonths((count - 1).toLong()), zone).first
+        val to = monthBounds(last, zone).second
         val rows = database().transactions().categorySpendRows(SPEND_KINDS, category, from, to)
-        Insights.monthlyTotals(rows.map { SpendPoint(it.timeMillis, it.amountPaise, it.category) }, last, count, zone)
+        Insights.monthlyTotals(rows.map { SpendPoint(it.timeMillis, it.amountPaise, it.category) }, last, count, zone, Period.startDay)
     }
 
     /**
@@ -571,6 +659,7 @@ class FinanceRepository(
      */
     suspend fun syncSms(messages: List<SmsMessage>, nowMillis: Long = System.currentTimeMillis()): SmsSyncResult =
         withContext(Dispatchers.IO) {
+            settings.lastSmsReadMillis = nowMillis
             if (messages.isEmpty()) return@withContext SmsSyncResult(0, 0, 0)
             val database = database()
             smsLock.withLock {
@@ -585,6 +674,8 @@ class FinanceRepository(
                 val history = database.transactions().merchantCategories(SPEND_KINDS)
                     .groupBy { it.merchant }.mapValues { (_, v) -> v.maxBy { it.uses }.category }
                 val guesser = CategoryGuesser(history)
+                val ownLast4 = database.transactions().ownLast4().map { it.takeLast(4) }.toSet()
+                val payeeKeys = database.rules().payeeRulesNow().map { it.payeeKey }.toSet()
                 var added = 0
                 var duplicates = 0
                 var notUnderstood = 0
@@ -594,7 +685,21 @@ class FinanceRepository(
                     for (sms in fresh) {
                         when (val r = SmsParser.parse(sms)) {
                             is SmsResult.Money -> {
-                                val kinds = sameDirection(r.kind)
+                                // Money in to one of Don's accounts just as the same amount left another
+                                // is a transfer between them: the spend becomes a transfer, this SMS its other half.
+                                val pairedSpend = if (r.kind in MONEY_IN_SMS && r.last4 != null) {
+                                    database.transactions().spendFromOtherAccount(r.amountPaise, SPEND_KINDS, sms.timeMillis, r.last4)
+                                } else null
+                                if (pairedSpend != null) {
+                                    database.transactions().markTransfer(pairedSpend)
+                                    duplicates++
+                                    rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_DUPLICATE, pairedSpend, null)
+                                    continue
+                                }
+                                val kind = if (r.kind.isSpend && r.payeeLast4 != null &&
+                                    (r.payeeLast4 in ownLast4 || "acct:" + r.payeeLast4 in payeeKeys)
+                                ) TxnKind.TRANSFER else r.kind
+                                val kinds = sameDirection(kind)
                                 val ref = r.referenceNo
                                 val duplicate = (ref != null && database.transactions().withReference(ref) > 0) ||
                                     database.transactions().sameMoney(r.amountPaise, kinds, sms.timeMillis, r.last4, r.referenceNo) > 0
@@ -605,9 +710,9 @@ class FinanceRepository(
                                     val id = database.transactions().insert(
                                         TransactionEntity(
                                             sourceRow = 0, timeMillis = sms.timeMillis, amountPaise = r.amountPaise, currency = "INR",
-                                            kind = r.kind.name, rawType = "SMS", bank = r.bank, accountLast4 = r.last4,
+                                            kind = kind.name, rawType = "SMS", bank = r.bank, accountLast4 = r.last4,
                                             merchant = r.merchant, note = null,
-                                            category = if (r.kind.isSpend) guesser.guess(r.merchant) else null,
+                                            category = if (kind.isSpend) guesser.guess(r.merchant) else null,
                                             referenceNo = r.referenceNo, fromSms = true, origin = ORIGIN_SMS,
                                         ),
                                     )
@@ -632,6 +737,7 @@ class FinanceRepository(
                     database.sms().insert(rows)
                     database.sms().insertLeftovers(leftovers)
                     database.categories().fillFromTransactions()
+                    database.transactions().applyPayeeRules(SPEND_KINDS)
                 }
                 if (rereading) settings.smsRulesVersion = SmsParser.VERSION
                 SmsSyncResult(added, duplicates, notUnderstood)
@@ -681,10 +787,7 @@ class FinanceRepository(
 
     /** Writes transactions as CSV for Excel: all of them, or one [month]. Returns how many rows. */
     suspend fun exportCsv(uri: Uri, month: YearMonth?): Int = withContext(Dispatchers.IO) {
-        val (from, to) = if (month == null) 0L to Long.MAX_VALUE else {
-            month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli() to
-                month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        }
+        val (from, to) = if (month == null) 0L to Long.MAX_VALUE else monthBounds(month, zone)
         val rows = database().transactions().exportBetween(from, to)
         val date = java.time.format.DateTimeFormatter.ISO_LOCAL_DATE
         val time = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
@@ -710,6 +813,7 @@ class FinanceRepository(
             val result = readIlakyaEmails(tree, nowMillis)
             SharedFolder.write(context, tree, SUMMARY_FILE, IlakyaFiles.summaryJson(dailySummary(nowMillis), zone))
             settings.lastSharedMillis = nowMillis
+            settings.ilakyaFailedMillis = 0
             result
         }
 
@@ -756,7 +860,7 @@ class FinanceRepository(
         val database = database()
         val now = Instant.ofEpochMilli(nowMillis)
         val today = now.atZone(zone).toLocalDate()
-        val month = YearMonth.from(today)
+        val month = FinMonth.of(today, Period.startDay)
         val (from, to) = monthRange(now, zone)
         val dayStart = { d: LocalDate -> d.atStartOfDay(zone).toInstant().toEpochMilli() }
         val spent = database.transactions().spendBetweenNow(SPEND_KINDS, from, to)
@@ -798,6 +902,8 @@ class FinanceRepository(
         const val CHUNK = 1_000
 
         /** Kinds an SMS of [kind] could already be held as (the other app names some kinds differently). */
+        val MONEY_IN_SMS = setOf(TxnKind.INCOME, TxnKind.REFUND, TxnKind.CASHBACK)
+
         fun sameDirection(kind: TxnKind): List<String> = when (kind) {
             TxnKind.EXPENSE, TxnKind.WALLET_EXPENSE, TxnKind.ATM, TxnKind.CARD_PAYMENT, TxnKind.TRANSFER, TxnKind.BILL, TxnKind.OTHER ->
                 listOf(TxnKind.EXPENSE, TxnKind.WALLET_EXPENSE, TxnKind.ATM, TxnKind.CARD_PAYMENT, TxnKind.TRANSFER, TxnKind.OTHER)
@@ -815,6 +921,7 @@ class FinanceRepository(
                 merchant = if (e.amountPaise != null || e.merchant != null) e.merchant else merchant,
                 timeMillis = e.timeMillis ?: timeMillis,
                 kind = e.kind ?: kind,
+                regularityOwn = e.regularity ?: regularityOwn,
             )
         }
 
@@ -836,3 +943,23 @@ class FinanceRepository(
         }
     }
 }
+
+/** One month in Aagaaru and in the backup file, and the entries behind the difference. */
+data class MonthComparison(
+    val month: YearMonth,
+    val aagaaruPaise: Long,
+    val otherAppPaise: Long,
+    /** Spends read from SMS or added by hand, which the backup file doesn't hold. */
+    val onlyInAagaaru: List<TransactionEntity>,
+    /** imported spends Don marked as the same as another entry, so Aagaaru counts them once. */
+    val markedSame: List<TransactionEntity>,
+    /** imported spends in categories Don keeps out of totals. */
+    val notCounted: List<TransactionEntity>,
+) {
+    val differencePaise: Long get() = aagaaruPaise - otherAppPaise
+
+    /** What the three lists explain; the rest is edits Don made to amounts and types. */
+    val explainedPaise: Long get() = onlyInAagaaru.sumOf { it.amountPaise } - markedSame.sumOf { it.amountPaise } - notCounted.sumOf { it.amountPaise }
+}
+
+private fun categoryOrUncategorised(raw: String?): String = raw?.trim()?.ifEmpty { null } ?: "Uncategorised"

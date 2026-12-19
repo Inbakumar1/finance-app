@@ -13,8 +13,8 @@ android {
         applicationId = "com.inbakumar.finance"
         minSdk = 29
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.6.0"
+        versionCode = 8
+        versionName = "0.7.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Each device test starts from a cleared app, like a fresh install.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
@@ -59,10 +59,27 @@ android {
         debug {
             if (fixedKey != null) signingConfig = fixedKey
         }
+        // What Don installs from 0.7.0 on (sheet rows 4, 5, 20): not debuggable, shrunk by R8, only the
+        // arm64 libraries his phone needs, and the same key as 0.6.0, so it installs over it and keeps
+        // his data. The preview screen (ui-tooling) is a debug-only library, so it is not in this build.
         release {
             if (fixedKey != null) signingConfig = fixedKey
             isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
+            ndk { abiFilters += "arm64-v8a" }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // The release build for the x86 test phones in CI, which can't run arm64-only apps: identical
+        // except for the CPU types, so an upgrade over 0.6.0 and the shrunk code can be checked there.
+        create("releaseCheck") {
+            if (fixedKey != null) signingConfig = fixedKey
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            matchingFallbacks += listOf("release")
         }
     }
 

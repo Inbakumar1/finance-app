@@ -31,6 +31,11 @@ data class TransactionEntity(
     val origin: String,
     /** True when Don marked this row as a duplicate. Kept (not deleted) so the choice can be undone. */
     @ColumnInfo(defaultValue = "0") val excluded: Boolean = false,
+    /**
+     * Don's own Regular or Exceptional choice for this spend (a [REGULARITY_REGULAR]-style name), or
+     * null when he hasn't chosen. Suggestions from shop and category rules are worked out when read.
+     */
+    val regularityOwn: String? = null,
 )
 
 /** Merchant text to category. This is the editable alias table the SMS parser will use. */
@@ -62,6 +67,8 @@ data class CategoryEntity(
      *. The spends stay visible in lists.
      */
     @ColumnInfo(defaultValue = "1") val counted: Boolean = true,
+    /** Regular or Exceptional for every spend in this category unless a shop rule or Don's own choice says otherwise. */
+    val regularity: String? = null,
 )
 
 /**
@@ -81,7 +88,39 @@ data class TransactionEditEntity(
     val kind: String? = null,
     val editedKey: String? = null,
     val original: String? = null,
+    /** Don's Regular or Exceptional choice, carried to the same spend after a new backup import. */
+    val regularity: String? = null,
 )
+
+/** Regular or Exceptional for every spend at one shop. [merchantKey] is the shop name, trimmed and lower case. */
+@Entity(tableName = "class_rules")
+data class ClassRuleEntity(
+    @PrimaryKey val merchantKey: String,
+    val regularity: String,
+    val updatedAtMillis: Long,
+)
+
+/**
+ * A payee Don marked as his own or his family's account: money sent there is a transfer, never a
+ * spend, for past entries and every new SMS. [payeeKey] is the payee's name, trimmed and lower case,
+ * or "acct:" and the account's last digits.
+ */
+@Entity(tableName = "payee_rules")
+data class PayeeRuleEntity(
+    @PrimaryKey val payeeKey: String,
+    val label: String,
+    val updatedAtMillis: Long,
+)
+
+const val REGULARITY_REGULAR = "REGULAR"
+const val REGULARITY_EXCEPTIONAL = "EXCEPTIONAL"
+const val REGULARITY_UNCLASSIFIED = "UNCLASSIFIED"
+
+/** One spending class's total for a month: [regularity] is one of the REGULARITY_ names. */
+data class ClassTotal(val regularity: String, val totalPaise: Long, val count: Int)
+
+/** How often each category is used, for the category picker's most-used-first order. */
+data class CategoryUse(val category: String, val uses: Int)
 
 /** What a chart needs from one spend. Blank categories come back as "Uncategorised". */
 data class SpendRow(val timeMillis: Long, val amountPaise: Long, val category: String)

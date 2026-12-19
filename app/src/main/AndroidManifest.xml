@@ -6,6 +6,9 @@
     <!-- Bank SMS are read on the phone to add spends. With no internet permission, no SMS can leave it. -->
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <!-- Lets Aagaaru ask, once, to run without battery limits (Setup checklist), so vivo's OriginOS
+         doesn't stop the SMS read and the Ilakya file. Don answers in Android's own dialog. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Works without a SIM too (tablets, Chromebooks): SMS reading is then simply off. -->
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 

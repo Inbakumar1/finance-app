@@ -15,4 +15,7 @@ object MonthlyBudget {
 
     /** Days left in [month] from [dayOfMonth], today included. */
     fun daysLeft(month: YearMonth, dayOfMonth: Int): Int = (month.lengthOfMonth() - dayOfMonth + 1).coerceAtLeast(1)
+
+    /** Days left in [today]'s spending month, today included, for a month starting on [startDay]. */
+    fun daysLeft(today: java.time.LocalDate, startDay: Int): Int = com.inbakumar.finance.core.period.FinMonth.daysLeft(today, startDay)
 }

@@ -18,6 +18,12 @@ sealed interface SmsResult {
         val merchant: String?,
         val referenceNo: String?,
         val viaCard: Boolean,
+        /**
+         * Last digits of the account the money went to, when the SMS names only an account number
+         * and no shop or person ("to A/c XX5050"). The app marks it a transfer between Don's own
+         * accounts when these digits are one of his.
+         */
+        val payeeLast4: String? = null,
     ) : SmsResult
 
     /** From a bank and about money, but no rule here could read it. Kept for Don to see. */
@@ -40,8 +46,9 @@ object SmsParser {
      * Goes up whenever the rules read more formats. The app then reads again the SMS it marked
      * "Not understood", so a fixed format is picked up without Don doing anything.
      * 2: HDFC "Txn Rs… On HDFC Bank Card… At <UPI id> by UPI" card spends (19 Dec 2026).
+     * 3: transfers to an account number (NEFT, IMPS, RTGS, "to A/c XX1234") read as transfers, not spends.
      */
-    const val VERSION = 2
+    const val VERSION = 3
 
     /**
      * Bank SMS that are not money but are worth passing on to Don's assistant: what each
@@ -169,10 +176,32 @@ object SmsParser {
             else -> TxnKind.INCOME
         }
         val upiPath = upiPathRe.find(sms.body)
-        val merchant = (upiPath?.groupValues?.get(2) ?: findMerchant(text) ?: lineMerchant(sms.body))?.let(::cleanMerchant)
+        val found = (upiPath?.groupValues?.get(2) ?: findMerchant(text) ?: lineMerchant(sms.body))?.let(::cleanMerchant)
         val last4 = (last4Re.find(text)?.groupValues?.get(1) ?: maskedDigitsRe.find(text)?.groupValues?.get(1))?.takeLast(4)
         val ref = upiPath?.groupValues?.get(1) ?: refRe.findAll(text).map { it.groupValues[1] }.firstOrNull { it.any(Char::isDigit) }
-        return SmsResult.Money(kind, amountPaise, bank, last4, merchant, ref?.takeLast(20), viaCard)
+        // A "merchant" that is only a masked account number ("X5050") is an account, never a shop.
+        val accountOnly = found?.let { accountNumberOnly(it) }
+        val merchant = if (accountOnly != null) null else found
+        val payeeLast4 = accountOnly ?: if (out) transferToAccountRe.find(text)?.groupValues?.get(1)?.takeLast(4) else null
+        val transferKind = out && kind == TxnKind.EXPENSE && upiPath == null &&
+            (accountOnly != null || (payeeLast4 != null && transferWordsRe.containsMatchIn(lower)))
+        return SmsResult.Money(
+            if (transferKind) TxnKind.TRANSFER else kind, amountPaise, bank, last4, merchant, ref?.takeLast(20), viaCard, payeeLast4,
+        )
+    }
+
+    private val accountNumberOnlyRe = Regex("""^(?:a/?c|acct|account|card)?\s*(?:no\.?)?\s*[xX*•.]*(\d{3,4})$""", RegexOption.IGNORE_CASE)
+    private val transferToAccountRe = Regex(
+        """\b(?:to|trf to|transferred to|credited to|beneficiary)\s+(?:your\s+)?(?:a/?c|acct|account|ac)\.?\s*(?:no\.?)?\s*[xX*•.]+(\d{3,4})\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val transferWordsRe = Regex("""\b(neft|imps|rtgs|transferred|trf|transfer|fund transfer|sent)\b""")
+
+    /** The digits when [text] is only a masked account or card number ("X5050", "A/c XX1234"), else null. */
+    fun accountNumberOnly(text: String): String? {
+        val t = text.trim()
+        if (!t.any { it == 'x' || it == 'X' || it == '*' || it == '•' } && !t.lowercase().startsWith("a")) return null
+        return accountNumberOnlyRe.matchEntire(t)?.groupValues?.get(1)
     }
 
     private fun findMerchant(text: String): String? {

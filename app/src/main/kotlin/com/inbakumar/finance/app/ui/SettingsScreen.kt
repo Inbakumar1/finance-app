@@ -1,5 +1,13 @@
 package com.inbakumar.finance.app.ui
 
+import androidx.compose.runtime.remember
+
+import androidx.compose.runtime.mutableStateOf
+
+import androidx.compose.runtime.setValue
+
+import androidx.compose.runtime.getValue
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,7 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.Functions
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Opacity
@@ -47,6 +58,50 @@ private fun SwitchRow(icon: ImageVector, tint: Color, title: String, detail: Str
     }
 }
 
+/** Month start day, average length and cash: how every total in the app is counted. */
+@Composable
+private fun CountingSection(state: SettingsState, onMonthStart: (Int) -> Unit, onAverage: (Int) -> Unit, onCash: (Boolean) -> Unit) {
+    var dayOpen by remember { mutableStateOf(false) }
+    Group {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(Icons.Rounded.CalendarMonth, MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Month start day")
+                Text(
+                    if (state.monthStartDay == 1) "Months run 1st to last day." else "Months run from the ${ordinal(state.monthStartDay)}, for example your salary day.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            androidx.compose.foundation.layout.Box {
+                OutlinedButton(onClick = { dayOpen = true }) { Text(ordinal(state.monthStartDay)) }
+                androidx.compose.material3.DropdownMenu(expanded = dayOpen, onDismissRequest = { dayOpen = false }) {
+                    (1..28).forEach { d ->
+                        androidx.compose.material3.DropdownMenuItem(text = { Text(ordinal(d)) }, onClick = { onMonthStart(d); dayOpen = false })
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(Icons.Rounded.Functions, aagaaru.gold)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Average over")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.inbakumar.finance.app.settings.AppSettings.AVERAGE_CHOICES.forEach { n ->
+                        FilterChip(selected = state.averageMonths == n, onClick = { onAverage(n) }, label = { Text("$n months") })
+                    }
+                }
+            }
+        }
+        SwitchRow(
+            Icons.Rounded.Payments, aagaaru.warn, "Treat cash withdrawn as an expense",
+            if (state.cashIsSpend) "On. ATM withdrawals count as spending." else "Off. ATM withdrawals don't count; cash spends you add do.",
+            state.cashIsSpend, onCash,
+        )
+    }
+}
+
 /** Settings: privacy, look, and sharing with Ilakya through a folder Don picks. */
 @Composable
 fun SettingsScreen(
@@ -62,6 +117,12 @@ fun SettingsScreen(
     onTheme: (String) -> Unit = {},
     onFade: (Boolean) -> Unit = {},
     backup: BackupActions = BackupActions(),
+    onMonthStart: (Int) -> Unit = {},
+    onAverage: (Int) -> Unit = {},
+    onCash: (Boolean) -> Unit = {},
+    onRemoveOwnPayee: (String) -> Unit = {},
+    onRemoveShopRule: (String) -> Unit = {},
+    onSetup: () -> Unit = {},
 ) {
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { LargeTitle("Settings") }
@@ -85,6 +146,48 @@ fun SettingsScreen(
                     state.allowScreenshots, onAllowScreenshots,
                 )
             }
+        }
+        item { SectionLabel("Counting") }
+        item { CountingSection(state, onMonthStart, onAverage, onCash) }
+        if (state.ownPayees.isNotEmpty()) {
+            item { SectionLabel("Your own and family accounts") }
+            item {
+                Group {
+                    state.ownPayees.forEachIndexed { i, p ->
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(p.label)
+                                Text("Money sent here counts as a transfer", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TextButton(onClick = { onRemoveOwnPayee(p.payeeKey) }) { Text("Remove") }
+                        }
+                        if (i < state.ownPayees.lastIndex) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
+            }
+        }
+        if (state.shopRules.isNotEmpty()) {
+            item { SectionLabel("Shop rules") }
+            item {
+                Group {
+                    state.shopRules.forEachIndexed { i, r ->
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(r.merchantKey)
+                                Text(
+                                    com.inbakumar.finance.core.classify.Regularity.from(r.regularity)?.label ?: r.regularity,
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(onClick = { onRemoveShopRule(r.merchantKey) }) { Text("Remove") }
+                        }
+                        if (i < state.shopRules.lastIndex) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
+            }
+        }
+        item {
+            Group { GroupRow("Setup checklist", "Open", subtitle = "Background running, SMS, notifications, backup", divider = false, onClick = onSetup) }
         }
         item { SectionLabel("Backup and export") }
         item { BackupSection(state, zone, backup) }

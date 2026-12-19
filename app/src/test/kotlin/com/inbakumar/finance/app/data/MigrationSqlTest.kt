@@ -71,4 +71,17 @@ class MigrationSqlTest {
         listOf("`amountPaise` INTEGER,", "`merchant` TEXT,", "`timeMillis` INTEGER,", "`kind` TEXT,", "`editedKey` TEXT,", "`original` TEXT")
             .forEach { assertTrue("transaction_edits in schema 8 lacks $it: $edits", edits.contains(it)) }
     }
+
+    @Test
+    fun migration8to9MatchesRoomSchema9() {
+        val exported = exportedCreateSql(9)
+        MIGRATION_8_9_SQL.filter { it.startsWith("CREATE") }.forEach { sql ->
+            assertTrue("Room schema 9 has no statement:\n$sql\nExported:\n${exported.joinToString("\n")}", sql in exported)
+        }
+        // The added columns are nullable with no default, as ALTER TABLE adds them, at the end of each table.
+        fun table(name: String) = exported.first { it.startsWith("CREATE TABLE IF NOT EXISTS `$name`") }
+        assertTrue(table("transactions"), table("transactions").contains("`regularityOwn` TEXT,"))
+        assertTrue(table("categories"), table("categories").contains("`regularity` TEXT,"))
+        assertTrue(table("transaction_edits"), table("transaction_edits").contains("`regularity` TEXT,"))
+    }
 }

@@ -24,9 +24,10 @@ class IlakyaWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val app = applicationContext as FinanceApp
         val folder = AppSettings(app).ilakyaFolder ?: return Result.success()
         return runCatching { app.repository.shareWithIlakya(folder) }.fold(
-            onSuccess = { Result.success() },
+            onSuccess = { AppSettings(app).ilakyaFailedMillis = 0; Result.success() },
             onFailure = {
                 if (it is CancellationException) throw it
+                AppSettings(app).ilakyaFailedMillis = System.currentTimeMillis()
                 app.crashLog.record("Ilakya share stopped", it)
                 Result.retry()
             },

@@ -1,6 +1,7 @@
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,6 +40,7 @@ fun CategoriesScreen(
     onAdd: (String) -> Unit,
     onCounted: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onRegularity: (String, com.inbakumar.finance.core.classify.Regularity?) -> Unit = { _, _ -> },
 ) {
     var name by rememberSaveable { mutableStateOf("") }
     val counted = state.rows.filter { it.counted }
@@ -48,7 +50,8 @@ fun CategoriesScreen(
         item {
             Text(
                 "Switch off \"Counted in reports\" for investments or one-off spends. They stay in your " +
-                    "transactions but leave charts, reports and budgets.",
+                    "transactions but leave charts, reports and budgets. Tap the tag under a name to mark the whole " +
+                    "category Regular or Exceptional; a shop rule or your choice on one spend still wins.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
@@ -69,22 +72,26 @@ fun CategoriesScreen(
             }
         }
         if (state.rows.isEmpty()) {
-            item { Group { GroupRow("Categories appear here after you import your backup file.", "", divider = false) } }
+            item { Group { GroupRow("Categories appear here once bank SMS are read or your backup file is imported.", "", divider = false) } }
         }
         if (counted.isNotEmpty()) {
             item { SectionLabel("Counted in reports") }
-            item { CategoryGroup(counted, onCounted) }
+            item { CategoryGroup(counted, onCounted, onRegularity) }
         }
         if (notCounted.isNotEmpty()) {
             item { SectionLabel("Not counted") }
-            item { CategoryGroup(notCounted, onCounted) }
+            item { CategoryGroup(notCounted, onCounted, onRegularity) }
         }
         item { Spacer(Modifier.height(32.dp)) }
     }
 }
 
 @Composable
-private fun CategoryGroup(rows: List<CategoryEntity>, onCounted: (String, Boolean) -> Unit) {
+private fun CategoryGroup(
+    rows: List<CategoryEntity>,
+    onCounted: (String, Boolean) -> Unit,
+    onRegularity: (String, com.inbakumar.finance.core.classify.Regularity?) -> Unit,
+) {
     Group {
         rows.forEachIndexed { i, c ->
             Row(
@@ -99,6 +106,23 @@ private fun CategoryGroup(rows: List<CategoryEntity>, onCounted: (String, Boolea
                         if (c.counted) "Counted in reports" else "Shown in lists only",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val cls = com.inbakumar.finance.core.classify.Regularity.from(c.regularity)
+                    // Tapping steps through: no class, Regular, Exceptional.
+                    Text(
+                        cls?.label ?: "No class set",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable {
+                            onRegularity(
+                                c.name,
+                                when (cls) {
+                                    null, com.inbakumar.finance.core.classify.Regularity.UNCLASSIFIED -> com.inbakumar.finance.core.classify.Regularity.REGULAR
+                                    com.inbakumar.finance.core.classify.Regularity.REGULAR -> com.inbakumar.finance.core.classify.Regularity.EXCEPTIONAL
+                                    com.inbakumar.finance.core.classify.Regularity.EXCEPTIONAL -> null
+                                },
+                            )
+                        }.padding(vertical = 4.dp),
                     )
                 }
                 Switch(checked = c.counted, onCheckedChange = { onCounted(c.name, it) })

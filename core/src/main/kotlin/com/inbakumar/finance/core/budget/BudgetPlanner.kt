@@ -1,5 +1,7 @@
 package com.inbakumar.finance.core.budget
 
+import com.inbakumar.finance.core.period.FinMonth
+
 import com.inbakumar.finance.core.model.Transaction
 import java.time.LocalDate
 import java.time.YearMonth
@@ -34,15 +36,16 @@ class BudgetPlanner(
     private val lookbackMonths: Int = 6,
     private val minMonths: Int = 3,
     private val roundToPaise: Long = 500_00,
+    private val startDay: Int = 1,
 ) {
     fun suggest(spends: List<Transaction>, today: LocalDate): List<BudgetSuggestion> {
-        val current = YearMonth.from(today)
+        val current = FinMonth.of(today, startDay)
         val months = (1..lookbackMonths).map { current.minusMonths(it.toLong()) }
         val monthSet = months.toSet()
         val totals = HashMap<String, LongArray>()
         for (t in spends) {
             if (!t.kind.isSpend || t.amountPaise <= 0) continue
-            val month = YearMonth.from(t.time.atZone(zone))
+            val month = FinMonth.of(t.time.atZone(zone).toLocalDate(), startDay)
             if (month !in monthSet) continue
             val row = totals.getOrPut(budgetCategory(t.category)) { LongArray(lookbackMonths) }
             row[months.indexOf(month)] += t.amountPaise

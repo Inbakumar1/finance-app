@@ -29,6 +29,12 @@ import com.inbakumar.finance.app.data.SmsSeenEntity
 import com.inbakumar.finance.app.sms.SmsInbox
 import com.inbakumar.finance.app.data.TransactionEntity
 import com.inbakumar.finance.app.data.monthRange
+import com.inbakumar.finance.app.data.Period
+import com.inbakumar.finance.app.data.REGULARITY_EXCEPTIONAL
+import com.inbakumar.finance.app.data.REGULARITY_REGULAR
+import com.inbakumar.finance.app.data.REGULARITY_UNCLASSIFIED
+import com.inbakumar.finance.core.classify.Regularity
+import com.inbakumar.finance.core.classify.RegularitySplit
 import com.inbakumar.finance.core.insights.Insights
 import com.inbakumar.finance.core.insights.MonthTotal
 import com.inbakumar.finance.core.insights.Slice
@@ -155,7 +161,16 @@ data class HomeState(
     val moneyInPaise: Long = 0,
     /** Don's one fixed monthly budget for this month, or null when he hasn't set one. */
     val monthlyBudgetPaise: Long? = null,
+    /** This month split into Regular, Exceptional and Unclassified. */
+    val split: RegularitySplit? = null,
+    /** Things that quietly stopped working: SMS reading, Ilakya sharing, backup. */
+    val health: List<HealthIssue> = emptyList(),
+    /** "25 Dec – 24 Jan" when the month doesn't start on the 1st. */
+    val periodLabel: String? = null,
 )
+
+/** One problem the health banner shows, with the screen that fixes it. */
+data class HealthIssue(val text: String, val fixRoute: String)
 
 /** One category's share of a month, for the bar list and the donut. */
 data class CategoryShare(val category: String, val totalPaise: Long, val percent: Int)
@@ -197,7 +212,28 @@ data class TransactionsState(
     val spendPaise: Long = 0,
     val quick: QuickFilter = QuickFilter.ALL,
     val kinds: KindFilter = KindFilter.ALL,
+    val filters: SearchFilters = SearchFilters(),
+    /** Each listed spend's Regular/Exceptional class, by row id. */
+    val regularity: Map<Long, Regularity> = emptyMap(),
+    /** The search returned as many rows as it keeps: there may be more. */
+    val hitLimit: Boolean = false,
 )
+
+/**
+ * The filter sheet's choices. Any of them searches all of Don's history instead of one month.
+ * Dates are whole days, both included.
+ */
+data class SearchFilters(
+    val from: LocalDate? = null,
+    val to: LocalDate? = null,
+    val last4: String? = null,
+    val category: String? = null,
+    val minRupees: Long? = null,
+    val maxRupees: Long? = null,
+) {
+    val active: Boolean get() = from != null || to != null || last4 != null || category != null || minRupees != null || maxRupees != null
+    val count: Int get() = listOf(from != null || to != null, last4 != null, category != null, minRupees != null || maxRupees != null).count { it }
+}
 
 /** One entry from the Add transaction screen, ready to save. */
 data class NewEntry(
@@ -265,6 +301,23 @@ data class SettingsState(
     val folderName: String? = null,
     val sharing: Boolean = false,
     val lastSharedMillis: Long = 0,
+    val monthStartDay: Int = 1,
+    val averageMonths: Int = 6,
+    val cashIsSpend: Boolean = false,
+    val setupDismissed: Boolean = false,
+    /** Payees Don marked as his own or family's accounts. */
+    val ownPayees: List<com.inbakumar.finance.app.data.PayeeRuleEntity> = emptyList(),
+    /** Shops with a Regular or Exceptional rule. */
+    val shopRules: List<com.inbakumar.finance.app.data.ClassRuleEntity> = emptyList(),
+)
+
+/** The app comparison screen: each month in both apps, and the month Don opened. */
+data class ComparisonState(
+    val loading: Boolean = true,
+    val months: List<com.inbakumar.finance.app.data.MonthComparison> = emptyList(),
+    val selected: YearMonth? = null,
+    val hasOtherApp: Boolean = true,
+    val error: String? = null,
 )
 
 sealed interface ImportUi {
@@ -281,11 +334,15 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     private val database = MutableStateFlow<FinanceDatabase?>(null)
     private val openError = MutableStateFlow<String?>(null)
 
+    /** Ticks when a counting setting changes (month start, average, cash), so every total is worked out again. */
+    private val periodTick = MutableStateFlow(0)
+    private val dbFlow: Flow<FinanceDatabase?> = combine(database, periodTick) { d, _ -> d }
+
     private val pace = MutableStateFlow<Pace?>(null)
     private val _importUi = MutableStateFlow<ImportUi>(ImportUi.Idle)
     val importUi: StateFlow<ImportUi> = _importUi.asStateFlow()
 
-    val today: StateFlow<TodayState> = combine(database, openError) { db, error -> db to error }
+    val today: StateFlow<TodayState> = combine(dbFlow, openError) { db, error -> db to error }
         .flatMapLatest { (db, error) ->
             when {
                 error != null -> flowOf(TodayState(loading = false, error = error))
@@ -316,7 +373,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         .orOnError(TodayState(loading = false, error = "This screen could not be loaded."), "Today screen")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TodayState())
 
-    val review: StateFlow<ReviewState> = database
+    val review: StateFlow<ReviewState> = dbFlow
         .flatMapLatest { db ->
             if (db == null) flowOf(ReviewState())
             else combine(db.duplicates().pending(), db.duplicates().recentlyDecided(DECIDED_LIMIT)) { p, d ->
@@ -342,7 +399,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
 
     private val budgetWork = MutableStateFlow(false to (null as String?))
 
-    val budgets: StateFlow<BudgetsState> = database
+    val budgets: StateFlow<BudgetsState> = dbFlow
         .flatMapLatest { db ->
             if (db == null) {
                 flowOf(BudgetsState())
@@ -359,7 +416,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                         rows = budgets.map {
                             BudgetProgress(it.category, it.monthlyPaise, byCategory[it.category] ?: 0, it.source == BUDGET_MANUAL)
                         }.sortedByDescending { it.spentPaise * 1_000 / maxOf(it.budgetPaise, 1) },
-                        monthlyBudgetPaise = monthlyBudgetFor(monthly, YearMonth.now(repository.zone)),
+                        monthlyBudgetPaise = monthlyBudgetFor(monthly, repository.thisMonth()),
                         monthSpendPaise = total.totalPaise ?: 0,
                     )
                 }
@@ -382,7 +439,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Sets the fixed monthly budget from this month on; 0 removes it from this month on. */
     fun setMonthlyBudget(rupees: Long) = dataWork(if (rupees > 0) "Monthly budget saved" else "Monthly budget removed") {
-        repository.setMonthlyBudget(rupees * 100, YearMonth.now(repository.zone))
+        repository.setMonthlyBudget(rupees * 100, repository.thisMonth())
     }
 
     private fun monthlyBudgetFor(rows: List<com.inbakumar.finance.app.data.MonthlyBudgetEntity>, month: YearMonth): Long? =
@@ -403,7 +460,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     /** Called after anything that can move a budget or a bill, and when the app opens. */
     fun checkBudgets() {
         viewModelScope.launch {
-            pace.value = runCatching { paceOf(repository.monthReport(YearMonth.now(repository.zone))) }
+            pace.value = runCatching { paceOf(repository.monthReport(repository.thisMonth())) }
                 .onFailure { crashLog.record("Today pace not worked out", it) }
                 .getOrNull()
             // A notification that cannot be posted must never close the app.
@@ -426,7 +483,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
 
     private val billMessage = MutableStateFlow<String?>(null)
 
-    val bills: StateFlow<BillsState> = database
+    val bills: StateFlow<BillsState> = dbFlow
         .flatMapLatest { db -> if (db == null) flowOf(emptyList<BillEntity>()) else db.bills().all() }
         .combine(billMessage) { rows, message -> BillsState(rows, message) }
         .orOnError(BillsState(message = "Bills could not be loaded."), "Bills screen")
@@ -457,7 +514,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
      * Report tab opens, so it always reflects the latest import and duplicate decisions.
      */
     fun loadReport(month: YearMonth? = _report.value.month) {
-        val current = YearMonth.now(repository.zone)
+        val current = repository.thisMonth()
         val target = (month ?: current.minusMonths(1)).let { if (it.isAfter(current)) current else it }
         _report.value = _report.value.copy(month = target, loading = true, error = null)
         reportJob?.cancel()
@@ -487,6 +544,13 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         val byCategory: List<com.inbakumar.finance.app.data.CategorySpend>,
     )
 
+    private data class HomeInputs(
+        val parts: HomeParts,
+        val more: HomeMore,
+        val monthly: List<com.inbakumar.finance.app.data.MonthlyBudgetEntity>,
+        val classes: List<com.inbakumar.finance.app.data.ClassTotal>,
+    )
+
     private data class HomeMore(
         val bills: List<BillEntity>,
         val pending: Int,
@@ -495,13 +559,13 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         val moneyInPaise: Long,
     )
 
-    val home: StateFlow<HomeState> = combine(database, openError) { db, error -> db to error }
+    val home: StateFlow<HomeState> = combine(dbFlow, openError) { db, error -> db to error }
         .flatMapLatest { (db, error) ->
             when {
                 error != null -> flowOf(HomeState(loading = false, error = error))
                 db == null -> flowOf(HomeState())
                 else -> {
-                    val month = YearMonth.now(repository.zone)
+                    val month = repository.thisMonth()
                     val (from, to) = monthRange(Instant.now(), repository.zone)
                     val parts = combine(
                         db.transactions().count(),
@@ -519,9 +583,24 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                     ) { bills, pending, latestImport, accounts, moneyIn ->
                         HomeMore(bills, pending, latestImport, accounts, moneyIn.totalPaise ?: 0)
                     }
-                    combine(parts, more, db.budgets().monthlyChanges()) { p, m, monthly -> Triple(p, m, monthly) }.mapLatest { (p, m, monthly) ->
-                        val trend = if (p.count == 0) emptyList() else repository.monthlyTotals(month, TREND_MONTHS)
-                        homeState(month, p, m, trend).copy(monthlyBudgetPaise = monthlyBudgetFor(monthly, month))
+                    combine(
+                        parts, more, db.budgets().monthlyChanges(), db.transactions().classTotals(SPEND_KINDS, from, to),
+                    ) { p, m, monthly, classes -> HomeInputs(p, m, monthly, classes) }.mapLatest { (p, m, monthly, classes) ->
+                        val trend = if (p.count == 0) emptyList() else repository.monthlyTotals(month, trendFetch())
+                        val byClass = classes.associate { it.regularity to it.totalPaise }
+                        val split = RegularitySplit(
+                            regularPaise = byClass[REGULARITY_REGULAR] ?: 0,
+                            exceptionalPaise = byClass[REGULARITY_EXCEPTIONAL] ?: 0,
+                            unclassifiedPaise = byClass[REGULARITY_UNCLASSIFIED] ?: 0,
+                            totalPaise = p.month.totalPaise ?: 0,
+                            unclassifiedCount = classes.firstOrNull { it.regularity == REGULARITY_UNCLASSIFIED }?.count ?: 0,
+                        )
+                        homeState(month, p, m, trend).copy(
+                            monthlyBudgetPaise = monthlyBudgetFor(monthly, month),
+                            split = split,
+                            health = healthIssues(p.count),
+                            periodLabel = com.inbakumar.finance.core.period.FinMonth.rangeLabel(month, Period.startDay),
+                        )
                     }
                 }
             }
@@ -533,14 +612,14 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     private fun homeState(month: YearMonth, p: HomeParts, m: HomeMore, trend: List<MonthTotal>): HomeState {
         val today = LocalDate.now(repository.zone)
         val spent = p.month.totalPaise ?: 0
-        val average = Insights.averageOfCompleteMonths(trend, month)
+        val average = Insights.averageOfLast(trend, month, Period.averageMonths)
         val byCategory = p.byCategory.associate { it.category to it.totalPaise }
         val budgetTotal = p.budgets.sumOf { it.monthlyPaise }
         val lines = p.budgets.map { b ->
             val used = byCategory[b.category] ?: 0
             BudgetLine(
                 BudgetProgress(b.category, b.monthlyPaise, used, b.source == BUDGET_MANUAL),
-                Insights.safePerDay(b.monthlyPaise, used, today),
+                Insights.safePerDay(b.monthlyPaise, used, today, Period.startDay),
             )
         }.sortedByDescending { it.progress.spentPaise * 1_000 / maxOf(it.progress.budgetPaise, 1) }
         val todayDay = today.toEpochDay()
@@ -557,9 +636,9 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             monthSpendCount = p.month.count,
             averagePaise = average,
             percentOfAverage = Insights.percentOf(spent, average),
-            trend = trend,
+            trend = trend.takeLast(TREND_MONTHS),
             budgetTotalPaise = budgetTotal,
-            safePerDayPaise = if (budgetTotal > 0) Insights.safePerDay(budgetTotal, spent, today) else 0,
+            safePerDayPaise = if (budgetTotal > 0) Insights.safePerDay(budgetTotal, spent, today, Period.startDay) else 0,
             budgets = lines,
             latest = p.latest,
             accountCount = m.accounts.count { !it.bank.equals("Cash", ignoreCase = true) },
@@ -573,13 +652,13 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    private val expensesMonth = MutableStateFlow(YearMonth.now(repository.zone))
+    private val expensesMonth = MutableStateFlow(repository.thisMonth())
 
     fun setExpensesMonth(month: YearMonth) {
-        expensesMonth.value = month.coerceAtMost(YearMonth.now(repository.zone))
+        expensesMonth.value = month.coerceAtMost(repository.thisMonth())
     }
 
-    val expenses: StateFlow<ExpensesState> = combine(database, expensesMonth) { db, mo -> db to mo }
+    val expenses: StateFlow<ExpensesState> = combine(dbFlow, expensesMonth) { db, mo -> db to mo }
         .flatMapLatest { (db, month) ->
             if (db == null) flowOf(ExpensesState(month = month)) else {
                 val (from, to) = monthBounds(month)
@@ -589,7 +668,8 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                 ) { byCategory, total -> byCategory to total }.mapLatest { (byCategory, total) ->
                     val map = byCategory.associate { it.category to it.totalPaise }
                     val sum = total.totalPaise ?: 0
-                    val trend = repository.monthlyTotals(month, TREND_MONTHS)
+                    val fetched = repository.monthlyTotals(month, trendFetch())
+                    val trend = fetched.takeLast(TREND_MONTHS)
                     ExpensesState(
                         loading = false,
                         month = month,
@@ -599,7 +679,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                         shares = byCategory.filter { it.totalPaise > 0 }.sortedByDescending { it.totalPaise }
                             .map { CategoryShare(it.category, it.totalPaise, Insights.percentOf(it.totalPaise, sum) ?: 0) },
                         trend = trend,
-                        averagePaise = Insights.averageOfCompleteMonths(trend, month),
+                        averagePaise = Insights.averageOfLast(fetched, month, Period.averageMonths),
                     )
                 }
             }
@@ -612,7 +692,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     fun openCategory(category: String) { selectedCategory.value = category }
 
     val categoryDetail: StateFlow<CategoryDetailState> =
-        combine(database, expensesMonth, selectedCategory) { db, mo, c -> Triple(db, mo, c) }
+        combine(dbFlow, expensesMonth, selectedCategory) { db, mo, c -> Triple(db, mo, c) }
             .flatMapLatest { (db, month, category) ->
                 if (db == null || category == null) flowOf(CategoryDetailState(category, month)) else {
                     val (from, to) = monthBounds(month)
@@ -620,7 +700,8 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                         db.transactions().inCategory(SPEND_KINDS, category, from, to),
                         db.transactions().spendByCategory(SPEND_KINDS, from, to),
                     ) { rows, byCategory -> rows to byCategory }.mapLatest { (rows, byCategory) ->
-                        val trend = repository.categoryTotals(category, month, TREND_MONTHS)
+                        val fetched = repository.categoryTotals(category, month, trendFetch())
+                        val trend = fetched.takeLast(TREND_MONTHS)
                         val strip = byCategory.filter { it.totalPaise > 0 }.sortedByDescending { it.totalPaise }.map { it.category }
                         CategoryDetailState(
                             category = category,
@@ -629,7 +710,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                             rows = rows,
                             totalPaise = rows.sumOf { it.amountPaise },
                             trend = trend,
-                            averagePaise = Insights.averageOfCompleteMonths(trend, month),
+                            averagePaise = Insights.averageOfLast(fetched, month, Period.averageMonths),
                             allTimePaise = trend.sumOf { it.totalPaise },
                         )
                     }
@@ -638,10 +719,10 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             .orOnError(CategoryDetailState(), "Category screen")
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CategoryDetailState())
 
-    private val txMonth = MutableStateFlow(YearMonth.now(repository.zone))
+    private val txMonth = MutableStateFlow(repository.thisMonth())
     private val txQuery = MutableStateFlow("")
 
-    fun setTransactionsMonth(month: YearMonth) { txMonth.value = month.coerceAtMost(YearMonth.now(repository.zone)) }
+    fun setTransactionsMonth(month: YearMonth) { txMonth.value = month.coerceAtMost(repository.thisMonth()) }
     fun setQuery(text: String) { txQuery.value = text.take(60) }
 
     private val txQuick = MutableStateFlow(QuickFilter.ALL)
@@ -662,19 +743,37 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val txFilters = MutableStateFlow(SearchFilters())
+    fun setSearchFilters(f: SearchFilters) { txFilters.value = f }
+
     val transactions: StateFlow<TransactionsState> =
-        combine(database, txMonth, txQuery, txQuick, txKinds) { db, mo, q, quick, kinds -> TxArgs(db, mo, q, quick, kinds) }
-        .flatMapLatest { (db, month, query, quick, kinds) ->
-            if (db == null) flowOf(TransactionsState(month = month, query = query, quick = quick, kinds = kinds)) else {
+        combine(
+            combine(dbFlow, txMonth, txQuery) { db, mo, q -> Triple(db, mo, q) },
+            combine(txQuick, txKinds, txFilters) { quick, kinds, f -> Triple(quick, kinds, f) },
+        ) { (db, mo, q), (quick, kinds, f) -> TxArgs(db, mo, q, quick, kinds, f) }
+        .flatMapLatest { (db, month, query, quick, kinds, filters) ->
+            if (db == null) flowOf(TransactionsState(month = month, query = query, quick = quick, kinds = kinds, filters = filters)) else {
                 val text = query.trim()
                 val range = quickRange(quick)
+                val searching = text.length >= 2 || filters.active
                 val rows = when {
-                    text.length >= 2 -> db.transactions().search(text, SEARCH_LIMIT)
+                    searching -> db.transactions().search(
+                        text = if (text.length >= 2) text else "",
+                        fromMillis = filters.from?.atStartOfDay(repository.zone)?.toInstant()?.toEpochMilli(),
+                        toMillis = filters.to?.plusDays(1)?.atStartOfDay(repository.zone)?.toInstant()?.toEpochMilli(),
+                        last4 = filters.last4,
+                        category = filters.category,
+                        minPaise = filters.minRupees?.times(100),
+                        maxPaise = filters.maxRupees?.times(100),
+                        limit = SEARCH_LIMIT,
+                    )
                     range != null -> db.transactions().listBetween(range.first, range.second)
                     else -> monthBounds(month).let { (from, to) -> db.transactions().listBetween(from, to) }
                 }
-                rows.combine(db.categories().all()) { all, categories ->
+                combine(rows, db.categories().all(), db.rules().classRules()) { all, categories, shopRules ->
                     val uncounted = categories.filter { !it.counted }.map { it.name }.toSet()
+                    val categoryClass = categories.mapNotNull { c -> Regularity.from(c.regularity)?.let { c.name to it } }.toMap()
+                    val shopClass = shopRules.mapNotNull { r -> Regularity.from(r.regularity)?.let { r.merchantKey to it } }.toMap()
                     val list = all.filter { t ->
                         when (kinds) {
                             KindFilter.ALL -> true
@@ -684,9 +783,17 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                     TransactionsState(
-                        loading = false, month = month, query = query, rows = list, quick = quick, kinds = kinds,
+                        loading = false, month = month, query = query, rows = list, quick = quick, kinds = kinds, filters = filters,
                         spendPaise = list.filter { it.kind in SPEND_KINDS && categoryName(it.category) !in uncounted }
                             .sumOf { it.amountPaise },
+                        regularity = list.filter { it.kind in SPEND_KINDS }.associate { t ->
+                            t.id to Regularity.resolve(
+                                Regularity.from(t.regularityOwn),
+                                t.merchant?.trim()?.lowercase()?.let { shopClass[it] },
+                                categoryClass[categoryName(t.category)],
+                            )
+                        },
+                        hitLimit = searching && all.size >= SEARCH_LIMIT,
                     )
                 }
             }
@@ -694,13 +801,20 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         .orOnError(TransactionsState(loading = false), "Transactions screen")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TransactionsState())
 
-    val categories: StateFlow<CategoriesState> = database
+    /** How often each category is used, for the picker's most-used-first order. */
+    val categoryUses: StateFlow<Map<String, Int>> = dbFlow
+        .flatMapLatest { db -> if (db == null) flowOf(emptyList()) else db.transactions().categoryUses() }
+        .mapLatest { list -> list.associate { it.category to it.uses } }
+        .orOnError(emptyMap(), "Category order")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    val categories: StateFlow<CategoriesState> = dbFlow
         .flatMapLatest { db -> if (db == null) flowOf(emptyList<CategoryEntity>()) else db.categories().all() }
         .mapLatest { CategoriesState(it) }
         .orOnError(CategoriesState(), "Categories screen")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CategoriesState())
 
-    val accounts: StateFlow<AccountsState> = database
+    val accounts: StateFlow<AccountsState> = dbFlow
         .flatMapLatest { db ->
             if (db == null) flowOf(emptyList<AccountSummary>()) else db.transactions().accounts(SPEND_KINDS, monthRange(Instant.now(), repository.zone).first, activeSince())
         }
@@ -777,15 +891,17 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     /** Accounts used in the last 90 days count as current. */
     private fun activeSince(): Long = System.currentTimeMillis() - 90L * 86_400_000L
 
-    private fun monthBounds(month: YearMonth): Pair<Long, Long> =
-        month.atDay(1).atStartOfDay(repository.zone).toInstant().toEpochMilli() to
-            month.plusMonths(1).atDay(1).atStartOfDay(repository.zone).toInstant().toEpochMilli()
+    private fun monthBounds(month: YearMonth): Pair<Long, Long> = com.inbakumar.finance.app.data.monthBounds(month, repository.zone)
+
+    /** Months to read for a trend chart and its average (Settings > Average duration). */
+    private fun trendFetch(): Int = maxOf(TREND_MONTHS, Period.averageMonths + 1)
 
 
     // ---- Bank SMS ----
 
     private val smsAllowed = MutableStateFlow(SmsInbox.canRead(app))
     private val smsReading = MutableStateFlow(false)
+    val smsReadingNow: StateFlow<Boolean> = smsReading.asStateFlow()
 
     val sms: StateFlow<SmsState> = combine(database, smsAllowed, smsReading) { db, allowed, reading -> Triple(db, allowed, reading) }
         .flatMapLatest { (db, allowed, reading) ->
@@ -902,6 +1018,10 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             lastBackupBytes = appSettings.lastBackupBytes,
             folderName = appSettings.ilakyaFolder?.let { SharedFolder.name(app, it) ?: "Picked folder" },
             lastSharedMillis = appSettings.lastSharedMillis,
+            monthStartDay = appSettings.monthStartDay,
+            averageMonths = appSettings.averageMonths,
+            cashIsSpend = appSettings.cashIsSpend,
+            setupDismissed = appSettings.setupDismissed,
         ),
     )
     val settings: StateFlow<SettingsState> = _settings.asStateFlow()
@@ -1068,6 +1188,149 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- 0.7.0: counting settings, classes, own accounts, app comparison, setup ----
+
+    fun setMonthStartDay(day: Int) {
+        appSettings.monthStartDay = day
+        periodChanged()
+    }
+
+    fun setAverageMonths(months: Int) {
+        appSettings.averageMonths = months
+        periodChanged()
+    }
+
+    fun setCashIsSpend(on: Boolean) {
+        appSettings.cashIsSpend = on
+        periodChanged()
+    }
+
+    private fun periodChanged() {
+        appSettings.applyPeriod()
+        _settings.value = _settings.value.copy(
+            monthStartDay = appSettings.monthStartDay, averageMonths = appSettings.averageMonths, cashIsSpend = appSettings.cashIsSpend,
+        )
+        txMonth.value = repository.thisMonth()
+        expensesMonth.value = repository.thisMonth()
+        periodTick.value = periodTick.value + 1
+        checkBudgets()
+    }
+
+    fun dismissSetup() {
+        appSettings.setupDismissed = true
+        _settings.value = _settings.value.copy(setupDismissed = true)
+    }
+
+    fun showSetupAgain() {
+        appSettings.setupDismissed = false
+        _settings.value = _settings.value.copy(setupDismissed = false)
+    }
+
+    /** Don's Regular or Exceptional choice for one spend; [wholeShop] makes it the rule for the shop. */
+    fun setRegularity(t: TransactionEntity, regularity: Regularity?, wholeShop: Boolean) =
+        dataWork(if (regularity == null) "Choice cleared" else regularity.label + if (wholeShop) " for every spend here" else "") {
+            repository.setRegularity(t.id, regularity?.name, wholeShop)
+        }
+
+    fun setCategoryRegularity(category: String, regularity: Regularity?) =
+        dataWork(null) { repository.setCategoryRegularity(category, regularity?.name) }
+
+    fun removeShopRule(merchantKey: String) = dataWork("Shop rule removed") { repository.removeShopRule(merchantKey) }
+
+    /** Marks the payee of [t] as Don's own or family account: its spends become transfers. */
+    fun markOwnPayee(t: TransactionEntity) {
+        viewModelScope.launch {
+            runCatching { repository.markOwnPayee(t.id) }
+                .onSuccess { n -> _notice.value = if (n == 1) "Marked as a transfer to your own account" else "$n entries are now transfers to your own account" }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    _notice.value = it.message?.takeIf { m -> m.length < 120 } ?: "That didn't save."
+                }
+            checkBudgets()
+        }
+    }
+
+    fun removeOwnPayee(payeeKey: String) = dataWork("Removed. Entries already changed stay transfers.") { repository.removeOwnPayee(payeeKey) }
+
+    private val rulesFlow = dbFlow.flatMapLatest { db ->
+        if (db == null) flowOf(emptyList<com.inbakumar.finance.app.data.PayeeRuleEntity>() to emptyList<com.inbakumar.finance.app.data.ClassRuleEntity>())
+        else combine(db.rules().payeeRules(), db.rules().classRules()) { a, b -> a to b }
+    }
+
+    /** Settings with the rule lists filled in. */
+    val settingsWithRules: StateFlow<SettingsState> = combine(_settings, rulesFlow) { st, (payees, shops) ->
+        st.copy(ownPayees = payees, shopRules = shops)
+    }
+        .orOnError(SettingsState(), "Settings rules")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsState())
+
+    private val _comparison = MutableStateFlow(ComparisonState())
+    val comparison: StateFlow<ComparisonState> = _comparison.asStateFlow()
+
+    fun loadComparison(select: YearMonth? = _comparison.value.selected) {
+        _comparison.value = _comparison.value.copy(loading = true, error = null)
+        viewModelScope.launch {
+            runCatching { repository.otherAppComparison() to (repository.lastBackupImportMillis() != null) }
+                .onSuccess { (months, has) ->
+                    val pick = select ?: months.lastOrNull { it.differencePaise != 0L }?.month ?: months.lastOrNull()?.month
+                    _comparison.value = ComparisonState(loading = false, months = months, selected = pick, hasOtherApp = has)
+                }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Comparison error", it)
+                    _comparison.value = ComparisonState(loading = false, error = "The comparison could not be worked out.")
+                }
+        }
+    }
+
+    fun selectComparisonMonth(month: YearMonth) { _comparison.value = _comparison.value.copy(selected = month) }
+
+    /** Fills Aagaaru from bank SMS alone, from [from] on: the start for Don without a backup file. */
+    fun startFromSms(from: LocalDate) {
+        if (smsReading.value || !SmsInbox.canRead(getApplication())) {
+            _notice.value = "Allow SMS reading first."
+            return
+        }
+        smsReading.value = true
+        viewModelScope.launch {
+            runCatching {
+                val fromMillis = from.atStartOfDay(repository.zone).toInstant().toEpochMilli()
+                repository.syncSms(SmsInbox.read(getApplication(), fromMillis, limit = 20_000))
+            }.onSuccess { r ->
+                _notice.value = "Read your bank SMS from " + from.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")) +
+                    ": added ${r.added}" + if (r.notUnderstood > 0) ", ${r.notUnderstood} not understood" else ""
+            }.onFailure {
+                if (it is CancellationException) throw it
+                crashLog.record("SMS start read stopped", it)
+                _notice.value = "Bank SMS could not be read just now."
+            }
+            smsReading.value = false
+            checkBudgets()
+        }
+    }
+
+    /** What the health banner shows: each thing that quietly stopped, with where to fix it. */
+    private fun healthIssues(transactionCount: Int): List<HealthIssue> {
+        val app = getApplication<Application>()
+        val now = System.currentTimeMillis()
+        val day = 86_400_000L
+        val out = ArrayList<HealthIssue>()
+        if (SmsInbox.canRead(app) && appSettings.lastSmsReadMillis in 1 until now - day) {
+            out += HealthIssue("Bank SMS haven't been read for over a day. Allow Aagaaru to run in the background.", "setup")
+        }
+        if (appSettings.ilakyaFolder != null && appSettings.ilakyaFailedMillis > 0) {
+            out += HealthIssue("The last summary for Ilakya couldn't be written. Pick the folder again.", "settings")
+        }
+        if (transactionCount > 0) {
+            val last = appSettings.lastBackupMillis
+            when {
+                appSettings.backupFolder == null || last == 0L -> out += HealthIssue("No backup yet. Set a backup password and folder.", "settings")
+                last < now - 7 * day -> out += HealthIssue("Your last backup is over 7 days old.", "settings")
+            }
+        }
+        return out
+    }
+
     init {
         viewModelScope.launch {
             runCatching { repository.database() }
@@ -1113,7 +1376,8 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         const val HOME_LATEST = 3
         const val HOME_BILLS = 3
         const val TREND_MONTHS = 6
-        const val SEARCH_LIMIT = 300
+        /** Search reaches back through all of Don's history; this only keeps a very broad search quick. */
+        const val SEARCH_LIMIT = 5_000
     }
 }
 
@@ -1123,4 +1387,5 @@ private data class TxArgs(
     val query: String,
     val quick: QuickFilter,
     val kinds: KindFilter,
+    val filters: SearchFilters,
 )

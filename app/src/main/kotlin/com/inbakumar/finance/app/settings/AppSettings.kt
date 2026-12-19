@@ -10,9 +10,12 @@ import android.net.Uri
 class AppSettings(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("aagaaru_settings", Context.MODE_PRIVATE)
 
-    /** On by default while Don tests, so he can share screens. Off hides the app from screenshots and recent apps. */
+    /**
+     * Off by default from 0.7.0, so recent apps never show Don's figures (FLAG_SECURE). He turns it
+     * on in Settings > Privacy when he wants to share a screen.
+     */
     var allowScreenshots: Boolean
-        get() = prefs.getBoolean(KEY_SCREENSHOTS, true)
+        get() = prefs.getBoolean(KEY_SCREENSHOTS, false)
         set(value) { prefs.edit().putBoolean(KEY_SCREENSHOTS, value).apply() }
 
     /** The folder Don picked for Ilakya (a Google Drive folder), or null when sharing is off. */
@@ -62,7 +65,51 @@ class AppSettings(context: Context) {
         get() = prefs.getLong(KEY_BACKUP_SIZE, 0)
         set(value) { prefs.edit().putLong(KEY_BACKUP_SIZE, value).apply() }
 
+    /** Day the spending month starts on, 1 to 28 (salary day). */
+    var monthStartDay: Int
+        get() = prefs.getInt(KEY_MONTH_START, 1).coerceIn(1, 28)
+        set(value) { prefs.edit().putInt(KEY_MONTH_START, value.coerceIn(1, 28)).apply() }
+
+    /** Complete months the "average" is taken over: 3, 6 or 12. */
+    var averageMonths: Int
+        get() = prefs.getInt(KEY_AVERAGE, 6).let { if (it in AVERAGE_CHOICES) it else 6 }
+        set(value) { prefs.edit().putInt(KEY_AVERAGE, value).apply() }
+
+    /** Cash taken out at an ATM counts as spending (off: only what the cash is spent on counts, when entered). */
+    var cashIsSpend: Boolean
+        get() = prefs.getBoolean(KEY_CASH, false)
+        set(value) { prefs.edit().putBoolean(KEY_CASH, value).apply() }
+
+    /** Don closed the first-run setup checklist. */
+    var setupDismissed: Boolean
+        get() = prefs.getBoolean(KEY_SETUP_DONE, false)
+        set(value) { prefs.edit().putBoolean(KEY_SETUP_DONE, value).apply() }
+
+    /** When sharing with Ilakya last failed, or 0; cleared by the next share that works. For the health banner. */
+    var ilakyaFailedMillis: Long
+        get() = prefs.getLong(KEY_ILAKYA_FAILED, 0)
+        set(value) { prefs.edit().putLong(KEY_ILAKYA_FAILED, value).apply() }
+
+    /** When the last bank SMS read ran, for the health banner. */
+    var lastSmsReadMillis: Long
+        get() = prefs.getLong(KEY_SMS_READ_AT, 0)
+        set(value) { prefs.edit().putLong(KEY_SMS_READ_AT, value).apply() }
+
+    /** Puts the counting choices where every query reads them. */
+    fun applyPeriod() {
+        com.inbakumar.finance.app.data.Period.startDay = monthStartDay
+        com.inbakumar.finance.app.data.Period.averageMonths = averageMonths
+        com.inbakumar.finance.app.data.Period.cashIsSpend = cashIsSpend
+    }
+
     companion object {
+        val AVERAGE_CHOICES = listOf(3, 6, 12)
+        private const val KEY_MONTH_START = "month_start_day"
+        private const val KEY_AVERAGE = "average_months"
+        private const val KEY_CASH = "cash_is_spend"
+        private const val KEY_SETUP_DONE = "setup_dismissed"
+        private const val KEY_ILAKYA_FAILED = "ilakya_failed_at"
+        private const val KEY_SMS_READ_AT = "sms_read_at"
         private const val KEY_BACKUP_FOLDER = "backup_folder"
         private const val KEY_BACKUP_AT = "backup_at"
         private const val KEY_BACKUP_SIZE = "backup_size"

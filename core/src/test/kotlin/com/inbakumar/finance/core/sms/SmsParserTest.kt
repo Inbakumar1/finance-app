@@ -226,4 +226,31 @@ class SmsParserTest {
             assertTrue(reason in SmsParser.LEFTOVER_REASONS)
         }
     }
+
+    @Test fun transferToAnAccountNumberIsNotASpend() {
+        val imps = money("VM-KOTAKB", "Rs.12500.00 debited from your A/c X5050 to A/c XX4321 by IMPS on 12-12-26. Ref 612345678901. Not you? kotak.com/fraud")
+        assertEquals(TxnKind.TRANSFER, imps.kind)
+        assertEquals("4321", imps.payeeLast4)
+        assertEquals(null, imps.merchant)
+        assertEquals("5050", imps.last4)
+
+        // Only the account is named, no shop or person: an account number is never a shop name.
+        val bare = money("VM-KOTAKB", "Rs.12500.00 debited from X5050 on 12-12-26. UPI Ref 612345678901")
+        assertEquals(null, bare.merchant)
+    }
+
+    @Test fun moneyToAPersonOrShopStaysASpend() {
+        val neft = money("AD-HDFCBK", "Rs.12000.00 debited from A/c **1234 by NEFT to RAMESH KUMAR on 12-12-26. Ref N123456789")
+        assertEquals(TxnKind.EXPENSE, neft.kind)
+        val upi = money("JD-KOTAKB-S", "Sent Rs.300.00 from Kotak Bank AC X5678 to swiggy@icici on 18-12-26.UPI Ref 612345678901.")
+        assertEquals(TxnKind.EXPENSE, upi.kind)
+        assertEquals(null, upi.payeeLast4)
+    }
+
+    @Test fun accountNumberOnlyReadsMaskedNumbers() {
+        assertEquals("5050", SmsParser.accountNumberOnly("X5050"))
+        assertEquals("1234", SmsParser.accountNumberOnly("A/c XX1234"))
+        assertEquals(null, SmsParser.accountNumberOnly("SWIGGY"))
+        assertEquals(null, SmsParser.accountNumberOnly("SHOP 1234"))
+    }
 }

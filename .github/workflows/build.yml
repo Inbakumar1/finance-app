@@ -34,13 +34,27 @@ jobs:
       # :core tests use synthetic fixtures only. The runner has the Android SDK, so :app is included.
       - env:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
-        run: ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon
+        run: ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:assembleRelease --no-daemon
       # Which key signed the test build: the fingerprint stays the same across builds once the secrets exist.
       - name: Print signing certificate
         run: |
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           echo "apksigner: $APKSIGNER"
           "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/*.apk 2>&1 | grep -iE "certificate (DN|SHA-256)" || true
+          echo "release:"
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/*.apk 2>&1 | grep -iE "certificate (DN|SHA-256)" || true
+      # The build Don installs: size, CPU types, not debuggable, and only Aagaaru's own screen.
+      - name: Check the release build
+        run: |
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          ls -l app/build/outputs/apk/release/ app/build/outputs/apk/debug/
+          echo "RELEASE_SIZE $(stat -c %s "$apk") bytes"
+          unzip -l "$apk" | awk '{print $4}' | grep '^lib/' | cut -d/ -f2 | sort -u | sed 's/^/RELEASE_ABI /'
+          AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$AAPT2" dump badging "$apk" | grep -E "^package:|application-debuggable|launchable-activity" || true
+          if "$AAPT2" dump badging "$apk" | grep -q application-debuggable; then echo "release build is debuggable"; exit 1; fi
+          if "$AAPT2" dump xmltree "$apk" --file AndroidManifest.xml | grep -q PreviewActivity; then echo "release build has the preview screen"; exit 1; fi
+          test "$(unzip -l "$apk" | awk '{print $4}' | grep '^lib/' | cut -d/ -f2 | sort -u)" = "arm64-v8a" || { echo "release build has other CPU types"; exit 1; }
       # Phones with 16 KB memory pages can only load native libraries built for them.
       - name: Check native libraries for 16 KB pages
         run: |
@@ -73,7 +87,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: apk-candidate
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/release/*.apk
           retention-days: 2
           if-no-files-found: error
       # Room's exported database layouts, so each migration can be checked against them.
@@ -142,7 +156,7 @@ jobs:
           # Prints the import timing, and on failure the crash lines from the phone's log.
           # Then, on one phone, a real backup -> uninstall -> reinstall -> restore: the build tool uninstalls
           # the app after each run, which wipes its data and Keystore key, as a lost phone would.
-          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notPackage=com.inbakumar.finance.app.reinstall --no-daemon; status=$?; adb logcat -d | grep -E "BigImportTest" | tail -5; if [ $status -ne 0 ]; then adb logcat -d -b crash | tail -150; fi; if [ $status -eq 0 ] && [ "${{ matrix.api }}" = "35" ] && [ "${{ matrix.target }}" = "google_apis" ]; then ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.inbakumar.finance.app.reinstall.BackupStep1WriteTest --no-daemon && echo "REINSTALL_CHECK installed after step 1:" && (adb shell pm list packages | grep -c com.inbakumar.finance || true) && ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.inbakumar.finance.app.reinstall.BackupStep2RestoreTest --no-daemon && echo "REINSTALL_CHECK passed"; status=$?; fi; exit $status
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notPackage=com.inbakumar.finance.app.reinstall,com.inbakumar.finance.app.upgrade --no-daemon; status=$?; adb logcat -d | grep -E "BigImportTest" | tail -5; if [ $status -ne 0 ]; then adb logcat -d -b crash | tail -150; fi; if [ $status -eq 0 ] && [ "${{ matrix.api }}" = "35" ] && [ "${{ matrix.target }}" = "google_apis" ]; then ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.inbakumar.finance.app.reinstall.BackupStep1WriteTest --no-daemon && echo "REINSTALL_CHECK installed after step 1:" && (adb shell pm list packages | grep -c com.inbakumar.finance || true) && ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.inbakumar.finance.app.reinstall.BackupStep2RestoreTest --no-daemon && echo "REINSTALL_CHECK passed"; status=$?; fi; exit $status
       - name: Print device test results
         if: always()
         run: |
@@ -151,9 +165,59 @@ jobs:
             grep -A20 "<failure" "$f" | head -60
           done
 
+  # The build Don has (0.6.0) upgraded to this release build on a test phone: installs over it with the
+  # same key, opens and upgrades the database, and every made-up row 0.6.0 wrote is still there.
+  upgrade-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost && df -h /
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          test -n "$KEYSTORE_B64" || { echo "The upgrade check needs the signing key secrets"; exit 1; }
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/finance.p12"
+          echo "SIGNING_KEYSTORE_FILE=$RUNNER_TEMP/finance.p12" >> "$GITHUB_ENV"
+      # 0.6.0 exactly as released, from its tag; and this commit's release build for x86 test phones.
+      - name: Build 0.6.0 and the new release build
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          git worktree add old v0.6.0
+          (cd old && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon -q)
+          ./gradlew :app:assembleReleaseCheck :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon -q
+          ls -l app/build/outputs/apk/releaseCheck/
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          disk-size: 4096M
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash ci/upgrade-check.sh
+
   # Jidoka: the installable build exists only when every check above passed.
   install-build:
-    needs: [build, device-tests]
+    needs: [build, device-tests, upgrade-test]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -162,7 +226,7 @@ jobs:
           path: apk
       - uses: actions/upload-artifact@v4
         with:
-          name: finance-debug-apk
+          name: aagaaru-release-apk
           path: apk/*.apk
           retention-days: 14
           if-no-files-found: error

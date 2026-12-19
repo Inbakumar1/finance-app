@@ -29,7 +29,7 @@ import com.inbakumar.finance.app.R
  *   news, terracotta means money going out or something due, amber means a warning.
  *   Text colours pass the 4.5:1 contrast rule on their backgrounds.
  * - Type: Inter on Apple's text sizes (34 / 28 / 22 / 20 / 17 / 16 / 15 / 13 / 12).
- *   Tamil text falls back to the phone's Noto Sans Tamil.
+ *   Tamil text (the Kural) uses the bundled Noto Sans Tamil, so it matches on every phone.
  * - Shape: 16 dp grouped cards on an ivory (light) or onyx (dark) ground; rows at least 44 dp.
  */
 
@@ -100,6 +100,9 @@ private fun inter(weight: Int) = Font(
 )
 
 val Inter = FontFamily(inter(400), inter(500), inter(600), inter(700))
+
+/** Noto Sans Tamil (SIL Open Font License 1.1), bundled because Inter has no Tamil letters. */
+val NotoTamil = FontFamily(Font(R.font.noto_sans_tamil, FontWeight.Normal))
 
 // "tnum": every digit the same width, so rupee amounts line up in columns.
 private fun style(size: Int, line: Int, weight: FontWeight = FontWeight.Normal, tracking: Double = 0.0) =

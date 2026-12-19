@@ -1,5 +1,7 @@
 package com.inbakumar.finance.core.report
 
+import com.inbakumar.finance.core.period.FinMonth
+
 import com.inbakumar.finance.core.budget.budgetCategory
 import com.inbakumar.finance.core.model.Transaction
 import java.time.LocalDate
@@ -69,16 +71,18 @@ class MonthReporter(
     /** A single spend at a new merchant at or above this is called out as a one-off. */
     private val oneOffPaise: Long = 5_000_00,
     private val maxOneOffs: Int = 5,
+    /** Day Don's spending month starts on (Settings), 1 for calendar months. */
+    private val startDay: Int = 1,
 ) {
     /**
      * [spends] must cover [month] and the [lookbackMonths] months before it; anything else is ignored.
      * [budgets] maps category to monthly budget in paise.
      */
     fun report(spends: List<Transaction>, month: YearMonth, today: LocalDate, budgets: Map<String, Long>): MonthReport {
-        val current = YearMonth.from(today)
+        val current = FinMonth.of(today, startDay)
         require(!month.isAfter(current)) { "A report can't be made for a month that hasn't started." }
         val isComplete = month.isBefore(current)
-        val throughDay = if (isComplete) month.lengthOfMonth() else today.dayOfMonth
+        val throughDay = if (isComplete) FinMonth.length(month, startDay) else FinMonth.dayIndex(today, startDay)
         val earlier = (1..lookbackMonths).map { month.minusMonths(it.toLong()) }
 
         val thisMonth = ArrayList<Transaction>()
@@ -89,15 +93,16 @@ class MonthReporter(
         for (t in spends) {
             if (!t.kind.isSpend || t.amountPaise <= 0) continue
             val date = t.time.atZone(zone).toLocalDate()
-            val m = YearMonth.from(date)
+            val m = FinMonth.of(date, startDay)
+            val day = FinMonth.dayIndex(date, startDay)
             if (m == month) {
-                if (date.dayOfMonth <= throughDay) thisMonth += t
+                if (day <= throughDay) thisMonth += t
                 continue
             }
             val i = earlier.indexOf(m)
             // A finished month is set against whole earlier months; the current one against the same days.
-            val cut = if (isComplete) m.lengthOfMonth() else throughDay
-            if (i < 0 || date.dayOfMonth > cut) continue
+            val cut = if (isComplete) FinMonth.length(m, startDay) else throughDay
+            if (i < 0 || day > cut) continue
             earlierTotals[i] += t.amountPaise
             catHistory.getOrPut(budgetCategory(t.category)) { LongArray(lookbackMonths) }[i] += t.amountPaise
             merchantHistory.getOrPut(merchantKey(t.merchant)) { LongArray(lookbackMonths) }[i] += t.amountPaise

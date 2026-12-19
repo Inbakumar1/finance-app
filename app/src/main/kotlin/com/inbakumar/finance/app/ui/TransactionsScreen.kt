@@ -117,7 +117,13 @@ val LocalFadeNonSpend = androidx.compose.runtime.staticCompositionLocalOf { fals
  * time; amount on the right.
  */
 @Composable
-fun TransactionRow(t: TransactionEntity, zone: ZoneId, divider: Boolean, onClick: () -> Unit) {
+fun TransactionRow(
+    t: TransactionEntity,
+    zone: ZoneId,
+    divider: Boolean,
+    onClick: () -> Unit,
+    regularity: com.inbakumar.finance.core.classify.Regularity? = null,
+) {
     val category = categoryName(t.category)
     val (amount, color) = amountText(t)
     val faded = LocalFadeNonSpend.current && t.kind !in SPEND_KINDS && t.kind !in MONEY_IN_KINDS
@@ -132,7 +138,16 @@ fun TransactionRow(t: TransactionEntity, zone: ZoneId, divider: Boolean, onClick
         CategoryBadge(category, 40.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(t.merchant?.trim()?.ifEmpty { null } ?: category, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    t.merchant?.trim()?.ifEmpty { null } ?: if (t.kind == "TRANSFER") "Transfer" else category,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
+                if (regularity != null) {
+                    Spacer(Modifier.width(6.dp))
+                    RegularityTag(regularity)
+                }
+            }
             Text(
                 listOfNotNull(category, paymentMethod(t), account.ifEmpty { null }).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
@@ -155,7 +170,7 @@ fun TransactionRow(t: TransactionEntity, zone: ZoneId, divider: Boolean, onClick
 /** ‹ December 2026 › */
 @Composable
 fun MonthSwitcher(month: YearMonth, onMonth: (YearMonth) -> Unit, modifier: Modifier = Modifier, label: String = monthTitle(month)) {
-    val canGoOn = month.isBefore(YearMonth.now(ZoneId.of("Asia/Kolkata")))
+    val canGoOn = month.isBefore(com.inbakumar.finance.app.data.currentMonth(ZoneId.of("Asia/Kolkata")))
     Row(modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { onMonth(month.minusMonths(1)) }) {
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Month before")
@@ -177,8 +192,10 @@ fun TransactionsScreen(
     modifier: Modifier = Modifier,
     onQuick: (QuickFilter) -> Unit = {},
     onKinds: (KindFilter) -> Unit = {},
+    onFilters: () -> Unit = {},
+    onClearFilters: () -> Unit = {},
 ) {
-    val searching = state.query.trim().length >= 2
+    val searching = state.query.trim().length >= 2 || state.filters.active
     var kindsOpen by remember { mutableStateOf(false) }
     val byDay = remember(state.rows) {
         state.rows.groupBy { Instant.ofEpochMilli(it.timeMillis).atZone(zone).toLocalDate() }.toList()
@@ -211,6 +228,12 @@ fun TransactionsScreen(
                     QuickFilter.entries.forEach { f ->
                         FilterChip(selected = state.quick == f, onClick = { onQuick(f) }, label = { Text(f.label) })
                     }
+                    FilterChip(
+                        selected = false,
+                        onClick = onFilters,
+                        label = { Text("Dates, card, amount") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    )
                     Box {
                         FilterChip(
                             selected = state.kinds != KindFilter.ALL,
@@ -229,12 +252,19 @@ fun TransactionsScreen(
         }
         item {
             if (searching) {
-                Text(
-                    "${state.rows.size} found" + if (state.rows.size >= 300) " (newest 300)" else "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 32.dp),
-                )
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${state.rows.size} found in all your history" + (if (state.hitLimit) " (newest ${state.rows.size}; narrow the search for older ones)" else "") +
+                            " · ${rupeesWhole(state.spendPaise)} spent",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (state.filters.active) {
+                        FilterChip(selected = true, onClick = onFilters, label = { Text("Filters (${state.filters.count})") })
+                        IconButton(onClick = onClearFilters) { Icon(Icons.Rounded.Close, contentDescription = "Clear filters") }
+                    }
+                }
             } else if (state.quick != QuickFilter.ALL) {
                 Text(
                     "${state.quick.label}: ${state.rows.size} transactions · ${rupeesWhole(state.spendPaise)} spent",
@@ -272,11 +302,14 @@ fun TransactionsScreen(
             item(key = "h$day") { SectionLabel(dayHeader.format(day)) }
             item(key = "g$day") {
                 Group {
-                    rows.forEachIndexed { i, t -> TransactionRow(t, zone, divider = i < rows.lastIndex, onClick = { onOpen(t) }) }
+                    rows.forEachIndexed { i, t ->
+                        TransactionRow(t, zone, divider = i < rows.lastIndex, onClick = { onOpen(t) }, regularity = state.regularity[t.id])
+                    }
                 }
             }
         }
-        item { Spacer(Modifier.height(88.dp)) }
+        // Room under the last row, so nothing at the bottom of the screen ever covers its amount.
+        item { Spacer(Modifier.height(120.dp)) }
     }
 }
 
@@ -291,6 +324,9 @@ fun TransactionSheet(
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
     onEdit: () -> Unit = {},
+    regularity: com.inbakumar.finance.core.classify.Regularity? = null,
+    onRegularity: ((com.inbakumar.finance.core.classify.Regularity?, Boolean) -> Unit)? = null,
+    onOwnPayee: (() -> Unit)? = null,
 ) {
     val current = categoryName(t.category)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -301,6 +337,12 @@ fun TransactionSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             TextButton(onClick = onEdit, modifier = Modifier.padding(top = 4.dp)) { Text("Edit amount, shop, date or type") }
+            if (onRegularity != null && t.kind in SPEND_KINDS) {
+                RegularityPicker(regularity, hasShop = !t.merchant.isNullOrBlank(), onPick = onRegularity)
+            }
+            if (onOwnPayee != null && t.kind in SPEND_KINDS && !t.merchant.isNullOrBlank()) {
+                TextButton(onClick = onOwnPayee) { Text("This is my own or family account: count as a transfer") }
+            }
             Text("Category", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
                 items((listOf(current) + categories.filter { it != current }).distinct()) { c ->

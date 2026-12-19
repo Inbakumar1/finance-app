@@ -50,7 +50,7 @@ fun MonthlyBudgetBlock(budgetPaise: Long, spentPaise: Long, today: LocalDate, mo
         pct >= 90 -> aagaaru.warn
         else -> aagaaru.good
     }
-    val daysLeft = MonthlyBudget.daysLeft(java.time.YearMonth.from(today), today.dayOfMonth)
+    val daysLeft = MonthlyBudget.daysLeft(today, com.inbakumar.finance.app.data.Period.startDay)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1.2f)) {

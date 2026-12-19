@@ -1,0 +1,496 @@
+package com.inbakumar.finance.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.inbakumar.finance.app.data.MonthComparison
+import com.inbakumar.finance.app.data.TransactionEntity
+import com.inbakumar.finance.core.classify.Regularity
+import com.inbakumar.finance.core.classify.RegularitySplit
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+// ---- Home: health banner, setup card, Regular/Exceptional split (0.7.0) ----
+
+/** Things that quietly stopped (sheet row 17). Each line opens the screen that fixes it. */
+@Composable
+fun HealthBanner(issues: List<HealthIssue>, onFix: (String) -> Unit) {
+    if (issues.isEmpty()) return
+    Group {
+        issues.forEachIndexed { i, issue ->
+            Row(
+                Modifier.fillMaxWidth().clickable { onFix(issue.fixRoute) }.heightIn(min = Space.minTouch).padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = aagaaru.warn, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(12.dp))
+                Text(issue.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (i < issues.lastIndex) HorizontalDivider(Modifier.padding(start = 50.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        }
+    }
+}
+
+/** "Finish setting up: 4 of 6 done", until every step is done or Don closes it. */
+@Composable
+fun SetupCard(done: Int, total: Int, onOpen: () -> Unit) {
+    Group {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onOpen).heightIn(min = Space.minTouch).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Finish setting up", style = MaterialTheme.typography.titleSmall)
+                Text("$done of $total done", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ProgressBar(done.toFloat() / total.coerceAtLeast(1), MaterialTheme.colorScheme.primary)
+            }
+            Spacer(Modifier.width(12.dp))
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Open setup checklist", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun ProgressBar(fraction: Float, color: Color) {
+    Box(Modifier.fillMaxWidth().height(6.dp).background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(3.dp))) {
+        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(6.dp).background(color, RoundedCornerShape(3.dp)))
+    }
+}
+
+/**
+ * This month as Regular, Exceptional and Unclassified, one bar split three ways (items 19 and 23).
+ * The three parts always add up to the month's spending; the card says so when they don't.
+ */
+@Composable
+fun SplitCard(split: RegularitySplit, onClassify: () -> Unit) {
+    if (split.totalPaise <= 0) return
+    val regular = MaterialTheme.colorScheme.primary
+    val exceptional = aagaaru.outflow
+    val unclassified = MaterialTheme.colorScheme.outlineVariant
+    Group {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Regular and exceptional", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth().height(12.dp)) {
+                val total = split.totalPaise.toFloat()
+                listOf(split.regularPaise to regular, split.exceptionalPaise to exceptional, split.unclassifiedPaise to unclassified)
+                    .filter { it.first > 0 }
+                    .forEach { (v, c) -> Box(Modifier.weight(v / total).height(12.dp).background(c, RoundedCornerShape(3.dp))) }
+            }
+            SplitLine("Regular", split.regularPaise, regular)
+            SplitLine("Exceptional", split.exceptionalPaise, exceptional)
+            SplitLine("Unclassified", split.unclassifiedPaise, unclassified)
+            if (!split.check) {
+                Text(
+                    "These don't add up to this month's ${rupeesWhole(split.totalPaise)}. Please send a screenshot.",
+                    style = MaterialTheme.typography.bodySmall, color = aagaaru.outflow,
+                )
+            }
+            if (split.unclassifiedCount > 0) {
+                Text(
+                    "${split.unclassifiedCount} spends are unclassified. Set a class for a category in Categories, or open a spend.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clickable(onClick = onClassify),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SplitLine(label: String, paise: Long, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).background(color, RoundedCornerShape(5.dp)))
+        Spacer(Modifier.width(8.dp))
+        Text(label, modifier = Modifier.weight(1f))
+        Text(rupeesWhole(paise), style = MaterialTheme.typography.titleSmall)
+    }
+}
+
+/** A small "Regular" or "Exceptional" tag on a transaction row. Unclassified shows nothing. */
+@Composable
+fun RegularityTag(r: Regularity?) {
+    if (r == null || r == Regularity.UNCLASSIFIED) return
+    val color = if (r == Regularity.REGULAR) MaterialTheme.colorScheme.primary else aagaaru.outflow
+    Text(
+        r.label,
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        modifier = Modifier.background(color.copy(alpha = 0.12f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+    )
+}
+
+/** In the transaction sheet: Regular or Exceptional for this spend, or for every spend at the shop. */
+@Composable
+fun RegularityPicker(current: Regularity?, hasShop: Boolean, onPick: (Regularity?, Boolean) -> Unit) {
+    var wholeShop by remember { mutableStateOf(false) }
+    Text("Regular or exceptional", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = current == Regularity.REGULAR, onClick = { onPick(Regularity.REGULAR, wholeShop) }, label = { Text("Regular") })
+        FilterChip(selected = current == Regularity.EXCEPTIONAL, onClick = { onPick(Regularity.EXCEPTIONAL, wholeShop) }, label = { Text("Exceptional") })
+        if (current != null && current != Regularity.UNCLASSIFIED) TextButton(onClick = { onPick(null, false) }) { Text("Clear") }
+    }
+    if (hasShop) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { wholeShop = !wholeShop }) {
+            Switch(checked = wholeShop, onCheckedChange = { wholeShop = it })
+            Spacer(Modifier.width(8.dp))
+            Text("For every spend at this shop", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+// ---- Setup checklist (sheet rows 16, 18 and 19) ----
+
+/** One step of the setup checklist: whether it's done and the button that does it. */
+data class SetupStep(val title: String, val detail: String, val done: Boolean, val action: String, val onAction: () -> Unit)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SetupScreen(
+    steps: List<SetupStep>,
+    smsCanRead: Boolean,
+    smsReading: Boolean,
+    onStartFromSms: (LocalDate) -> Unit,
+    onVivoAutostart: (() -> Unit)?,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var picking by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).testTag("setup")) {
+        LargeTitle("Setup")
+        Text(
+            "${steps.count { it.done }} of ${steps.size} done. Each step keeps Aagaaru working without you opening it.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        Group {
+            steps.forEachIndexed { i, s ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        if (s.done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                        contentDescription = if (s.done) "Done" else "Not done",
+                        tint = if (s.done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(s.title, style = MaterialTheme.typography.titleSmall)
+                        Text(s.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (!s.done) TextButton(onClick = s.onAction) { Text(s.action) }
+                }
+                if (i < steps.lastIndex) HorizontalDivider(Modifier.padding(start = 52.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+        if (onVivoAutostart != null) {
+            SectionLabel("vivo phones")
+            Group {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "OriginOS also has its own auto-start list. Switch Aagaaru on there, so new bank SMS are read " +
+                            "and the Ilakya file is written even when the app is closed.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(onClick = onVivoAutostart) { Text("Open auto-start settings") }
+                }
+            }
+        }
+        SectionLabel("Start without a backup")
+        Group {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Fill Aagaaru from your bank SMS alone: pick the day to start from, and every bank SMS since then is read on this phone. " +
+                        "Spends already here are not added twice.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(onClick = { picking = true }, enabled = smsCanRead && !smsReading) {
+                    Text(if (smsReading) "Reading…" else "Start from bank SMS")
+                }
+                if (!smsCanRead) Text("Allow SMS reading first (step above).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        TextButton(onClick = onClose, modifier = Modifier.padding(16.dp)) { Text("Hide the setup card on Home") }
+        Spacer(Modifier.height(24.dp))
+    }
+    if (picking) {
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = LocalDate.now().minusMonths(3).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { picking = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { onStartFromSms(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
+                    picking = false
+                }) { Text("Read from this day") }
+            },
+            dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
+        ) { DatePicker(state) }
+    }
+}
+
+// ---- app comparison (item 26) ----
+
+@Composable
+fun CompareScreen(
+    state: ComparisonState,
+    zone: ZoneId,
+    onMonth: (java.time.YearMonth) -> Unit,
+    onOpen: (TransactionEntity) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).testTag("compare")) {
+        LargeTitle("Aagaaru and your other app")
+        when {
+            state.loading -> Note("Comparing…")
+            state.error != null -> Note(state.error)
+            !state.hasOtherApp -> Note("Import a backup file to compare. Without one, Aagaaru's totals are its own.")
+            else -> {
+                Text(
+                    "Each month's spending in Aagaaru and in your latest backup file. Tap a month to see what makes the difference.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+                val max = state.months.maxOfOrNull { maxOf(it.aagaaruPaise, it.otherAppPaise) }?.coerceAtLeast(1) ?: 1
+                Group {
+                    state.months.forEachIndexed { i, m ->
+                        CompareRow(m, max, selected = m.month == state.selected, onClick = { onMonth(m.month) })
+                        if (i < state.months.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
+                state.months.firstOrNull { it.month == state.selected }?.let { m -> CompareDetail(m, zone, onOpen) }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun Note(text: String) {
+    Group { GroupRow(text, "", divider = false) }
+}
+
+@Composable
+private fun CompareRow(m: MonthComparison, max: Long, selected: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clickable(onClick = onClick)
+            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.06f) else Color.Transparent)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row {
+            Text(monthTitle(m.month), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            val d = m.differencePaise
+            Text(
+                if (d == 0L) "Same" else (if (d > 0) "+" else "−") + rupeesWhole(kotlin.math.abs(d)),
+                color = if (d == 0L) MaterialTheme.colorScheme.onSurfaceVariant else aagaaru.warn,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+        BarLine("Aagaaru", m.aagaaruPaise, max, MaterialTheme.colorScheme.primary)
+        BarLine("Other app", m.otherAppPaise, max, aagaaru.gold)
+    }
+}
+
+@Composable
+private fun BarLine(label: String, paise: Long, max: Long, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(64.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.weight(1f).height(8.dp)) {
+            Box(Modifier.fillMaxWidth((paise.toFloat() / max).coerceIn(0f, 1f)).height(8.dp).background(color, RoundedCornerShape(4.dp)))
+        }
+        Text(rupeesWhole(paise), style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(88.dp).padding(start = 8.dp))
+    }
+}
+
+@Composable
+private fun CompareDetail(m: MonthComparison, zone: ZoneId, onOpen: (TransactionEntity) -> Unit) {
+    SectionLabel(monthTitle(m.month) + ": what makes the difference")
+    val unexplained = m.differencePaise - m.explainedPaise
+    Group {
+        GroupRow("Only in Aagaaru (bank SMS, added by you)", "+" + rupeesWhole(m.onlyInAagaaru.sumOf { it.amountPaise }))
+        GroupRow("Marked as duplicates in Aagaaru", "−" + rupeesWhole(m.markedSame.sumOf { it.amountPaise }))
+        GroupRow("In categories you don't count", "−" + rupeesWhole(m.notCounted.sumOf { it.amountPaise }))
+        GroupRow(
+            "Your edits to amounts or types",
+            (if (unexplained >= 0) "+" else "−") + rupeesWhole(kotlin.math.abs(unexplained)),
+            divider = false,
+        )
+    }
+    val entries = (m.onlyInAagaaru + m.markedSame + m.notCounted).sortedByDescending { it.amountPaise }.take(30)
+    if (entries.isNotEmpty()) {
+        SectionLabel("The entries, biggest first")
+        Group {
+            entries.forEachIndexed { i, t -> TransactionRow(t, zone, divider = i < entries.lastIndex, onClick = { onOpen(t) }) }
+        }
+    }
+}
+
+// ---- More tab and Plan tab (sheet row 26) ----
+
+/** One line on the More tab. */
+data class MoreItem(val label: String, val detail: String?, val icon: androidx.compose.ui.graphics.vector.ImageVector, val badge: Int, val onClick: () -> Unit)
+
+@Composable
+fun MoreScreen(items: List<MoreItem>, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).testTag("more")) {
+        LargeTitle("More")
+        Group {
+            items.forEachIndexed { i, item ->
+                Row(
+                    Modifier.fillMaxWidth().clickable(onClick = item.onClick).heightIn(min = Space.minTouch).padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(item.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(item.label)
+                        item.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                    if (item.badge > 0) Text(item.badge.toString(), color = aagaaru.outflow, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 6.dp))
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (i < items.lastIndex) HorizontalDivider(Modifier.padding(start = 54.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** The Plan tab: budgets and bills on one tab, switched at the top. */
+@Composable
+fun PlanSwitch(showBills: Boolean, onBills: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = !showBills, onClick = { onBills(false) }, label = { Text("Budgets") })
+        FilterChip(selected = showBills, onClick = { onBills(true) }, label = { Text("Bills") })
+    }
+}
+
+// ---- Search filters (sheet row 25) ----
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SearchFiltersSheet(
+    current: SearchFilters,
+    cards: List<String>,
+    categories: List<String>,
+    onApply: (SearchFilters) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var f by remember { mutableStateOf(current) }
+    var pickFrom by remember { mutableStateOf(false) }
+    var pickTo by remember { mutableStateOf(false) }
+    var cardOpen by remember { mutableStateOf(false) }
+    var categoryOpen by remember { mutableStateOf(false) }
+    var minText by remember { mutableStateOf(current.minRupees?.toString().orEmpty()) }
+    var maxText by remember { mutableStateOf(current.maxRupees?.toString().orEmpty()) }
+    val fmt = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Filter all transactions", style = MaterialTheme.typography.titleMedium)
+            Text("Searches your whole history, not just one month.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { pickFrom = true }, modifier = Modifier.weight(1f)) { Text(f.from?.format(fmt) ?: "From date") }
+                OutlinedButton(onClick = { pickTo = true }, modifier = Modifier.weight(1f)) { Text(f.to?.format(fmt) ?: "To date") }
+            }
+            Box {
+                OutlinedButton(onClick = { cardOpen = true }, modifier = Modifier.fillMaxWidth()) { Text(f.last4?.let { "Card or account ••$it" } ?: "Any card or account") }
+                DropdownMenu(expanded = cardOpen, onDismissRequest = { cardOpen = false }) {
+                    DropdownMenuItem(text = { Text("Any card or account") }, onClick = { f = f.copy(last4 = null); cardOpen = false })
+                    cards.forEach { c -> DropdownMenuItem(text = { Text("••$c") }, onClick = { f = f.copy(last4 = c); cardOpen = false }) }
+                }
+            }
+            Box {
+                OutlinedButton(onClick = { categoryOpen = true }, modifier = Modifier.fillMaxWidth()) { Text(f.category ?: "Any category") }
+                DropdownMenu(expanded = categoryOpen, onDismissRequest = { categoryOpen = false }) {
+                    DropdownMenuItem(text = { Text("Any category") }, onClick = { f = f.copy(category = null); categoryOpen = false })
+                    categories.forEach { c -> DropdownMenuItem(text = { Text(c) }, onClick = { f = f.copy(category = c); categoryOpen = false }) }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = minText, onValueChange = { minText = it.filter(Char::isDigit).take(9) }, label = { Text("Min ₹") },
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = maxText, onValueChange = { maxText = it.filter(Char::isDigit).take(9) }, label = { Text("Max ₹") },
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { onApply(SearchFilters()) }) { Text("Clear all") }
+                Spacer(Modifier.weight(1f))
+                Button(onClick = { onApply(f.copy(minRupees = minText.toLongOrNull(), maxRupees = maxText.toLongOrNull())) }) { Text("Show results") }
+            }
+        }
+    }
+    if (pickFrom || pickTo) {
+        val initial = (if (pickFrom) f.from else f.to)?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
+        val state = rememberDatePickerState(initialSelectedDateMillis = initial)
+        DatePickerDialog(
+            onDismissRequest = { pickFrom = false; pickTo = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val d = state.selectedDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
+                    f = if (pickFrom) f.copy(from = d) else f.copy(to = d)
+                    pickFrom = false; pickTo = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { pickFrom = false; pickTo = false }) { Text("Cancel") } },
+        ) { DatePicker(state) }
+    }
+}

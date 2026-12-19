@@ -1,5 +1,7 @@
 package com.inbakumar.finance.app.data
 
+import com.inbakumar.finance.core.period.FinMonth
+
 import com.inbakumar.finance.core.dedupe.DuplicateDetector
 import com.inbakumar.finance.core.model.BillReminder
 import com.inbakumar.finance.core.model.CategoryDef
@@ -22,8 +24,26 @@ const val ORIGIN_SMS = "sms"
 /** Review pairs of an SMS spend and a imported row it may be (card digits missing on one side). */
 const val ORIGIN_SMS_IMPORT = "sms-import"
 
-/** Kinds that count as spending, stored by name in the database. */
-val SPEND_KINDS: List<String> = TxnKind.entries.filter { it.isSpend }.map { it.name }
+/**
+ * Don's choices in Settings that change how every total is counted. Loaded from AppSettings when
+ * the app starts and whenever he changes one; read by every query below.
+ */
+object Period {
+    /** Day the spending month starts on, 1 to 28. */
+    @Volatile var startDay: Int = 1
+
+    /** Complete months the "average" is taken over: 3, 6 or 12. */
+    @Volatile var averageMonths: Int = 6
+
+    /** Cash taken out at an ATM counts as spending. */
+    @Volatile var cashIsSpend: Boolean = false
+}
+
+private val BASE_SPEND_KINDS: List<String> = TxnKind.entries.filter { it.isSpend }.map { it.name }
+private val SPEND_KINDS_WITH_CASH: List<String> = BASE_SPEND_KINDS + TxnKind.ATM.name
+
+/** Kinds that count as spending, stored by name in the database. ATM withdrawals count when Don says so. */
+val SPEND_KINDS: List<String> get() = if (Period.cashIsSpend) SPEND_KINDS_WITH_CASH else BASE_SPEND_KINDS
 
 /** Money in for the Aagaaru meter: salary and other credits, refunds and cashback. Card bill payments and transfers are not. */
 val MONEY_IN_KINDS: List<String> = listOf(TxnKind.INCOME, TxnKind.REFUND, TxnKind.CASHBACK).map { it.name }
@@ -76,19 +96,22 @@ fun BillReminder.toEntity(origin: String) = BillReminderEntity(
 
 fun CategoryDef.toEntity() = CategoryEntity(name = name, iconKey = iconKey)
 
-/** Start (inclusive) and end (exclusive) of the calendar month that holds [now], in [zone]. */
-fun monthRange(now: Instant, zone: ZoneId): Pair<Long, Long> {
-    val start = ZonedDateTime.ofInstant(now, zone).toLocalDate().withDayOfMonth(1).atStartOfDay(zone)
-    return start.toInstant().toEpochMilli() to start.plusMonths(1).toInstant().toEpochMilli()
-}
+/** Start (inclusive) and end (exclusive) of the spending month that holds [now], in [zone]. */
+fun monthRange(now: Instant, zone: ZoneId): Pair<Long, Long> =
+    FinMonth.bounds(FinMonth.of(ZonedDateTime.ofInstant(now, zone).toLocalDate(), Period.startDay), zone, Period.startDay)
+
+/** Start (inclusive) and end (exclusive) of [month]'s spending period. */
+fun monthBounds(month: YearMonth, zone: ZoneId): Pair<Long, Long> = FinMonth.bounds(month, zone, Period.startDay)
+
+/** The spending month today falls in. */
+fun currentMonth(zone: ZoneId): YearMonth = FinMonth.of(java.time.LocalDate.now(zone), Period.startDay)
 
 /**
  * The time span a report on [month] needs: from the start of the month [lookbackMonths] before it
  * (for "typical") to the start of the month after. Start inclusive, end exclusive.
  */
 fun reportRange(month: YearMonth, zone: ZoneId, lookbackMonths: Int = 6): Pair<Long, Long> =
-    month.minusMonths(lookbackMonths.toLong()).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli() to
-        month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    monthBounds(month.minusMonths(lookbackMonths.toLong()), zone).first to monthBounds(month, zone).second
 
 /**
  * Turns the detector's pairs into rows that point at saved transactions. [idsBySourceRow] maps each

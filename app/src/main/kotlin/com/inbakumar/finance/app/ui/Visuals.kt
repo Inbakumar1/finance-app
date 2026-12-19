@@ -205,7 +205,7 @@ fun KuralLine(modifier: Modifier = Modifier) {
         }
         Text(
             "ஆகாறு அளவிட்டி தாயினும் கேடில்லை\nபோகாறு அகலாக் கடை",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = NotoTamil, fontFeatureSettings = null),
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(

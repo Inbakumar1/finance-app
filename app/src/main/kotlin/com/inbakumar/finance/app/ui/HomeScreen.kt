@@ -68,20 +68,29 @@ fun HomeScreen(
     onSmsSettings: () -> Unit = {},
     smsNotUnderstood: Int = 0,
     onOpenSms: () -> Unit = {},
+    onFixHealth: (String) -> Unit = {},
+    setupDone: Int = 0,
+    setupTotal: Int = 0,
+    showSetup: Boolean = false,
+    onSetup: () -> Unit = {},
+    onClassify: () -> Unit = {},
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { Spacer(Modifier.height(4.dp)) }
+        if (state.health.isNotEmpty() && !state.loading) item { HealthBanner(state.health, onFixHealth) }
         if (!smsCanRead && !state.loading && state.error == null) item { SmsTurnOnCard(onTurnOnSms, onSmsSettings) }
+        if (showSetup && setupTotal > 0 && setupDone < setupTotal && !state.loading) item { SetupCard(setupDone, setupTotal, onSetup) }
         when {
             state.error != null -> item { Group { GroupRow(state.error, "", divider = false) } }
             state.loading -> item { Group { GroupRow("Opening your data…", "", divider = false) } }
-            state.transactionCount == 0 -> item { EmptyHome(onImport) }
+            state.transactionCount == 0 -> item { EmptyHome(onImport, onSetup) }
             else -> {
                 if (state.moneyInPaise > 0 || state.monthSpendPaise > 0) item { MeterCard(state) }
                 item { ExpensesCard(state, onViewCharts) }
+                state.split?.let { split -> if (split.totalPaise > 0) item { SplitCard(split, onClassify) } }
                 item { BudgetsCard(state, onManageBudgets) }
                 item { LatestCard(state, zone, onViewTransactions, onOpenTransaction) }
                 item { TilesRow(state, onCash, onAccounts) }
@@ -96,17 +105,18 @@ fun HomeScreen(
 }
 
 @Composable
-private fun EmptyHome(onImport: () -> Unit) {
+private fun EmptyHome(onImport: () -> Unit, onStartFromSms: () -> Unit) {
     Group {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             BrandTile(48.dp)
             Text("No transactions yet", style = MaterialTheme.typography.titleSmall)
             Text(
-                "Import your backup file to fill Home with your spending, budgets and bills. " +
-                    "It stays on this phone, encrypted.",
+                "Start from your bank SMS, or import your backup file, to fill Home with your spending, budgets and bills. " +
+                    "Everything stays on this phone, encrypted.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Button(onClick = onImport) { Text("Import backup file") }
+            androidx.compose.material3.OutlinedButton(onClick = onStartFromSms) { Text("Start from bank SMS") }
         }
     }
 }
@@ -143,7 +153,8 @@ private fun HomeCard(
 }
 
 private fun monthName(state: HomeState): String =
-    state.month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + state.month.year
+    state.month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + state.month.year +
+        (state.periodLabel?.let { " ($it)" } ?: "")
 
 /** Three-letter month names for the trend chart. */
 fun trendLabels(months: List<java.time.YearMonth>): List<String> =

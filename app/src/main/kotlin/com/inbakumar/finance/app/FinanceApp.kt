@@ -14,6 +14,7 @@ class FinanceApp : Application() {
     override fun onCreate() {
         super.onCreate()
         crashLog.install()
+        com.inbakumar.finance.app.settings.AppSettings(this).applyPeriod()
         BudgetCheckWorker.schedule(this)
         com.inbakumar.finance.app.ilakya.IlakyaWorker.schedule(this)
         com.inbakumar.finance.app.datasafety.BackupWorker.schedule(this)

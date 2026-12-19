@@ -109,8 +109,10 @@ class BackupCsvImporter(private val zone: ZoneId = ZoneId.of("Asia/Kolkata")) {
                         time = parseTime(f("time_in_millis"), f("date")),
                     )
                 }
-                mapping == "6" && f("category").isNotEmpty() -> {
-                    categories += CategoryDef(f("category"), f("amount").ifEmpty { null })
+                // The backup file's category list puts the name in "note", its colour in "category" and its
+                // icon in "amount". Reading "category" as the name made colour codes into categories.
+                mapping == "6" && categoryListName(f("note"), f("category")) != null -> {
+                    categories += CategoryDef(categoryListName(f("note"), f("category"))!!, f("amount").ifEmpty { null })
                 }
                 else -> report.other++
             }
@@ -133,6 +135,18 @@ class BackupCsvImporter(private val zone: ZoneId = ZoneId.of("Asia/Kolkata")) {
     }
 
     companion object {
+        private val COLOUR_CODE = Regex("""-?\d+|sBGColor\d*|CategoryColor\w*""")
+
+        /** True for the backup file's colour values ("-11534436", "sBGColor16", "CategoryColorBills"), never a name. */
+        fun isColourCode(text: String): Boolean = COLOUR_CODE.matches(text.trim())
+
+        /** The category's name from a category-list row: the note, or the old layout's category column. */
+        fun categoryListName(note: String, category: String): String? = when {
+            note.isNotBlank() && !isColourCode(note) -> note.trim()
+            category.isNotBlank() && !isColourCode(category) -> category.trim()
+            else -> null
+        }
+
         private val REQUIRED = listOf("date", "note", "category", "amount", "account", "type", "mapping_code", "time_in_millis")
 
         /** The other app writes 0 for unknown times, which shows as 1970. Anything before 2000 is treated as missing. */

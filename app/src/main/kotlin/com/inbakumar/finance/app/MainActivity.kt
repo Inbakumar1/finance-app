@@ -28,6 +28,24 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.automirrored.rounded.CompareArrows
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.runtime.mutableIntStateOf
+import com.inbakumar.finance.app.ui.CompareScreen
+import com.inbakumar.finance.app.ui.DeviceSetup
+import com.inbakumar.finance.app.ui.Group
+import com.inbakumar.finance.app.ui.GroupRow
+import com.inbakumar.finance.app.ui.MoreItem
+import com.inbakumar.finance.app.ui.MoreScreen
+import com.inbakumar.finance.app.ui.PlanSwitch
+import com.inbakumar.finance.app.ui.SearchFilters
+import com.inbakumar.finance.app.ui.SearchFiltersSheet
+import com.inbakumar.finance.app.ui.SetupScreen
+import com.inbakumar.finance.app.ui.SetupStep
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -289,6 +307,7 @@ class MainActivity : FragmentActivity() {
                         zone, onChooseFile = ::chooseBackupFile, onAskSms = ::askSmsPermission, onSmsSettings = ::openAppSettings,
                         onPickFolder = ::chooseIlakyaFolder, onStopSharing = ::stopSharingWithIlakya,
                         backup = backupActions(),
+                        beforeLeaving = { lockState.onPickerOpened(System.currentTimeMillis()) },
                     )
                     crashReport.value?.let { report ->
                         CrashReportDialog(
@@ -347,9 +366,15 @@ private fun CrashReportDialog(report: String, onCopy: () -> Unit, onLater: () ->
 private enum class Route(val menuLabel: String?) {
     HOME("Home"), EXPENSES("Expenses"), TRANSACTIONS("Transactions"), BUDGETS("Budgets"), BILLS("Bills"),
     ACCOUNTS("Accounts"), BEST_CARD("Best card to use"), SUBSCRIPTIONS("Subscriptions"), CATEGORIES("Categories"),
-    REPORT("Monthly report"), REVIEW("Review duplicates"), SMS("Bank SMS"), IMPORT("Import backup"), SETTINGS("Settings"),
-    CATEGORY(null), ADD(null),
+    REPORT("Monthly report"), REVIEW("Review duplicates"), COMPARE("Compare with another app"), SMS("Bank SMS"),
+    IMPORT("Import backup"), SETUP("Setup checklist"), SETTINGS("Settings"),
+    CATEGORY(null), ADD(null), PLAN(null), CARDS(null), MORE(null),
 }
+
+/** The five tabs at the bottom (sheet row 26): Home, Spends, Plan (budgets and bills), Cards, More. */
+private val TABS = listOf(
+    Route.HOME to "Home", Route.TRANSACTIONS to "Spends", Route.PLAN to "Plan", Route.CARDS to "Cards", Route.MORE to "More",
+)
 
 private val defaultCategories = listOf("Food", "Groceries", "Fuel", "Health", "Shopping", "Travel", "Bills", "Misc")
 
@@ -363,8 +388,10 @@ private fun MainContent(
     onPickFolder: () -> Unit,
     onStopSharing: () -> Unit,
     backup: com.inbakumar.finance.app.ui.BackupActions = com.inbakumar.finance.app.ui.BackupActions(),
+    beforeLeaving: () -> Unit = {},
 ) {
     val vm: FinanceViewModel = viewModel()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val today by vm.today.collectAsStateWithLifecycle()
     val home by vm.home.collectAsStateWithLifecycle()
     val importUi by vm.importUi.collectAsStateWithLifecycle()
@@ -381,8 +408,22 @@ private fun MainContent(
     val sms by vm.sms.collectAsStateWithLifecycle()
     val bestCard by vm.bestCard.collectAsStateWithLifecycle()
     val subscriptions by vm.subscriptions.collectAsStateWithLifecycle()
-    val settings by vm.settings.collectAsStateWithLifecycle()
+    val settings by vm.settingsWithRules.collectAsStateWithLifecycle()
     val pastTagNotes by vm.pastTagNotes.collectAsStateWithLifecycle()
+    val categoryUses by vm.categoryUses.collectAsStateWithLifecycle()
+    val comparison by vm.comparison.collectAsStateWithLifecycle()
+    val smsReadingNow by vm.smsReadingNow.collectAsStateWithLifecycle()
+    var planBills by rememberSaveable { mutableStateOf(false) }
+    var showFilters by remember { mutableStateOf(false) }
+    // Phone settings can change while Aagaaru is in the background: look again on every return.
+    var resumed by remember { mutableIntStateOf(0) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        resumed++
+        onPauseOrDispose { }
+    }
+    val askNotify = androidx.activity.compose.rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { resumed++ }
 
     // The back stack, saved as names so it survives rotation: "HOME,EXPENSES,CATEGORY".
     var stackText by rememberSaveable { mutableStateOf(Route.HOME.name) }
@@ -391,6 +432,28 @@ private fun MainContent(
     fun go(to: Route) { stackText = (stack + to).joinToString(",") { it.name } }
     fun goFromMenu(to: Route) { stackText = if (to == Route.HOME) Route.HOME.name else "HOME," + to.name }
     fun back() { if (stack.size > 1) stackText = stack.dropLast(1).joinToString(",") { it.name } }
+
+    val setupSteps = remember(resumed, settings, sms.canRead) {
+        listOf(
+            SetupStep("App lock", "Fingerprint or phone PIN when Aagaaru opens", settings.appLockOn, "Turn on") { vm.setAppLock(true) },
+            SetupStep("Bank SMS", "Spends are added from bank SMS on this phone", sms.canRead, "Allow", onAskSms),
+            SetupStep("Notifications", "Budget alerts and bill reminders", DeviceSetup.notificationsAllowed(context), "Allow") {
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    beforeLeaving()
+                    askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            },
+            SetupStep("Run in the background", "No battery limits, so SMS and Ilakya files aren't late", DeviceSetup.batteryUnrestricted(context), "Allow") {
+                beforeLeaving()
+                DeviceSetup.askBatteryUnrestricted(context)
+            },
+            SetupStep(
+                "Backup", "A password and a folder for the weekly backup",
+                settings.backupFolderName != null && settings.backupPasswordSet, "Set up",
+            ) { stackText = "HOME," + Route.SETTINGS.name },
+            SetupStep("Ilakya folder", "Where the morning summary for Ilakya is written", settings.folderName != null, "Choose", onPickFolder),
+        )
+    }
 
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -408,7 +471,10 @@ private fun MainContent(
             }
         }
     }
-    val categoryNames = categories.rows.map { it.name }.ifEmpty { defaultCategories }
+    // The category picker lists the most used first (#72), then A to Z.
+    val categoryNames = categories.rows.map { it.name }
+        .sortedWith(compareByDescending<String> { categoryUses[it] ?: 0 }.thenBy { it.lowercase() })
+        .ifEmpty { defaultCategories }
 
     LaunchedEffect(notice) {
         notice?.let { snackbar.showSnackbar(it); vm.noticeShown() }
@@ -418,6 +484,7 @@ private fun MainContent(
             Route.BEST_CARD -> vm.openBestCard()
             Route.SUBSCRIPTIONS -> vm.loadSubscriptions()
             Route.ADD -> vm.loadTagNotes()
+            Route.COMPARE -> vm.loadComparison()
             else -> {}
         }
         fabVisible.value = true
@@ -500,6 +567,10 @@ private fun MainContent(
                         if (route == Route.HOME || route == Route.EXPENSES) {
                             IconButton(onClick = { go(Route.TRANSACTIONS) }) { Icon(Icons.Rounded.Search, contentDescription = "Search transactions") }
                         }
+                        // On Transactions the + sits up here, so it never covers a row's amount (#75).
+                        if (route == Route.TRANSACTIONS && home.transactionCount > 0) {
+                            IconButton(onClick = { go(Route.ADD) }) { Icon(Icons.Rounded.Add, contentDescription = "Add a spend") }
+                        }
                         if (route != Route.HOME) {
                             IconButton(onClick = { scope.launch { drawer.open() } }) {
                                 Icon(Icons.Rounded.Menu, contentDescription = "Open menu")
@@ -509,8 +580,22 @@ private fun MainContent(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 )
             },
+            bottomBar = {
+                if (TABS.any { it.first == route }) {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                        TABS.forEach { (r, label) ->
+                            NavigationBarItem(
+                                selected = route == r,
+                                onClick = { goFromMenu(r) },
+                                icon = { Icon(tabIcon(r), contentDescription = null) },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                }
+            },
             floatingActionButton = {
-                val showAdd = route in setOf(Route.HOME, Route.TRANSACTIONS, Route.EXPENSES, Route.CATEGORY) && home.transactionCount > 0
+                val showAdd = route in setOf(Route.HOME, Route.EXPENSES, Route.CATEGORY) && home.transactionCount > 0
                 AnimatedVisibility(visible = showAdd && fabVisible.value, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
                     FloatingActionButton(
                         onClick = { go(Route.ADD) },
@@ -541,6 +626,12 @@ private fun MainContent(
                     onSmsSettings = onSmsSettings,
                     smsNotUnderstood = sms.notUnderstood.size,
                     onOpenSms = { go(Route.SMS) },
+                    onFixHealth = { where -> go(if (where == "setup") Route.SETUP else Route.SETTINGS) },
+                    setupDone = setupSteps.count { it.done },
+                    setupTotal = setupSteps.size,
+                    showSetup = !settings.setupDismissed,
+                    onSetup = { go(Route.SETUP) },
+                    onClassify = { go(Route.CATEGORIES) },
                 )
                 Route.EXPENSES -> ExpensesScreen(
                     state = expenses,
@@ -565,6 +656,8 @@ private fun MainContent(
                     modifier = m,
                     onQuick = vm::setQuickFilter,
                     onKinds = vm::setKindFilter,
+                    onFilters = { showFilters = true },
+                    onClearFilters = { vm.setSearchFilters(SearchFilters()) },
                 )
                 Route.BUDGETS -> BudgetsScreen(
                     state = budgets,
@@ -592,6 +685,7 @@ private fun MainContent(
                     onAdd = vm::addCategory,
                     onCounted = vm::setCategoryCounted,
                     modifier = m,
+                    onRegularity = vm::setCategoryRegularity,
                 )
                 Route.REPORT -> ReportScreen(
                     state = report,
@@ -637,6 +731,12 @@ private fun MainContent(
                     onTheme = vm::setTheme,
                     onFade = vm::setFadeNonSpend,
                     backup = backup,
+                    onMonthStart = vm::setMonthStartDay,
+                    onAverage = vm::setAverageMonths,
+                    onCash = vm::setCashIsSpend,
+                    onRemoveOwnPayee = vm::removeOwnPayee,
+                    onRemoveShopRule = vm::removeShopRule,
+                    onSetup = { go(Route.SETUP) },
                 )
                 Route.ADD -> AddTransactionScreen(
                     categories = categoryNames,
@@ -648,6 +748,54 @@ private fun MainContent(
                     },
                     onManageCategories = { go(Route.CATEGORIES) },
                     onAddCategory = vm::addCategory,
+                    modifier = m,
+                )
+                Route.PLAN -> Column(m.fillMaxSize()) {
+                    PlanSwitch(planBills) { planBills = it }
+                    if (planBills) {
+                        BillsScreen(
+                            state = bills, zone = zone, hasTransactions = today.transactionCount > 0, onPaid = vm::markBillPaid,
+                            onUndoPaid = vm::undoBillPaid, onSave = vm::saveBill, onStop = vm::stopBill, onResume = vm::resumeBill,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        BudgetsScreen(
+                            state = budgets, hasTransactions = today.transactionCount > 0, onSuggest = vm::suggestBudgets,
+                            onSave = vm::setBudget, onRemove = vm::removeBudget, modifier = Modifier.weight(1f), onSetMonthly = vm::setMonthlyBudget,
+                        )
+                    }
+                }
+                Route.CARDS -> Column(m.fillMaxSize()) {
+                    Group {
+                        GroupRow("Best card to use", "Open", subtitle = "Which card earns most where you pay", divider = false, onClick = { go(Route.BEST_CARD) })
+                    }
+                    AccountsScreen(accounts, zone, modifier = Modifier.weight(1f))
+                }
+                Route.MORE -> MoreScreen(
+                    items = listOf(
+                        MoreItem("Expenses", "Charts by category", Icons.Rounded.PieChart, 0) { go(Route.EXPENSES) },
+                        MoreItem("Categories", "Counted in reports, Regular or Exceptional", Icons.Rounded.Category, 0) { go(Route.CATEGORIES) },
+                        MoreItem("Monthly report", "What went wrong this month", Icons.Rounded.Insights, 0) { go(Route.REPORT) },
+                        MoreItem("Subscriptions", null, Icons.Rounded.Autorenew, 0) { go(Route.SUBSCRIPTIONS) },
+                        MoreItem("Review duplicates", null, Icons.Rounded.ContentCopy, home.pendingDuplicates) { go(Route.REVIEW) },
+                        MoreItem("Compare with another app", "Each month in both apps", Icons.AutoMirrored.Rounded.CompareArrows, 0) { go(Route.COMPARE) },
+                        MoreItem("Bank SMS", null, Icons.Rounded.Sms, sms.notUnderstood.size) { go(Route.SMS) },
+                        MoreItem("Import backup", null, Icons.Rounded.FileOpen, 0) { go(Route.IMPORT) },
+                        MoreItem("Setup checklist", "${setupSteps.count { it.done }} of ${setupSteps.size} done", Icons.Rounded.TaskAlt, 0) { go(Route.SETUP) },
+                        MoreItem("Settings", null, Icons.Rounded.Settings, 0) { go(Route.SETTINGS) },
+                    ),
+                    modifier = m,
+                )
+                Route.COMPARE -> CompareScreen(
+                    state = comparison, zone = zone, onMonth = vm::selectComparisonMonth, onOpen = { openTransaction = it }, modifier = m,
+                )
+                Route.SETUP -> SetupScreen(
+                    steps = setupSteps,
+                    smsCanRead = sms.canRead,
+                    smsReading = smsReadingNow,
+                    onStartFromSms = vm::startFromSms,
+                    onVivoAutostart = if (DeviceSetup.isVivo) ({ beforeLeaving(); DeviceSetup.openAutostart(context) }) else null,
+                    onClose = { vm.dismissSetup(); back() },
                     modifier = m,
                 )
                 Route.IMPORT -> ImportScreen(
@@ -671,6 +819,18 @@ private fun MainContent(
             onDelete = { vm.deleteSpend(t.id); openTransaction = null },
             onDismiss = { openTransaction = null },
             onEdit = { editingTransaction = t; openTransaction = null },
+            regularity = transactions.regularity[t.id] ?: com.inbakumar.finance.core.classify.Regularity.from(t.regularityOwn),
+            onRegularity = { r, wholeShop -> vm.setRegularity(t, r, wholeShop); openTransaction = null },
+            onOwnPayee = { vm.markOwnPayee(t); openTransaction = null },
+        )
+    }
+    if (showFilters) {
+        SearchFiltersSheet(
+            current = transactions.filters,
+            cards = accounts.rows.mapNotNull { it.accountLast4 }.distinct(),
+            categories = categoryNames,
+            onApply = { vm.setSearchFilters(it); showFilters = false },
+            onDismiss = { showFilters = false },
         )
     }
     editingTransaction?.let { t ->
@@ -704,4 +864,17 @@ private fun menuIcon(r: Route): ImageVector = when (r) {
     Route.SETTINGS -> Icons.Rounded.Settings
     Route.CATEGORY -> Icons.Rounded.Category
     Route.ADD -> Icons.Rounded.Add
+    Route.COMPARE -> Icons.AutoMirrored.Rounded.CompareArrows
+    Route.SETUP -> Icons.Rounded.TaskAlt
+    Route.PLAN -> Icons.Rounded.Savings
+    Route.CARDS -> Icons.Rounded.CreditCard
+    Route.MORE -> Icons.Rounded.MoreHoriz
+}
+
+private fun tabIcon(r: Route): ImageVector = when (r) {
+    Route.HOME -> Icons.Rounded.Home
+    Route.TRANSACTIONS -> Icons.Rounded.SwapVert
+    Route.PLAN -> Icons.Rounded.Savings
+    Route.CARDS -> Icons.Rounded.CreditCard
+    else -> Icons.Rounded.MoreHoriz
 }

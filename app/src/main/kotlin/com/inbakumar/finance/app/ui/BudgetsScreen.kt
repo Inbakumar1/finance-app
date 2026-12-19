@@ -97,7 +97,7 @@ fun BudgetsScreen(
                                 "I can set one for each category you spend on most months, at what a typical " +
                                     "month cost you over the last 6. You can change any of them."
                             } else {
-                                "Import your backup file first, so budgets can be set from your history."
+                                "Start from your bank SMS or import your backup file first, so budgets can be set from your history."
                             },
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

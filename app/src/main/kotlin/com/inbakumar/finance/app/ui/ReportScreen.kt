@@ -49,7 +49,7 @@ fun ReportScreen(
     LazyColumn(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { LargeTitle("What went wrong") }
         if (!hasTransactions) {
-            item { Note("Import your backup file first, and this will explain each month's spending.") }
+            item { Note("Start from your bank SMS or import your backup file, and this will explain each month's spending.") }
             return@LazyColumn
         }
         val month = state.month
@@ -136,7 +136,7 @@ private fun reportItems(scope: androidx.compose.foundation.lazy.LazyListScope, r
 
 @Composable
 private fun MonthSwitcher(month: YearMonth, earliest: YearMonth?, onMonth: (YearMonth) -> Unit) {
-    val current = YearMonth.now()
+    val current = com.inbakumar.finance.app.data.currentMonth(java.time.ZoneId.of("Asia/Kolkata"))
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

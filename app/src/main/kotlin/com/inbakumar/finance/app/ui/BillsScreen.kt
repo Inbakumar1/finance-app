@@ -110,7 +110,7 @@ fun BillsScreen(
                             if (hasTransactions) {
                                 "Import your backup file again to pick up your card and other bills, or add one yourself."
                             } else {
-                                "Import your backup file to find your card and other bills, or add one yourself."
+                                "Add a bill yourself, or import your backup file to find your card and other bills."
                             },
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

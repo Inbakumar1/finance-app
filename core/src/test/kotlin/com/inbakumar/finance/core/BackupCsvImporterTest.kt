@@ -84,4 +84,16 @@ class BackupCsvImporterTest {
         assertEquals("₹1,00,00,000.00", Money.format(1_000_000_000))
         assertEquals("-₹2,500.00", Money.format(-250_000))
     }
+
+    @Test fun `category list takes the name from note, never the colour code`() {
+        val c = result.categories.single()
+        assertEquals("Food", c.name)
+        assertEquals("ICONLIB63", c.iconKey)
+        assertTrue(BackupCsvImporter.isColourCode("-11534436"))
+        assertTrue(BackupCsvImporter.isColourCode("sBGColor16"))
+        assertTrue(BackupCsvImporter.isColourCode("CategoryColorBills"))
+        assertEquals(null, BackupCsvImporter.categoryListName("", "-18331"))
+        assertEquals("Gift", BackupCsvImporter.categoryListName("Gift", "-14423041"))
+        assertEquals("Food", BackupCsvImporter.categoryListName("", "Food"))
+    }
 }

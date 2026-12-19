@@ -1,6 +1,7 @@
 package com.inbakumar.finance.core.insights
 
-import java.time.Instant
+import com.inbakumar.finance.core.period.FinMonth
+
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -21,12 +22,12 @@ object Insights {
     const val OTHER = "Other"
 
     /** Totals for the [count] months ending with [last], oldest first, months without spends as 0. */
-    fun monthlyTotals(points: List<SpendPoint>, last: YearMonth, count: Int, zone: ZoneId): List<MonthTotal> {
+    fun monthlyTotals(points: List<SpendPoint>, last: YearMonth, count: Int, zone: ZoneId, startDay: Int = 1): List<MonthTotal> {
         require(count > 0) { "count must be positive" }
         val first = last.minusMonths((count - 1).toLong())
         val sums = HashMap<YearMonth, Long>()
         for (p in points) {
-            val m = YearMonth.from(Instant.ofEpochMilli(p.timeMillis).atZone(zone))
+            val m = FinMonth.of(p.timeMillis, zone, startDay)
             if (m.isBefore(first) || m.isAfter(last)) continue
             sums[m] = (sums[m] ?: 0L) + p.amountPaise
         }
@@ -42,6 +43,15 @@ object Insights {
         return if (done.isEmpty()) 0L else done.sumOf { it.totalPaise } / done.size
     }
 
+    /**
+     * The average of the last [months] complete months before [current] that had any spend
+     * (Settings > Average duration: 3, 6 or 12). Empty months are left out, as above.
+     */
+    fun averageOfLast(totals: List<MonthTotal>, current: YearMonth, months: Int): Long {
+        val done = totals.filter { it.month.isBefore(current) && !it.month.isBefore(current.minusMonths(months.toLong())) && it.totalPaise > 0 }
+        return if (done.isEmpty()) 0L else done.sumOf { it.totalPaise } / done.size
+    }
+
     /** [value] as a whole percent of [base], or null when there is no base. */
     fun percentOf(value: Long, base: Long): Int? = if (base <= 0) null else ((value * 100 + base / 2) / base).toInt()
 
@@ -49,10 +59,10 @@ object Insights {
      * What can still be spent per day for the rest of the month, today included, to stay within
      * [budgetPaise]. Zero once the budget is used up.
      */
-    fun safePerDay(budgetPaise: Long, spentPaise: Long, today: LocalDate): Long {
+    fun safePerDay(budgetPaise: Long, spentPaise: Long, today: LocalDate, startDay: Int = 1): Long {
         val left = budgetPaise - spentPaise
         if (left <= 0) return 0L
-        val daysLeft = today.lengthOfMonth() - today.dayOfMonth + 1
+        val daysLeft = FinMonth.daysLeft(today, startDay)
         return left / daysLeft
     }
 

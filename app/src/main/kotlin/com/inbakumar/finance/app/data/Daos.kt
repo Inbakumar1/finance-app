@@ -16,6 +16,16 @@ const val COUNTED_ONLY =
 /** A spend's category as budgets and charts name it. */
 const val CATEGORY_OR_UNCATEGORISED = "COALESCE(NULLIF(TRIM(category), ''), 'Uncategorised')"
 
+/**
+ * A spend's Regular/Exceptional class: Don's own choice, then the shop's rule, then the category's,
+ * else Unclassified. Matches Regularity.resolve in core.
+ */
+const val REGULARITY_SQL =
+    "COALESCE(transactions.regularityOwn, " +
+        "(SELECT r.regularity FROM class_rules r WHERE r.merchantKey = LOWER(TRIM(transactions.merchant))), " +
+        "(SELECT c.regularity FROM categories c WHERE c.name = COALESCE(NULLIF(TRIM(transactions.category), ''), 'Uncategorised')), " +
+        "'UNCLASSIFIED')"
+
 @Dao
 interface TransactionDao {
     @Query("SELECT note FROM transactions WHERE note LIKE '%#%' ORDER BY timeMillis DESC LIMIT :limit")
@@ -92,14 +102,86 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE excluded = 0 AND timeMillis >= :fromMillis AND timeMillis < :toMillis ORDER BY timeMillis")
     suspend fun exportBetween(fromMillis: Long, toMillis: Long): List<TransactionEntity>
 
-    /** Finds rows by merchant, category, note or bank, newest first. */
+    /**
+     * Finds rows across all of Don's history, newest first: by merchant, category, note or bank
+     * (blank [text] matches all), within the dates, card, category and amount he filtered on.
+     * A null filter is left out.
+     */
     @Query(
-        "SELECT * FROM transactions WHERE excluded = 0 AND kind != 'BILL' AND (" +
+        "SELECT * FROM transactions WHERE excluded = 0 AND kind != 'BILL' AND (:text = '' OR " +
             "merchant LIKE '%' || :text || '%' OR category LIKE '%' || :text || '%' OR " +
             "note LIKE '%' || :text || '%' OR bank LIKE '%' || :text || '%') " +
+            "AND (:fromMillis IS NULL OR timeMillis >= :fromMillis) AND (:toMillis IS NULL OR timeMillis < :toMillis) " +
+            "AND (:last4 IS NULL OR accountLast4 = :last4) " +
+            "AND (:category IS NULL OR " + CATEGORY_OR_UNCATEGORISED + " = :category) " +
+            "AND (:minPaise IS NULL OR amountPaise >= :minPaise) AND (:maxPaise IS NULL OR amountPaise <= :maxPaise) " +
             "ORDER BY timeMillis DESC LIMIT :limit",
     )
-    fun search(text: String, limit: Int): Flow<List<TransactionEntity>>
+    fun search(
+        text: String,
+        fromMillis: Long?,
+        toMillis: Long?,
+        last4: String?,
+        category: String?,
+        minPaise: Long?,
+        maxPaise: Long?,
+        limit: Int,
+    ): Flow<List<TransactionEntity>>
+
+    /** Each category with how many entries use it, for the picker's most-used-first order. */
+    @Query(
+        "SELECT TRIM(category) AS category, COUNT(*) AS uses FROM transactions WHERE excluded = 0 " +
+            "AND category IS NOT NULL AND TRIM(category) != '' GROUP BY TRIM(category)",
+    )
+    fun categoryUses(): Flow<List<CategoryUse>>
+
+    /** One month's counted spends by Regular/Exceptional class. */
+    @Query(
+        "SELECT " + REGULARITY_SQL + " AS regularity, SUM(amountPaise) AS totalPaise, COUNT(*) AS count FROM transactions " +
+            "WHERE excluded = 0 AND kind IN (:spendKinds) AND timeMillis >= :fromMillis AND timeMillis < :toMillis" + COUNTED_ONLY +
+            "GROUP BY 1",
+    )
+    fun classTotals(spendKinds: List<String>, fromMillis: Long, toMillis: Long): Flow<List<ClassTotal>>
+
+    @Query("UPDATE transactions SET regularityOwn = :regularity WHERE id = :id")
+    suspend fun setRegularityOwn(id: Long, regularity: String?)
+
+    /** Spends paid to a payee Don marked as his own or family's become transfers. Returns how many changed. */
+    @Query(
+        "UPDATE transactions SET kind = 'TRANSFER' WHERE kind IN (:spendKinds) AND (" +
+            "(merchant IS NOT NULL AND LOWER(TRIM(merchant)) IN (SELECT payeeKey FROM payee_rules))" +
+            ")",
+    )
+    suspend fun applyPayeeRules(spendKinds: List<String>): Int
+
+    /**
+     * An SMS spend of the same amount, within the duplicate window, from another of Don's accounts:
+     * when money comes in to one account just as it left another, that was a transfer between them.
+     */
+    @Query(
+        "SELECT id FROM transactions WHERE origin = 'sms' AND amountPaise = :amountPaise AND kind IN (:spendKinds) " +
+            "AND timeMillis BETWEEN :timeMillis - $DUPLICATE_WINDOW_MS AND :timeMillis + $DUPLICATE_WINDOW_MS " +
+            "AND accountLast4 IS NOT NULL AND accountLast4 != :last4 LIMIT 1",
+    )
+    suspend fun spendFromOtherAccount(amountPaise: Long, spendKinds: List<String>, timeMillis: Long, last4: String): Long?
+
+    @Query("UPDATE transactions SET kind = 'TRANSFER' WHERE id = :id")
+    suspend fun markTransfer(id: Long)
+
+    /** The last digits of every card and account Don's entries name: his own accounts. */
+    @Query("SELECT DISTINCT accountLast4 FROM transactions WHERE accountLast4 IS NOT NULL AND LENGTH(accountLast4) >= 3")
+    suspend fun ownLast4(): List<String>
+
+    /** Spends over a span for the app comparison, every origin, with their state. */
+    @Query(
+        "SELECT * FROM transactions WHERE kind IN (:spendKinds) AND timeMillis >= :fromMillis AND timeMillis < :toMillis " +
+            "ORDER BY timeMillis DESC",
+    )
+    suspend fun allSpendsBetween(spendKinds: List<String>, fromMillis: Long, toMillis: Long): List<TransactionEntity>
+
+    /** When the newest SMS spend or money movement was saved; for the health banner. */
+    @Query("SELECT MAX(timeMillis) FROM transactions WHERE origin = 'sms'")
+    fun latestSmsMillis(): Flow<Long?>
 
     /** One category's spends in a time span, newest first. */
     @Query(
@@ -432,4 +514,31 @@ interface EmailDao {
 
     @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)
     suspend fun insert(row: EmailSeenEntity)
+}
+
+@Dao
+interface RuleDao {
+    @Query("SELECT * FROM class_rules")
+    fun classRules(): Flow<List<ClassRuleEntity>>
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun upsertClassRule(row: ClassRuleEntity)
+
+    @Query("DELETE FROM class_rules WHERE merchantKey = :key")
+    suspend fun deleteClassRule(key: String)
+
+    @Query("UPDATE categories SET regularity = :regularity WHERE name = :name")
+    suspend fun setCategoryRegularity(name: String, regularity: String?)
+
+    @Query("SELECT * FROM payee_rules ORDER BY label COLLATE NOCASE")
+    fun payeeRules(): Flow<List<PayeeRuleEntity>>
+
+    @Query("SELECT * FROM payee_rules")
+    suspend fun payeeRulesNow(): List<PayeeRuleEntity>
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun upsertPayeeRule(row: PayeeRuleEntity)
+
+    @Query("DELETE FROM payee_rules WHERE payeeKey = :key")
+    suspend fun deletePayeeRule(key: String)
 }

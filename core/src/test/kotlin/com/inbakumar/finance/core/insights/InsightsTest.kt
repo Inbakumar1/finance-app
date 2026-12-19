@@ -59,4 +59,12 @@ class InsightsTest {
         assertEquals(listOf(60, 30, 10), s.map { it.percent })
         assertEquals(emptyList<Slice>(), Insights.slices(emptyMap()))
     }
+
+    @Test fun `average takes only the chosen number of complete months`() {
+        val dec = java.time.YearMonth.of(2026, 12)
+        val totals = (12 downTo 0).map { MonthTotal(dec.minusMonths(it.toLong()), (it + 1) * 100L) }
+        // Sep, Oct, Nov: 400, 300, 200
+        assertEquals(300L, Insights.averageOfLast(totals, dec, 3))
+        assertEquals(450L, Insights.averageOfLast(totals, dec, 6))
+    }
 }

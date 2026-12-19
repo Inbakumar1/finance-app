@@ -25,7 +25,7 @@ fun AccountsScreen(state: AccountsState, zone: ZoneId, modifier: Modifier = Modi
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { LargeTitle("Accounts") }
         if (state.rows.isEmpty()) {
-            item { Group { GroupRow("Accounts appear here after you import your backup file.", "", divider = false) } }
+            item { Group { GroupRow("Accounts appear here once bank SMS are read or your backup file is imported.", "", divider = false) } }
         } else {
             item { SectionLabel("Used in the last 90 days") }
             item {

@@ -10,6 +10,7 @@ import com.inbakumar.finance.app.data.MIGRATION_4_5
 import com.inbakumar.finance.app.data.MIGRATION_5_6
 import com.inbakumar.finance.app.data.MIGRATION_6_7
 import com.inbakumar.finance.app.data.MIGRATION_7_8
+import com.inbakumar.finance.app.data.MIGRATION_8_9
 import androidx.sqlite.db.SupportSQLiteDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -137,5 +138,39 @@ class MigrationTest {
         assertEquals(10000000L, db.single("SELECT amountPaise FROM monthly_budget WHERE fromMonth = '2026-12'"))
         db.execSQL("INSERT INTO transaction_edits (spendKey, category, updatedAtMillis, amountPaise, merchant) VALUES ('k', 'Food', 9, 73500, 'Shop')")
         assertEquals(73_500L, db.single("SELECT amountPaise FROM transaction_edits WHERE spendKey = 'k'"))
+    }
+
+    @Test
+    fun version8To9RemovesFakeCategoriesAndFixesAccountTransfers() {
+        helper.createDatabase("m8.db", 8).apply {
+            addSampleRows()
+            // 0.6.0 read the backup file's colour codes as names; a real category and one in use stay.
+            execSQL("INSERT INTO categories (name, iconKey, counted) VALUES ('-11534436', NULL, 1), ('sBGColor16', NULL, 1), " +
+                "('CategoryColorBills', NULL, 1), ('Food', NULL, 1), ('Gift', NULL, 1), ('-42940', NULL, 1)")
+            execSQL("UPDATE transactions SET category = '-42940' WHERE id = 2")
+            // An SMS "spend" whose shop is only a masked account number was a transfer.
+            execSQL(
+                "INSERT INTO transactions (id, sourceRow, timeMillis, amountPaise, currency, kind, rawType, bank, accountLast4, " +
+                    "merchant, note, category, referenceNo, fromSms, origin, excluded) VALUES " +
+                    "(3, 0, 2000, 1200000, 'INR', 'EXPENSE', 'SMS', 'Kotak', '5050', 'X5050', NULL, NULL, NULL, 1, 'sms', 0), " +
+                    "(4, 0, 3000, 30000, 'INR', 'EXPENSE', 'SMS', 'Kotak', '5050', 'SWIGGY', NULL, NULL, NULL, 1, 'sms', 0)",
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m8.db", 9, true, MIGRATION_8_9)
+        assertEquals(4L, db.single("SELECT COUNT(*) FROM transactions"))
+        assertEquals(1L, db.single("SELECT excluded FROM transactions WHERE id = 2"))
+        assertEquals(1L, db.single("SELECT COUNT(*) FROM duplicate_pairs WHERE decision = 'SAME'"))
+        // Gone: the unused colour codes. Kept: real names, and a code a spend still uses.
+        assertEquals(0L, db.single("SELECT COUNT(*) FROM categories WHERE name IN ('-11534436', 'sBGColor16', 'CategoryColorBills')"))
+        assertEquals(3L, db.single("SELECT COUNT(*) FROM categories WHERE name IN ('Food', 'Gift', '-42940')"))
+        assertEquals(1L, db.single("SELECT COUNT(*) FROM transactions WHERE id = 3 AND kind = 'TRANSFER' AND merchant IS NULL"))
+        assertEquals(1L, db.single("SELECT COUNT(*) FROM transactions WHERE id = 4 AND kind = 'EXPENSE' AND merchant = 'SWIGGY'"))
+        // The new tables and columns work.
+        db.execSQL("INSERT INTO payee_rules (payeeKey, label, updatedAtMillis) VALUES ('mom upi', 'Mom UPI', 1)")
+        db.execSQL("INSERT INTO class_rules (merchantKey, regularity, updatedAtMillis) VALUES ('swiggy', 'REGULAR', 1)")
+        db.execSQL("UPDATE transactions SET regularityOwn = 'EXCEPTIONAL' WHERE id = 4")
+        db.execSQL("UPDATE categories SET regularity = 'REGULAR' WHERE name = 'Food'")
+        assertEquals(1L, db.single("SELECT COUNT(*) FROM transactions WHERE regularityOwn = 'EXCEPTIONAL'"))
     }
 }
