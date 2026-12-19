@@ -11,7 +11,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.inbakumar.finance.app.ui.AddTransactionScreen
 import com.inbakumar.finance.app.ui.EditTransactionSheet
-import androidx.compose.runtime.produceState
 import com.inbakumar.finance.app.ui.LocalFadeNonSpend
 import com.inbakumar.finance.app.ui.pickAccounts
 import android.Manifest
@@ -675,7 +674,8 @@ private fun MainContent(
         )
     }
     editingTransaction?.let { t ->
-        val original by produceState<String?>(null, t) { value = vm.originalOf(t) }
+        var original by remember(t) { mutableStateOf<String?>(null) }
+        LaunchedEffect(t) { original = vm.originalOf(t) }
         EditTransactionSheet(
             t = t,
             zone = zone,

@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -129,8 +130,10 @@ class BigImportTest {
         waitFor("found"); scrollAll()
 
         // The + button hides while the list scrolls down; scrolling up brings it back.
-        compose.onRoot().performTouchInput { swipeDown() }
+        // Start the swipe inside the list, below the top bar.
+        compose.onRoot().performTouchInput { swipeDown(startY = height * 0.35f, endY = height * 0.8f) }
         compose.waitForIdle()
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Add a spend").fetchSemanticsNodes().isNotEmpty() }
         // The + button opens Add transaction: pick a type that needs no category, type 250 on the keypad, save.
         compose.onNodeWithContentDescription("Add a spend").performClick()
         waitFor("Add transaction")
