@@ -114,9 +114,10 @@ class BigImportTest {
         compose.onNodeWithText("List").performClick(); compose.waitForIdle(); scrollAll()
 
         menu("Transactions")
-        waitFor("transactions ·", millis = 30_000); scrollAll()
+        waitFor("transactions ·", millis = 30_000)
+        // Search sits at the top of the list, so type before scrolling.
         compose.onNode(hasSetTextAction()).performTextInput("zzq")
-        waitFor("found")
+        waitFor("found"); scrollAll()
 
         // The + button adds a cash spend.
         compose.onNodeWithContentDescription("Add a spend").performClick()
@@ -125,7 +126,8 @@ class BigImportTest {
         waitFor("Spend added")
 
         menu("Bills")
-        waitFor("Add a bill"); scrollAll()
+        // With found bills, "Add a bill" sits below them; the list's first section shows at once.
+        waitFor("COMING UP"); scrollAll()
         menu("Budgets")
         waitFor("Set budgets from history")
         // The button turns on once the screen has counted the imported spends; wait for that.

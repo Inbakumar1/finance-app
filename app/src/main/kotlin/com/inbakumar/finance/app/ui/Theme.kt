@@ -51,8 +51,8 @@ private val LightTokens = AagaaruColors(
     gold = Color(0xFF9C6B2E),
     separator = Color(0xFFE6E0D4),
     categories = listOf(
-        0xFF0E7C7B, 0xFFC8553D, 0xFF4C5FD5, 0xFFD99A1E, 0xFF8E4A9E, 0xFF5E8C31,
-        0xFF2B8CC4, 0xFFC2477A, 0xFF9C6B2E, 0xFF5B6B7A, 0xFFE07A5F, 0xFF2E7D4F,
+        0xFF0E7C7B, 0xFFC8553D, 0xFF4C5FD5, 0xFFD99A1E, 0xFF8E4A9E, 0xFF3E9E5C,
+        0xFF2B8CC4, 0xFFC2477A, 0xFF8D5B3A, 0xFF6B7785, 0xFFE8862F, 0xFF1F3A5F,
     ).map { Color(it) },
 )
 private val DarkTokens = AagaaruColors(
@@ -62,8 +62,8 @@ private val DarkTokens = AagaaruColors(
     gold = Color(0xFFD9AA5E),
     separator = Color(0xFF2C2E33),
     categories = listOf(
-        0xFF4FC1BE, 0xFFEE8A72, 0xFF8C9BFF, 0xFFF2C14E, 0xFFC58AD6, 0xFF9CCB6B,
-        0xFF6EC0F0, 0xFFF08DB5, 0xFFD9AA5E, 0xFFA3B1BF, 0xFFF7A88E, 0xFF6CC28F,
+        0xFF4FC1BE, 0xFFEE8A72, 0xFF8C9BFF, 0xFFF2C14E, 0xFFC58AD6, 0xFF7BD18F,
+        0xFF6EC0F0, 0xFFF08DB5, 0xFFC99572, 0xFFA3B1BF, 0xFFFFAE63, 0xFF8FB3E0,
     ).map { Color(it) },
 )
 
