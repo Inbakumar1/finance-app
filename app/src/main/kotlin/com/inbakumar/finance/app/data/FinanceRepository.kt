@@ -453,7 +453,8 @@ class FinanceRepository(
                         when (val r = SmsParser.parse(sms)) {
                             is SmsResult.Money -> {
                                 val kinds = sameDirection(r.kind)
-                                val duplicate = (r.referenceNo != null && database.transactions().withReference(r.referenceNo) > 0) ||
+                                val ref = r.referenceNo
+                                val duplicate = (ref != null && database.transactions().withReference(ref) > 0) ||
                                     database.transactions().sameMoney(r.amountPaise, kinds, sms.timeMillis, r.last4, r.referenceNo) > 0
                                 if (duplicate) {
                                     duplicates++
