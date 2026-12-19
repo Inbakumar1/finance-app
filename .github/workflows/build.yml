@@ -171,7 +171,8 @@ jobs:
   # replaces that release's file. The repo stays private, so the link needs a GitHub sign-in.
   release:
     needs: [install-build]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    # A commit with [hold] in its message is checked but not released, until Don approves.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && !contains(github.event.head_commit.message, '[hold]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
