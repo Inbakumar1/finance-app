@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -53,14 +54,29 @@ import com.inbakumar.finance.core.insights.Insights
  * category's name, so it never changes between imports; the icon from words in the name.
  */
 
-/** A stable colour for [category] from the 12-colour set; "Other" and "Uncategorised" are grey. */
+/**
+ * Each category's place in Don's category list (A to Z). Neighbouring categories then get
+ * different colours, which a hash of the name can't promise. Set once for the whole app.
+ */
+val LocalCategoryOrder = staticCompositionLocalOf<Map<String, Int>> { emptyMap() }
+
+/**
+ * A stable colour for [category] from the 12-colour set: by its place in the category list, or
+ * from its name when it isn't listed. "Other", "Misc" and "Uncategorised" are grey.
+ */
 @Composable
 @ReadOnlyComposable
 fun categoryColor(category: String): Color {
     val set = aagaaru.categories
-    if (category == Insights.OTHER || category == "Uncategorised") return set[9]
-    return set[Math.floorMod(category.trim().lowercase().hashCode(), set.size)]
+    val name = category.trim().lowercase()
+    if (category == Insights.OTHER || name == "uncategorised" || name.startsWith("misc")) return set[GREY]
+    val slot = LocalCategoryOrder.current[category]
+        ?: Math.floorMod(name.fold(17) { h, c -> h * 131 + c.code * 7 + (h ushr 11) }, set.size - 1)
+    // Grey is kept for "Other", so the other 11 colours take turns.
+    return set[(slot % (set.size - 1)).let { if (it >= GREY) it + 1 else it }]
 }
+
+private const val GREY = 9
 
 private val iconWords: List<Pair<List<String>, ImageVector>> = listOf(
     listOf("grocer", "vegetable", "fruit", "milk", "kirana", "supermarket") to Icons.Rounded.LocalGroceryStore,

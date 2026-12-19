@@ -149,7 +149,7 @@ fun TransactionsScreen(
             OutlinedTextField(
                 value = state.query,
                 onValueChange = onQuery,
-                placeholder = { Text("Search merchant, category or bank") },
+                placeholder = { Text("Search transactions") },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
                     if (state.query.isNotEmpty()) {

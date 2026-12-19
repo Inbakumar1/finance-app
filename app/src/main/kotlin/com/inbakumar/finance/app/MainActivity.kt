@@ -52,6 +52,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +83,7 @@ import com.inbakumar.finance.app.ui.FinanceTheme
 import com.inbakumar.finance.app.ui.FinanceViewModel
 import com.inbakumar.finance.app.ui.HomeScreen
 import com.inbakumar.finance.app.ui.ImportScreen
+import com.inbakumar.finance.app.ui.LocalCategoryOrder
 import com.inbakumar.finance.app.ui.LockScreen
 import com.inbakumar.finance.app.ui.ReportScreen
 import com.inbakumar.finance.app.ui.ReviewScreen
@@ -247,6 +249,8 @@ private fun MainContent(zone: ZoneId, onChooseFile: () -> Unit) {
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(enabled = !drawer.isOpen && stack.size > 1) { back() }
 
+    val categoryOrder = remember(categories.rows) { categories.rows.mapIndexed { i, c -> c.name to i }.toMap() }
+    CompositionLocalProvider(LocalCategoryOrder provides categoryOrder) {
     ModalNavigationDrawer(
         drawerState = drawer,
         // The category strip scrolls sideways, so the menu opens from its button there.
@@ -425,6 +429,7 @@ private fun MainContent(zone: ZoneId, onChooseFile: () -> Unit) {
         }
     }
 
+
     openTransaction?.let { t ->
         TransactionSheet(
             t = t,
@@ -445,6 +450,7 @@ private fun MainContent(zone: ZoneId, onChooseFile: () -> Unit) {
             },
             onDismiss = { adding = false },
         )
+    }
     }
 }
 

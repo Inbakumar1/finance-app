@@ -3,10 +3,15 @@ package com.inbakumar.finance.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,10 +62,10 @@ fun TrendChart(
     val grid = MaterialTheme.colorScheme.outlineVariant
     val valueStyle = TextStyle(fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface, fontFeatureSettings = "tnum")
     val labelStyle = TextStyle(fontSize = 11.sp, color = muted)
-    val avgStyle = TextStyle(fontSize = 11.sp, color = muted)
     val description = labels.zip(totals).joinToString(", ") { (l, v) -> "$l ${shortRupees(v)}" } +
         if (averagePaise > 0) ", average ${shortRupees(averagePaise)}" else ""
-    Canvas(modifier.fillMaxWidth().height(height).semantics { contentDescription = description }) {
+    Column(modifier.fillMaxWidth()) {
+    Canvas(Modifier.fillMaxWidth().height(height).semantics { contentDescription = description }) {
         if (totals.isEmpty()) return@Canvas
         val top = 22.dp.toPx()
         val bottom = size.height - 20.dp.toPx()
@@ -89,7 +94,6 @@ fun TrendChart(
                 muted, Offset(left, ay), Offset(right, ay), strokeWidth = 1.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())),
             )
-            drawText(measurer, "Avg ${shortRupees(averagePaise)}", Offset(left, ay - 16.dp.toPx()), avgStyle)
         }
         totals.forEachIndexed { i, v ->
             val last = i == totals.lastIndex
@@ -101,6 +105,24 @@ fun TrendChart(
             val lx = (x(i) - label.size.width / 2).coerceIn(0f, size.width - label.size.width)
             drawText(label, topLeft = Offset(lx, bottom + 4.dp.toPx()))
         }
+    }
+    // The average is named under the chart, so its label never sits on top of a point's value.
+    if (averagePaise > 0) {
+        Row(Modifier.padding(start = 12.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Canvas(Modifier.width(18.dp).height(8.dp)) {
+                drawLine(
+                    muted, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), strokeWidth = 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())),
+                )
+            }
+            Text(
+                "Monthly average ${shortRupees(averagePaise)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = muted,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+        }
+    }
     }
 }
 
