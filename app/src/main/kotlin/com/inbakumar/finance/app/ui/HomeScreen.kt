@@ -90,7 +90,7 @@ fun HomeScreen(
             else -> {
                 if (state.moneyInPaise > 0 || state.monthSpendPaise > 0) item { MeterCard(state) }
                 item { ExpensesCard(state, onViewCharts) }
-                state.split?.let { split -> if (split.totalPaise > 0) item { SplitCard(split, onClassify) } }
+                state.split?.let { split -> if (split.totalPaise > 0) item { SplitCard(split, onClassify, state.refundsPaise) } }
                 item { BudgetsCard(state, onManageBudgets) }
                 item { LatestCard(state, zone, onViewTransactions, onOpenTransaction) }
                 item { TilesRow(state, onCash, onAccounts) }

@@ -116,7 +116,7 @@ private fun ProgressBar(fraction: Float, color: Color) {
  * The three parts always add up to the month's spending; the card says so when they don't.
  */
 @Composable
-fun SplitCard(split: RegularitySplit, onClassify: () -> Unit) {
+fun SplitCard(split: RegularitySplit, onClassify: () -> Unit, refundsPaise: Long = 0) {
     if (split.totalPaise <= 0) return
     val regular = MaterialTheme.colorScheme.primary
     val exceptional = aagaaru.outflow
@@ -133,6 +133,17 @@ fun SplitCard(split: RegularitySplit, onClassify: () -> Unit) {
             SplitLine("Regular", split.regularPaise, regular)
             SplitLine("Exceptional", split.exceptionalPaise, exceptional)
             SplitLine("Unclassified", split.unclassifiedPaise, unclassified)
+            if (refundsPaise > 0) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row {
+                    Text("Refunds this month", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("−" + rupeesWhole(refundsPaise), color = aagaaru.good)
+                }
+                Row {
+                    Text("Spent after refunds", modifier = Modifier.weight(1f))
+                    Text(rupeesWhole((split.totalPaise - refundsPaise).coerceAtLeast(0)), style = MaterialTheme.typography.titleSmall)
+                }
+            }
             if (!split.check) {
                 Text(
                     "These don't add up to this month's ${rupeesWhole(split.totalPaise)}. Please send a screenshot.",

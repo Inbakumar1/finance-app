@@ -687,8 +687,9 @@ class FinanceRepository(
                             is SmsResult.Money -> {
                                 // Money in to one of Don's accounts just as the same amount left another
                                 // is a transfer between them: the spend becomes a transfer, this SMS its other half.
-                                val pairedSpend = if (r.kind in MONEY_IN_SMS && r.last4 != null) {
-                                    database.transactions().spendFromOtherAccount(r.amountPaise, SPEND_KINDS, sms.timeMillis, r.last4)
+                                val inLast4 = r.last4
+                                val pairedSpend = if (r.kind in MONEY_IN_SMS && inLast4 != null) {
+                                    database.transactions().spendFromOtherAccount(r.amountPaise, SPEND_KINDS, sms.timeMillis, inLast4)
                                 } else null
                                 if (pairedSpend != null) {
                                     database.transactions().markTransfer(pairedSpend)

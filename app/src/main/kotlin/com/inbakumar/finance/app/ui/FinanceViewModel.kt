@@ -167,6 +167,8 @@ data class HomeState(
     val health: List<HealthIssue> = emptyList(),
     /** "25 Dec – 24 Jan" when the month doesn't start on the 1st. */
     val periodLabel: String? = null,
+    /** Refunds that came in this month, shown against spending on the Regular/Exceptional card. */
+    val refundsPaise: Long = 0,
 )
 
 /** One problem the health banner shows, with the screen that fixes it. */
@@ -549,6 +551,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         val more: HomeMore,
         val monthly: List<com.inbakumar.finance.app.data.MonthlyBudgetEntity>,
         val classes: List<com.inbakumar.finance.app.data.ClassTotal>,
+        val refunds: Long,
     )
 
     private data class HomeMore(
@@ -585,7 +588,9 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     combine(
                         parts, more, db.budgets().monthlyChanges(), db.transactions().classTotals(SPEND_KINDS, from, to),
-                    ) { p, m, monthly, classes -> HomeInputs(p, m, monthly, classes) }.mapLatest { (p, m, monthly, classes) ->
+                        db.transactions().moneyBetween(listOf("REFUND"), from, to),
+                    ) { p, m, monthly, classes, refunds -> HomeInputs(p, m, monthly, classes, refunds.totalPaise ?: 0) }
+                        .mapLatest { (p, m, monthly, classes, refunds) ->
                         val trend = if (p.count == 0) emptyList() else repository.monthlyTotals(month, trendFetch())
                         val byClass = classes.associate { it.regularity to it.totalPaise }
                         val split = RegularitySplit(
@@ -600,8 +605,9 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                             split = split,
                             health = healthIssues(p.count),
                             periodLabel = com.inbakumar.finance.core.period.FinMonth.rangeLabel(month, Period.startDay),
+                            refundsPaise = refunds,
                         )
-                    }
+                        }
                 }
             }
         }
