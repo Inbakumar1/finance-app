@@ -44,4 +44,12 @@ class MigrationSqlTest {
             exported.any { it.startsWith("CREATE TABLE IF NOT EXISTS `categories`") && it.contains("`counted` INTEGER NOT NULL DEFAULT 1") },
         )
     }
+
+    @Test
+    fun migration5to6MatchesRoomSchema6() {
+        val exported = exportedCreateSql(6)
+        MIGRATION_5_6_SQL.forEach { sql ->
+            assertTrue("Room schema 6 has no statement:\n$sql\nExported:\n${exported.joinToString("\n")}", sql in exported)
+        }
+    }
 }

@@ -122,6 +122,46 @@ interface TransactionDao {
 
     @Insert suspend fun insert(row: TransactionEntity): Long
 
+    /**
+     * Counts transactions that look like the same money as an SMS: same amount and direction,
+     * within 15 minutes, and the same last digits when both have them. imported rows come from
+     * the same SMS, so this keeps an SMS spend from being counted twice.
+     */
+    @Query(
+        "SELECT COUNT(*) FROM transactions WHERE amountPaise = :amountPaise AND kind IN (:kinds) " +
+            "AND timeMillis BETWEEN :timeMillis - 900000 AND :timeMillis + 900000 " +
+            "AND (accountLast4 IS NULL OR :last4 IS NULL OR accountLast4 = :last4 " +
+            "OR accountLast4 LIKE '%' || :last4 OR :last4 LIKE '%' || accountLast4) " +
+            // Two bank references that differ are two payments, even for the same amount.
+            "AND (referenceNo IS NULL OR :ref IS NULL OR referenceNo = :ref)",
+    )
+    suspend fun sameMoney(amountPaise: Long, kinds: List<String>, timeMillis: Long, last4: String?, ref: String?): Int
+
+    @Query("SELECT COUNT(*) FROM transactions WHERE referenceNo = :ref")
+    suspend fun withReference(ref: String): Int
+
+    /**
+     * After a backup import: deletes spends read from SMS that the new imported rows now hold,
+     * matched the same way as [sameMoney]. Returns how many went.
+     */
+    @Query(
+        "DELETE FROM transactions WHERE origin = 'sms' AND EXISTS (SELECT 1 FROM transactions f WHERE f.origin = 'import' " +
+            "AND f.amountPaise = transactions.amountPaise AND ABS(f.timeMillis - transactions.timeMillis) <= 900000 " +
+            "AND (f.accountLast4 IS NULL OR transactions.accountLast4 IS NULL OR f.accountLast4 = transactions.accountLast4 " +
+            "OR f.accountLast4 LIKE '%' || transactions.accountLast4 OR transactions.accountLast4 LIKE '%' || f.accountLast4))",
+    )
+    suspend fun deleteSmsCoveredByImport(): Int
+
+    @Query("SELECT MAX(timeMillis) FROM transactions WHERE origin = 'import'")
+    suspend fun latestImportedMillis(): Long?
+
+    /** Each merchant's categories with how often they were used, most used first. */
+    @Query(
+        "SELECT merchant, TRIM(category) AS category, COUNT(*) AS uses FROM transactions WHERE excluded = 0 AND merchant IS NOT NULL " +
+            "AND category IS NOT NULL AND TRIM(category) != '' AND kind IN (:spendKinds) GROUP BY merchant, TRIM(category) ORDER BY uses DESC",
+    )
+    suspend fun merchantCategories(spendKinds: List<String>): List<MerchantCategory>
+
     /** Only Don's own entries can be deleted; imported rows come back with the next import. */
     @Query("DELETE FROM transactions WHERE id = :id AND origin = 'manual'")
     suspend fun deleteManual(id: Long): Int
@@ -257,4 +297,33 @@ interface BillDao {
     /** Returns -1 when this reminder was already sent. */
     @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)
     suspend fun recordAlert(row: BillAlertEntity): Long
+}
+
+@Dao
+interface SmsDao {
+    @Query("SELECT smsId FROM sms_seen WHERE smsId IN (:ids)")
+    suspend fun seen(ids: List<Long>): List<Long>
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)
+    suspend fun insert(rows: List<SmsSeenEntity>)
+
+    @Query("SELECT MAX(receivedMillis) FROM sms_seen")
+    suspend fun lastReceivedMillis(): Long?
+
+    @Query(
+        "SELECT SUM(outcome = 'ADDED') AS added, SUM(outcome = 'DUPLICATE') AS duplicates, " +
+            "SUM(outcome = 'NOT_UNDERSTOOD' AND dismissed = 0) AS notUnderstood, MAX(receivedMillis) AS lastReadMillis FROM sms_seen",
+    )
+    fun counts(): Flow<SmsCounts?>
+
+    @Query("SELECT * FROM sms_seen WHERE outcome = 'NOT_UNDERSTOOD' AND dismissed = 0 ORDER BY receivedMillis DESC LIMIT 100")
+    fun notUnderstood(): Flow<List<SmsSeenEntity>>
+
+    /** Forgets the text once Don has looked at it. */
+    @Query("UPDATE sms_seen SET dismissed = 1, maskedText = NULL WHERE smsId = :smsId")
+    suspend fun dismiss(smsId: Long)
+
+    /** SMS rows whose transaction a backup import replaced are marked as duplicates. */
+    @Query("UPDATE sms_seen SET outcome = 'DUPLICATE', transactionId = NULL WHERE outcome = 'ADDED' AND transactionId NOT IN (SELECT id FROM transactions)")
+    suspend fun markReplaced()
 }

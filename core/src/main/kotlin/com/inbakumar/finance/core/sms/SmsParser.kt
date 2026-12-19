@@ -1,0 +1,184 @@
+package com.inbakumar.finance.core.sms
+
+import com.inbakumar.finance.core.model.TxnKind
+
+/** One SMS as the phone's inbox holds it. [id] is the inbox's own row id. */
+data class SmsMessage(val id: Long, val sender: String, val body: String, val timeMillis: Long)
+
+/** What one SMS turned out to be. */
+sealed interface SmsResult {
+    /** Money moved: a spend, money in, a card bill payment or a cash withdrawal. */
+    data class Money(
+        val kind: TxnKind,
+        val amountPaise: Long,
+        val bank: String,
+        /** Last 3 or 4 digits of the account or card, never more. */
+        val last4: String?,
+        /** Shop, person or UPI handle, with long digit runs (phone numbers) masked. */
+        val merchant: String?,
+        val referenceNo: String?,
+        val viaCard: Boolean,
+    ) : SmsResult
+
+    /** From a bank and about money, but no rule here could read it. Kept for Don to see. */
+    data class NotUnderstood(val bank: String, val reason: String) : SmsResult
+
+    /** From a bank but not a transaction: OTP, bill due, statement, offer, declined payment. */
+    data class Ignored(val bank: String, val reason: String) : SmsResult
+
+    /** Not from a bank, or a promotional sender. */
+    data object NotBank : SmsResult
+}
+
+/**
+ * Reads Indian bank and card SMS on the phone. Written from the common formats of HDFC, ICICI,
+ * SBI and SBI Card, Axis, Kotak and IndusInd (common Indian banks) and a few others; anything with an
+ * amount and money words that it can't read is returned as [SmsResult.NotUnderstood], never dropped.
+ */
+object SmsParser {
+    /** DLT sender codes (the part after "XX-") to the bank's name. Checked in this order. */
+    private val banks = listOf(
+        "SBICRD" to "SBI Card", "SBICARD" to "SBI Card", "SBMSMS" to "SBI Card",
+        "HDFCBK" to "HDFC Bank", "HDFCCC" to "HDFC Bank",
+        "ICICIB" to "ICICI Bank", "ICICIT" to "ICICI Bank", "ICICIC" to "ICICI Bank",
+        "SBIINB" to "SBI", "SBIUPI" to "SBI", "ATMSBI" to "SBI", "SBIPSG" to "SBI", "CBSSBI" to "SBI", "SBYONO" to "SBI",
+        "AXISBK" to "Axis Bank", "AXISCC" to "Axis Bank", "AXISBN" to "Axis Bank",
+        "KOTAKB" to "Kotak", "KOTAKC" to "Kotak", "KMBANK" to "Kotak",
+        "INDUSB" to "IndusInd Bank", "INDUSL" to "IndusInd Bank", "IBLCRD" to "IndusInd Bank",
+        "IDFCFB" to "IDFC First Bank", "YESBNK" to "Yes Bank", "BOBTXN" to "Bank of Baroda", "BOBCRD" to "Bank of Baroda",
+        "PNBSMS" to "PNB", "CANBNK" to "Canara Bank", "UNIONB" to "Union Bank", "AUBANK" to "AU Bank",
+        "FEDBNK" to "Federal Bank", "CITIBK" to "Citi", "AMEXIN" to "Amex", "PAYTMB" to "Paytm Bank",
+        "AIRBNK" to "Airtel Bank", "RBLBNK" to "RBL Bank", "RBLCRD" to "RBL Bank", "SCBANK" to "Standard Chartered",
+    )
+
+    private val ignore = listOf(
+        "otp" to "one-time password", "one time password" to "one-time password", "verification code" to "one-time password",
+        "declined" to "declined payment", "failed" to "failed payment", "unsuccessful" to "failed payment",
+        "is due" to "bill due", "due date" to "bill due", "min due" to "bill due", "minimum amount due" to "bill due",
+        "total due" to "bill due", "statement" to "statement", "will be debited" to "future debit notice",
+        "collect request" to "payment request", "requested money" to "payment request", "has requested" to "payment request",
+        "pre-approved" to "offer", "preapproved" to "offer", "apply now" to "offer", "eligible for" to "offer",
+    )
+
+    private val amountRe = Regex(
+        """(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)|(?:debited|credited)\s+(?:by|with|for)\s+(?:rs\.?|inr|₹)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val outWords = Regex("""\b(debited|spent|paid|withdrawn|purchase|used for|sent|transferred|deducted|debit)\b""", RegexOption.IGNORE_CASE)
+    private val inWords = Regex("""\b(credited|received|deposited|refund|refunded|reversed|reversal|cashback)\b""", RegexOption.IGNORE_CASE)
+    private val moneyWords = Regex("""\b(txn|transaction|a/c|acct|account|card|upi)\b""", RegexOption.IGNORE_CASE)
+    private val last4Re = Regex(
+        """(?:a/c|a/c no\.?|ac|acct|account|card(?: no\.?)?|ending(?: with)?)\s*(?:no\.?\s*)?[xX*•]*\s*(\d{3,4})\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val maskedDigitsRe = Regex("""[xX*•]{1,}(\d{3,4})\b""")
+    private val refRe = Regex(
+        """(?:upi\s*ref(?:erence)?(?:\s*no)?|ref(?:erence)?\s*no|refno|ref|rrn|txn\s*id|upi)[\s.:#-]*([a-z0-9]{6,})""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val upiPathRe = Regex("""UPI/P2[AM]/(\d{6,})/([^/\n]+?)\s*(?:\n|$)""", RegexOption.IGNORE_CASE)
+    private val merchantRes = listOf(
+        Regex(""";\s*([A-Za-z0-9][A-Za-z0-9 &'._@*-]{1,40}?)\s+credited""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:trf to|transferred to)\s+([A-Za-z0-9][A-Za-z0-9 &'._@*-]{1,40}?)(?=\s+ref|\s+on\b|\.|,|$)""", RegexOption.IGNORE_CASE),
+        Regex("""\bat\s+([A-Za-z0-9][A-Za-z0-9 &'._@*/-]{1,40}?)(?=\s+on\b|\s+via\b|\.\s|\.$|,|\s+avl|\s+avbl|\s+ref|\s+bal|$)""", RegexOption.IGNORE_CASE),
+        Regex("""\bto\s+(?:vpa\s+)?([A-Za-z0-9][A-Za-z0-9 &'._@*-]{1,40}?)(?=\s+on\b|\s+via\b|\.\s|\.$|,|\s+ref|\s+upi|$)""", RegexOption.IGNORE_CASE),
+        Regex("""\d{2}-[A-Za-z]{3}-\d{2,4}\s+(?:on|at)\s+([A-Za-z0-9][A-Za-z0-9 &'._@*-]{1,40}?)(?=\.\s|\.$|,|$)""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:from|by)\s+(?:vpa\s+)?([A-Za-z0-9][A-Za-z0-9 &'._@*-]{1,40}?)(?=\s+on\b|\s+via\b|\.\s|\.$|,|\s+\(|\s+ref|\s+has|\s+upi|$)""", RegexOption.IGNORE_CASE),
+        Regex("""\binfo:?\s*([A-Za-z0-9][A-Za-z0-9 &'._@*/-]{1,40}?)(?=\.\s|\.$|,|$)""", RegexOption.IGNORE_CASE),
+    )
+    /** Words that show the "merchant" found is part of the bank's own wording. */
+    private val notMerchant = Regex(
+        """^(your|you|the|a/c|ac|account|card|hdfc|icici|sbi|axis|kotak|indusind|bank|credit card|debit card|upi|neft|imps|date|rs|inr)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** The bank behind [sender], or null when it isn't a known bank's transactional sender. */
+    fun bankOf(sender: String): String? {
+        val code = sender.uppercase().trim()
+        // DLT headers end in -P for promotions; those are never transactions.
+        if (code.endsWith("-P")) return null
+        val core = code.split('-').firstOrNull { part -> banks.any { part.contains(it.first) } } ?: return null
+        return banks.first { core.contains(it.first) }.second
+    }
+
+    fun parse(sms: SmsMessage): SmsResult {
+        val bank = bankOf(sms.sender) ?: return SmsResult.NotBank
+        val text = sms.body.replace(Regex("""\s+"""), " ").trim()
+        val lower = text.lowercase()
+        ignore.firstOrNull { lower.contains(it.first) }?.let { return SmsResult.Ignored(bank, it.second) }
+
+        val amountMatch = amountRe.find(text)
+        val outAt = outWords.find(text)?.range?.first
+        val inAt = inWords.find(text)?.range?.first
+        if (amountMatch == null) {
+            return if (outAt != null || inAt != null) SmsResult.NotUnderstood(bank, "no amount found")
+            else SmsResult.Ignored(bank, "no amount")
+        }
+        if (outAt == null && inAt == null) {
+            return if (moneyWords.containsMatchIn(text)) SmsResult.NotUnderstood(bank, "can't tell money in from money out")
+            else SmsResult.Ignored(bank, "no transaction words")
+        }
+        val amountText = amountMatch.groupValues[1].ifEmpty { amountMatch.groupValues[2] }
+        val amountPaise = toPaise(amountText) ?: return SmsResult.NotUnderstood(bank, "amount unreadable")
+        if (amountPaise <= 0) return SmsResult.Ignored(bank, "zero amount")
+
+        val out = when {
+            outAt == null -> false
+            inAt == null -> true
+            else -> outAt < inAt
+        }
+        val viaCard = Regex("""\bcard\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
+        val kind = when {
+            !out && lower.contains("payment") && viaCard && (lower.contains("towards") || lower.contains("received")) -> TxnKind.CARD_PAYMENT
+            out && Regex("""(towards|for) (your )?[\w ]{0,20}credit card|card bill|cc payment""").containsMatchIn(lower) -> TxnKind.CARD_PAYMENT
+            out && lower.contains("atm") && lower.contains("withdrawn") -> TxnKind.ATM
+            out -> TxnKind.EXPENSE
+            lower.contains("refund") || lower.contains("reversed") || lower.contains("reversal") -> TxnKind.REFUND
+            lower.contains("cashback") -> TxnKind.CASHBACK
+            else -> TxnKind.INCOME
+        }
+        val upiPath = upiPathRe.find(sms.body)
+        val merchant = (upiPath?.groupValues?.get(2) ?: findMerchant(text) ?: lineMerchant(sms.body))?.let(::cleanMerchant)
+        val last4 = (last4Re.find(text)?.groupValues?.get(1) ?: maskedDigitsRe.find(text)?.groupValues?.get(1))?.takeLast(4)
+        val ref = upiPath?.groupValues?.get(1) ?: refRe.findAll(text).map { it.groupValues[1] }.firstOrNull { it.any(Char::isDigit) }
+        return SmsResult.Money(kind, amountPaise, bank, last4, merchant, ref?.takeLast(20), viaCard)
+    }
+
+    private fun findMerchant(text: String): String? {
+        for (re in merchantRes) {
+            for (m in re.findAll(text)) {
+                val candidate = m.groupValues[1].trim().trimEnd('.', ',', ';')
+                if (candidate.length < 2 || notMerchant.containsMatchIn(candidate)) continue
+                if (candidate.all { it.isDigit() || it == ',' || it == '.' }) continue
+                return candidate
+            }
+        }
+        return null
+    }
+
+    /** Axis Bank puts the merchant on a line of its own: the first plain line after the date. */
+    private fun lineMerchant(body: String): String? {
+        val lines = body.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        if (lines.size < 4) return null
+        val skip = Regex("""(?i)(inr|rs\.?|₹|avl|card|a/c|not you|sms|block|bank|ist|\d{2}[-/]\d{2}[-/]\d{2,4})""")
+        return lines.drop(1).firstOrNull { !skip.containsMatchIn(it) && it.any(Char::isLetter) }
+    }
+
+    /** Trims, caps at 40 characters and masks digit runs of 5 or more (phone numbers in UPI handles). */
+    fun cleanMerchant(raw: String): String? {
+        val masked = raw.trim().replace(Regex("""\d{5,}""")) { "••" + it.value.takeLast(4) }
+        val clean = masked.replace(Regex("""\s+"""), " ").removePrefix("VPA ").removePrefix("vpa ").trim().take(40)
+        return clean.ifEmpty { null }
+    }
+
+    /** Masks digit runs of 5 or more, for SMS text kept in the "Not understood" list. */
+    fun maskForReview(body: String): String = body.replace(Regex("""\d{5,}""")) { "••" + it.value.takeLast(4) }.take(400)
+
+    private fun toPaise(text: String): Long? {
+        val clean = text.replace(",", "").trimEnd('.')
+        val parts = clean.split('.')
+        val rupees = parts[0].toLongOrNull() ?: return null
+        val paise = parts.getOrNull(1)?.padEnd(2, '0')?.take(2)?.toLongOrNull() ?: 0
+        return rupees * 100 + paise
+    }
+}

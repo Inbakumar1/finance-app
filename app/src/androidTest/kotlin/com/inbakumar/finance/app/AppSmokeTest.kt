@@ -82,6 +82,8 @@ class AppSmokeTest {
         waitFor("Categories appear here")
         menu("Accounts")
         waitFor("Accounts appear here")
+        menu("Bank SMS")
+        waitFor("Add spends from bank SMS")
         menu("Home")
         compose.onNodeWithText("Import backup file").performClick()
         waitFor("Choose backup file")

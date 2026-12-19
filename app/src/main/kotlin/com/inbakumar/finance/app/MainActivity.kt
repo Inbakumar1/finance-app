@@ -1,6 +1,9 @@
 package com.inbakumar.finance.app
 
+import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.provider.Settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.net.Uri
@@ -29,6 +32,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -87,6 +91,7 @@ import com.inbakumar.finance.app.ui.LocalCategoryOrder
 import com.inbakumar.finance.app.ui.LockScreen
 import com.inbakumar.finance.app.ui.ReportScreen
 import com.inbakumar.finance.app.ui.ReviewScreen
+import com.inbakumar.finance.app.ui.SmsScreen
 import com.inbakumar.finance.app.ui.TransactionSheet
 import com.inbakumar.finance.app.ui.TransactionsScreen
 import java.time.ZoneId
@@ -107,6 +112,23 @@ class MainActivity : FragmentActivity() {
     // permission is needed and the app sees only the one file Don picks.
     private val openDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { onFilePicked(it) }
     private val getContent = registerForActivityResult(ActivityResultContracts.GetContent()) { onFilePicked(it) }
+
+    // SMS permission, asked here so the answer arrives even if the screen was rebuilt meanwhile.
+    private val askSms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        lockState.onPickerClosed()
+        vm.smsPermissionChanged()
+    }
+
+    private fun askSmsPermission() {
+        lockState.onPickerOpened(System.currentTimeMillis())
+        askSms.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
+    }
+
+    /** Android's page for this app, where a permission refused twice can still be turned on. */
+    private fun openAppSettings() {
+        lockState.onPickerOpened(System.currentTimeMillis())
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+    }
 
     private fun onFilePicked(uri: Uri?) {
         lockState.onPickerClosed()
@@ -154,7 +176,7 @@ class MainActivity : FragmentActivity() {
                         onContinueUnlocked = { lockState.onUnlocked() },
                     )
                 } else {
-                    MainContent(zone, onChooseFile = ::chooseBackupFile)
+                    MainContent(zone, onChooseFile = ::chooseBackupFile, onAskSms = ::askSmsPermission, onSmsSettings = ::openAppSettings)
                     crashReport.value?.let { report ->
                         CrashReportDialog(
                             report = report,
@@ -176,6 +198,13 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         lockState.onReturned(System.currentTimeMillis())
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Back from Settings: SMS reading may have been turned on or off there.
+        lockState.onPickerClosed()
+        vm.smsPermissionChanged()
     }
 
     override fun onStop() {
@@ -205,14 +234,14 @@ private fun CrashReportDialog(report: String, onCopy: () -> Unit, onLater: () ->
 private enum class Route(val menuLabel: String?) {
     HOME("Home"), EXPENSES("Expenses"), TRANSACTIONS("Transactions"), BUDGETS("Budgets"), BILLS("Bills"),
     ACCOUNTS("Accounts"), CATEGORIES("Categories"), REPORT("Monthly report"), REVIEW("Review duplicates"),
-    IMPORT("Import backup"), CATEGORY(null),
+    SMS("Bank SMS"), IMPORT("Import backup"), CATEGORY(null),
 }
 
 private val defaultCategories = listOf("Food", "Groceries", "Fuel", "Health", "Shopping", "Travel", "Bills", "Misc")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MainContent(zone: ZoneId, onChooseFile: () -> Unit) {
+private fun MainContent(zone: ZoneId, onChooseFile: () -> Unit, onAskSms: () -> Unit, onSmsSettings: () -> Unit) {
     val vm: FinanceViewModel = viewModel()
     val today by vm.today.collectAsStateWithLifecycle()
     val home by vm.home.collectAsStateWithLifecycle()
@@ -227,6 +256,7 @@ private fun MainContent(zone: ZoneId, onChooseFile: () -> Unit) {
     val categories by vm.categories.collectAsStateWithLifecycle()
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val notice by vm.notice.collectAsStateWithLifecycle()
+    val sms by vm.sms.collectAsStateWithLifecycle()
 
     // The back stack, saved as names so it survives rotation: "HOME,EXPENSES,CATEGORY".
     var stackText by rememberSaveable { mutableStateOf(Route.HOME.name) }
@@ -268,6 +298,7 @@ private fun MainContent(zone: ZoneId, onChooseFile: () -> Unit) {
                 Route.entries.filter { it.menuLabel != null }.forEach { r ->
                     val badge = when (r) {
                         Route.REVIEW -> home.pendingDuplicates
+                        Route.SMS -> sms.notUnderstood.size
                         Route.BILLS -> home.billsDueSoon
                         else -> 0
                     }
@@ -355,6 +386,9 @@ private fun MainContent(zone: ZoneId, onChooseFile: () -> Unit) {
                     onImport = { go(Route.IMPORT) },
                     onReview = { go(Route.REVIEW) },
                     modifier = m,
+                    smsCanRead = sms.canRead,
+                    onTurnOnSms = onAskSms,
+                    onSmsSettings = onSmsSettings,
                 )
                 Route.EXPENSES -> ExpensesScreen(
                     state = expenses,
@@ -418,6 +452,15 @@ private fun MainContent(zone: ZoneId, onChooseFile: () -> Unit) {
                     onUndo = vm::undo,
                     modifier = m,
                 )
+                Route.SMS -> SmsScreen(
+                    state = sms,
+                    zone = zone,
+                    onTurnOn = onAskSms,
+                    onOpenSettings = onSmsSettings,
+                    onReadNow = { vm.readSms() },
+                    onDismiss = vm::dismissSms,
+                    modifier = m,
+                )
                 Route.IMPORT -> ImportScreen(
                     importUi = importUi,
                     existingTransactions = today.transactionCount,
@@ -464,6 +507,7 @@ private fun menuIcon(r: Route): ImageVector = when (r) {
     Route.CATEGORIES -> Icons.Rounded.Category
     Route.REPORT -> Icons.Rounded.Insights
     Route.REVIEW -> Icons.Rounded.ContentCopy
+    Route.SMS -> Icons.Rounded.Sms
     Route.IMPORT -> Icons.Rounded.FileOpen
     Route.CATEGORY -> Icons.Rounded.Category
 }

@@ -30,6 +30,7 @@ import androidx.test.espresso.intent.Intents.intending
 import androidx.test.espresso.intent.matcher.IntentMatchers.hasAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
@@ -47,7 +48,10 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class BigImportTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    // SMS reading on, as on Don's phone once he allows it; the emulator's inbox has no bank SMS.
+    @get:Rule(order = 0) val sms: GrantPermissionRule =
+        GrantPermissionRule.grant(android.Manifest.permission.READ_SMS, android.Manifest.permission.RECEIVE_SMS)
+    @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
     private lateinit var backup: File
     private var transactions = 0
 
@@ -153,6 +157,10 @@ class BigImportTest {
         waitFor("Counted in reports"); scrollAll()
         menu("Accounts")
         waitFor("transactions · last"); scrollAll()
+        menu("Bank SMS")
+        waitFor("Read new SMS now")
+        compose.onNodeWithText("Read new SMS now").performClick()
+        waitFor("Every bank SMS with an amount was read.")
 
         menu("Home")
         waitFor("View charts")

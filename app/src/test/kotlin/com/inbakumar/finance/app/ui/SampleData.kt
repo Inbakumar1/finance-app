@@ -12,6 +12,8 @@ import com.inbakumar.finance.app.data.DuplicatePairEntity
 import com.inbakumar.finance.app.data.DuplicatePairWithSpends
 import com.inbakumar.finance.app.data.ImportEntity
 import com.inbakumar.finance.app.data.ORIGIN_IMPORT
+import com.inbakumar.finance.app.data.SMS_NOT_UNDERSTOOD
+import com.inbakumar.finance.app.data.SmsSeenEntity
 import com.inbakumar.finance.app.data.TransactionEntity
 import com.inbakumar.finance.core.insights.Insights
 import com.inbakumar.finance.core.insights.MonthTotal
@@ -169,6 +171,16 @@ object SampleData {
             AccountSummary("TESTBANK", "0000", 412, now - DAY, 18_300_00),
             AccountSummary("OTHERBANK", "1111", 96, now - 3 * DAY, 6_250_00),
             AccountSummary("Cash", null, 5, now, 1_200_00),
+        ),
+    )
+
+    val smsState = SmsState(
+        canRead = true, added = 14, duplicates = 31, lastReadMillis = now - 600_000,
+        notUnderstood = listOf(
+            SmsSeenEntity(
+                smsId = 9, receivedMillis = now - DAY, bank = "Axis Bank", outcome = SMS_NOT_UNDERSTOOD, transactionId = null,
+                maskedText = "Rs 450 txn approved on card 9999 ref ••8999",
+            ),
         ),
     )
 }

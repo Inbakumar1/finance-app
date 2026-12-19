@@ -16,6 +16,8 @@ import com.inbakumar.finance.app.data.CategoryEntity
 import com.inbakumar.finance.app.data.DuplicatePairWithSpends
 import com.inbakumar.finance.app.data.ImportEntity
 import com.inbakumar.finance.app.data.SPEND_KINDS
+import com.inbakumar.finance.app.data.SmsSeenEntity
+import com.inbakumar.finance.app.sms.SmsInbox
 import com.inbakumar.finance.app.data.TransactionEntity
 import com.inbakumar.finance.app.data.monthRange
 import com.inbakumar.finance.core.insights.Insights
@@ -175,6 +177,16 @@ data class TransactionsState(
 data class CategoriesState(val rows: List<CategoryEntity> = emptyList())
 
 data class AccountsState(val rows: List<AccountSummary> = emptyList())
+
+/** Bank SMS reading: whether it's allowed, what it has done, and SMS it couldn't read. */
+data class SmsState(
+    val canRead: Boolean = false,
+    val reading: Boolean = false,
+    val added: Int = 0,
+    val duplicates: Int = 0,
+    val lastReadMillis: Long? = null,
+    val notUnderstood: List<SmsSeenEntity> = emptyList(),
+)
 
 sealed interface ImportUi {
     data object Idle : ImportUi
@@ -595,10 +607,64 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         month.atDay(1).atStartOfDay(repository.zone).toInstant().toEpochMilli() to
             month.plusMonths(1).atDay(1).atStartOfDay(repository.zone).toInstant().toEpochMilli()
 
+
+    // ---- Bank SMS ----
+
+    private val smsAllowed = MutableStateFlow(SmsInbox.canRead(app))
+    private val smsReading = MutableStateFlow(false)
+
+    val sms: StateFlow<SmsState> = combine(database, smsAllowed, smsReading) { db, allowed, reading -> Triple(db, allowed, reading) }
+        .flatMapLatest { (db, allowed, reading) ->
+            if (db == null) flowOf(SmsState(canRead = allowed, reading = reading))
+            else combine(db.sms().counts(), db.sms().notUnderstood()) { counts, list ->
+                SmsState(
+                    canRead = allowed, reading = reading, added = counts?.added ?: 0, duplicates = counts?.duplicates ?: 0,
+                    lastReadMillis = counts?.lastReadMillis, notUnderstood = list,
+                )
+            }
+        }
+        .orOnError(SmsState(), "Bank SMS screen")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SmsState())
+
+    /** Called after the permission question and when the app comes back, since Don can change it in Settings. */
+    fun smsPermissionChanged() {
+        val now = SmsInbox.canRead(getApplication())
+        val turnedOn = now && !smsAllowed.value
+        smsAllowed.value = now
+        if (turnedOn) readSms(quiet = false)
+    }
+
+    /** Reads new bank SMS. [quiet] skips the message when nothing new came in. */
+    fun readSms(quiet: Boolean = false) {
+        if (smsReading.value || !SmsInbox.canRead(getApplication())) return
+        smsReading.value = true
+        viewModelScope.launch {
+            runCatching {
+                val from = repository.smsReadFrom()
+                repository.syncSms(SmsInbox.read(getApplication(), from))
+            }.onSuccess { r ->
+                val parts = listOfNotNull(
+                    if (r.added > 0) "Added ${r.added} from bank SMS" else null,
+                    if (r.notUnderstood > 0) "${r.notUnderstood} not understood" else null,
+                )
+                if (parts.isNotEmpty()) _notice.value = parts.joinToString(", ")
+                else if (!quiet) _notice.value = "No new bank SMS to add"
+            }.onFailure {
+                if (it is CancellationException) throw it
+                crashLog.record("SMS read stopped", it)
+                _notice.value = "Bank SMS could not be read just now."
+            }
+            smsReading.value = false
+            checkBudgets()
+        }
+    }
+
+    fun dismissSms(smsId: Long) = dataWork(null) { repository.dismissSms(smsId) }
+
     init {
         viewModelScope.launch {
             runCatching { repository.database() }
-                .onSuccess { database.value = it; checkBudgets() }
+                .onSuccess { database.value = it; checkBudgets(); readSms(quiet = true) }
                 .onFailure { openError.value = "The secure database could not be opened." }
         }
     }

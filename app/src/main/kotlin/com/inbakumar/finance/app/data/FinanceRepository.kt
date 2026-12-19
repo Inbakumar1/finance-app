@@ -14,7 +14,12 @@ import com.inbakumar.finance.core.insights.Insights
 import com.inbakumar.finance.core.insights.MonthTotal
 import com.inbakumar.finance.core.insights.SpendPoint
 import com.inbakumar.finance.core.report.MonthReport
+import com.inbakumar.finance.core.model.TxnKind
 import com.inbakumar.finance.core.report.MonthReporter
+import com.inbakumar.finance.core.sms.CategoryGuesser
+import com.inbakumar.finance.core.sms.SmsMessage
+import com.inbakumar.finance.core.sms.SmsParser
+import com.inbakumar.finance.core.sms.SmsResult
 import java.io.BufferedReader
 import java.io.InputStream
 import java.io.InputStreamReader
@@ -31,6 +36,9 @@ import kotlinx.coroutines.withContext
  * The one place that reads and writes money data. Everything stays on the phone:
  * the app has no internet permission.
  */
+/** What one SMS read did. */
+data class SmsSyncResult(val added: Int, val duplicates: Int, val notUnderstood: Int)
+
 class FinanceRepository(
     private val context: Context,
     val zone: ZoneId = ZoneId.of("Asia/Kolkata"),
@@ -97,6 +105,9 @@ class FinanceRepository(
                 database.categories().insertNew(parsed.categories.map { it.toEntity() })
                 database.categories().fillFromTransactions()
                 syncAutoBills(database, plannedBills, nowMillis)
+                // Spends read from SMS that this backup now holds go, so nothing counts twice.
+                database.transactions().deleteSmsCoveredByImport()
+                database.sms().markReplaced()
                 database.imports().insert(summary)
             }
             summary
@@ -405,8 +416,94 @@ class FinanceRepository(
         Insights.monthlyTotals(rows.map { SpendPoint(it.timeMillis, it.amountPaise, it.category) }, last, count, zone)
     }
 
+    /**
+     * Where an SMS read starts: an hour before the last SMS already read, or on the first read
+     * a day before the newest imported spend (the overlap is matched away), or 60 days back
+     * when there is no backup import.
+     */
+    suspend fun smsReadFrom(nowMillis: Long = System.currentTimeMillis()): Long {
+        val database = database()
+        database.sms().lastReceivedMillis()?.let { return it - 3_600_000L }
+        database.transactions().latestImportedMillis()?.let { return it - 86_400_000L }
+        return nowMillis - 60L * 86_400_000L
+    }
+
+    /**
+     * Reads bank SMS into transactions. Each SMS is read once: spends already held (from the other app,
+     * an earlier SMS or the same bank reference) are skipped, and money SMS that can't be read
+     * are kept for Don to look at. Everything happens on the phone.
+     */
+    suspend fun syncSms(messages: List<SmsMessage>, nowMillis: Long = System.currentTimeMillis()): SmsSyncResult =
+        withContext(Dispatchers.IO) {
+            if (messages.isEmpty()) return@withContext SmsSyncResult(0, 0, 0)
+            val database = database()
+            smsLock.withLock {
+                val seen = messages.map { it.id }.chunked(500).flatMap { database.sms().seen(it) }.toSet()
+                val fresh = messages.filter { it.id !in seen }.sortedBy { it.timeMillis }
+                if (fresh.isEmpty()) return@withLock SmsSyncResult(0, 0, 0)
+                val history = database.transactions().merchantCategories(SPEND_KINDS)
+                    .groupBy { it.merchant }.mapValues { (_, v) -> v.maxBy { it.uses }.category }
+                val guesser = CategoryGuesser(history)
+                var added = 0
+                var duplicates = 0
+                var notUnderstood = 0
+                database.withTransaction {
+                    val rows = ArrayList<SmsSeenEntity>()
+                    for (sms in fresh) {
+                        when (val r = SmsParser.parse(sms)) {
+                            is SmsResult.Money -> {
+                                val kinds = sameDirection(r.kind)
+                                val duplicate = (r.referenceNo != null && database.transactions().withReference(r.referenceNo) > 0) ||
+                                    database.transactions().sameMoney(r.amountPaise, kinds, sms.timeMillis, r.last4, r.referenceNo) > 0
+                                if (duplicate) {
+                                    duplicates++
+                                    rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_DUPLICATE, null, null)
+                                } else {
+                                    val id = database.transactions().insert(
+                                        TransactionEntity(
+                                            sourceRow = 0, timeMillis = sms.timeMillis, amountPaise = r.amountPaise, currency = "INR",
+                                            kind = r.kind.name, rawType = "SMS", bank = r.bank, accountLast4 = r.last4,
+                                            merchant = r.merchant, note = null,
+                                            category = if (r.kind.isSpend) guesser.guess(r.merchant) else null,
+                                            referenceNo = r.referenceNo, fromSms = true, origin = ORIGIN_SMS,
+                                        ),
+                                    )
+                                    added++
+                                    rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_ADDED, id, null)
+                                }
+                            }
+                            is SmsResult.NotUnderstood -> {
+                                notUnderstood++
+                                rows += SmsSeenEntity(
+                                    sms.id, sms.timeMillis, r.bank, SMS_NOT_UNDERSTOOD, null, SmsParser.maskForReview(sms.body),
+                                )
+                            }
+                            is SmsResult.Ignored -> rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_IGNORED, null, null)
+                            // Personal and shop messages are not recorded at all.
+                            SmsResult.NotBank -> {}
+                        }
+                    }
+                    database.sms().insert(rows)
+                    database.categories().fillFromTransactions()
+                }
+                SmsSyncResult(added, duplicates, notUnderstood)
+            }
+        }
+
+    suspend fun dismissSms(smsId: Long) = database().sms().dismiss(smsId)
+
+    private val smsLock = Mutex()
+
     private companion object {
         const val CHUNK = 1_000
+
+        /** Kinds an SMS of [kind] could already be held as (the other app names some kinds differently). */
+        fun sameDirection(kind: TxnKind): List<String> = when (kind) {
+            TxnKind.EXPENSE, TxnKind.WALLET_EXPENSE, TxnKind.ATM, TxnKind.CARD_PAYMENT, TxnKind.TRANSFER, TxnKind.BILL, TxnKind.OTHER ->
+                listOf(TxnKind.EXPENSE, TxnKind.WALLET_EXPENSE, TxnKind.ATM, TxnKind.CARD_PAYMENT, TxnKind.TRANSFER, TxnKind.OTHER)
+            TxnKind.INCOME, TxnKind.REFUND, TxnKind.CASHBACK, TxnKind.WALLET_IN, TxnKind.WALLET_RECHARGE ->
+                listOf(TxnKind.INCOME, TxnKind.REFUND, TxnKind.CASHBACK, TxnKind.WALLET_IN, TxnKind.WALLET_RECHARGE, TxnKind.TRANSFER, TxnKind.OTHER)
+        }.map { it.name }
 
         /** Puts back the category Don chose for this spend before, if any. */
         fun TransactionEntity.withEdit(edits: Map<String, String?>): TransactionEntity {

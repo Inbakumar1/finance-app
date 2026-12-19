@@ -21,8 +21,9 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         BillEntity::class,
         BillAlertEntity::class,
         TransactionEditEntity::class,
+        SmsSeenEntity::class,
     ],
-    version = 5,
+    version = 6,
     // From version 3 the schema is exported (app/schemas) so each migration can be checked.
     exportSchema = true,
 )
@@ -35,6 +36,7 @@ abstract class FinanceDatabase : RoomDatabase() {
     abstract fun bills(): BillDao
     abstract fun categories(): CategoryDao
     abstract fun edits(): TransactionEditDao
+    abstract fun sms(): SmsDao
 
     companion object {
         const val FILE_NAME = "finance.db"
@@ -56,7 +58,7 @@ abstract class FinanceDatabase : RoomDatabase() {
                 // version change gets a real migration.
                 .fallbackToDestructiveMigrationFrom(1)
                 // Version 2 holds Don's duplicate decisions, so it is migrated, not rebuilt.
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
         }
     }
@@ -109,5 +111,21 @@ val MIGRATION_4_5_SQL = listOf(
 val MIGRATION_4_5 = object : Migration(4, 5) {
     override fun migrate(db: SupportSQLiteDatabase) {
         MIGRATION_4_5_SQL.forEach(db::execSQL)
+    }
+}
+
+/** The SQL MIGRATION_5_6 runs; MigrationSqlTest checks it against the exported version 6 schema. */
+val MIGRATION_5_6_SQL = listOf(
+    "CREATE TABLE IF NOT EXISTS `sms_seen` (`smsId` INTEGER NOT NULL, `receivedMillis` INTEGER NOT NULL, `bank` TEXT, " +
+        "`outcome` TEXT NOT NULL, `transactionId` INTEGER, `maskedText` TEXT, `dismissed` INTEGER NOT NULL DEFAULT 0, " +
+        "PRIMARY KEY(`smsId`))",
+    "CREATE INDEX IF NOT EXISTS `index_sms_seen_outcome` ON `sms_seen` (`outcome`)",
+    "CREATE INDEX IF NOT EXISTS `index_sms_seen_receivedMillis` ON `sms_seen` (`receivedMillis`)",
+)
+
+/** Adds the record of bank SMS already read. Nothing existing changes. */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        MIGRATION_5_6_SQL.forEach(db::execSQL)
     }
 }

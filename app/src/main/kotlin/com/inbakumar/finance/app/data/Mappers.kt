@@ -16,6 +16,9 @@ const val ORIGIN_IMPORT = "import"
 /** Transactions Don adds himself with the + button. An import never touches them. */
 const val ORIGIN_MANUAL = "manual"
 
+/** Transactions read from bank SMS on the phone. A backup import removes the ones it also holds. */
+const val ORIGIN_SMS = "sms"
+
 /** Kinds that count as spending, stored by name in the database. */
 val SPEND_KINDS: List<String> = TxnKind.entries.filter { it.isSpend }.map { it.name }
 

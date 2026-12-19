@@ -198,3 +198,30 @@ data class BillAlertEntity(
 
 /** A bill reminder ready to show as a notification. */
 data class BillDue(val billId: Long, val name: String, val dueEpochDay: Long, val amountPaise: Long?, val step: Int)
+
+/**
+ * One inbox SMS already looked at, so it is read once. [outcome] is one of the SMS_ constants.
+ * Only a "not understood" SMS keeps its text, with long numbers masked, for Don to look at;
+ * every other SMS keeps no text at all.
+ */
+@Entity(tableName = "sms_seen", indices = [Index("outcome"), Index("receivedMillis")])
+data class SmsSeenEntity(
+    @PrimaryKey val smsId: Long,
+    val receivedMillis: Long,
+    val bank: String?,
+    val outcome: String,
+    val transactionId: Long?,
+    val maskedText: String?,
+    @ColumnInfo(defaultValue = "0") val dismissed: Boolean = false,
+)
+
+const val SMS_ADDED = "ADDED"
+const val SMS_DUPLICATE = "DUPLICATE"
+const val SMS_NOT_UNDERSTOOD = "NOT_UNDERSTOOD"
+const val SMS_IGNORED = "IGNORED"
+
+/** What one SMS read added up to, for the Bank SMS screen. */
+data class SmsCounts(val added: Int, val duplicates: Int, val notUnderstood: Int, val lastReadMillis: Long?)
+
+/** Merchant to its most used category, from past spends. */
+data class MerchantCategory(val merchant: String, val category: String, val uses: Int)

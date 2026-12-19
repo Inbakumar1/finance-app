@@ -19,6 +19,10 @@ class BudgetCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
     override suspend fun doWork(): Result {
         val app = applicationContext as FinanceApp
         return runCatching {
+            // A missed SMS wake-up is caught here at the latest.
+            if (com.inbakumar.finance.app.sms.SmsInbox.canRead(app)) {
+                app.repository.syncSms(com.inbakumar.finance.app.sms.SmsInbox.read(app, app.repository.smsReadFrom()))
+            }
             BudgetNotifier.post(app, app.repository.newBudgetAlerts())
             BillNotifier.post(app, app.repository.newBillReminders(), app.repository.zone)
         }

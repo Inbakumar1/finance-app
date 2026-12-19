@@ -62,12 +62,16 @@ fun HomeScreen(
     onImport: () -> Unit,
     onReview: () -> Unit,
     modifier: Modifier = Modifier,
+    smsCanRead: Boolean = true,
+    onTurnOnSms: () -> Unit = {},
+    onSmsSettings: () -> Unit = {},
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { Spacer(Modifier.height(4.dp)) }
+        if (!smsCanRead && !state.loading && state.error == null) item { SmsTurnOnCard(onTurnOnSms, onSmsSettings) }
         when {
             state.error != null -> item { Group { GroupRow(state.error, "", divider = false) } }
             state.loading -> item { Group { GroupRow("Opening your data…", "", divider = false) } }

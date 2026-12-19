@@ -7,6 +7,7 @@ import com.inbakumar.finance.app.data.FinanceDatabase
 import com.inbakumar.finance.app.data.MIGRATION_2_3
 import com.inbakumar.finance.app.data.MIGRATION_3_4
 import com.inbakumar.finance.app.data.MIGRATION_4_5
+import com.inbakumar.finance.app.data.MIGRATION_5_6
 import androidx.sqlite.db.SupportSQLiteDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -91,5 +92,17 @@ class MigrationTest {
         assertEquals(1L, db.single("SELECT COUNT(*) FROM categories WHERE counted = 0"))
         db.execSQL("INSERT INTO transaction_edits (spendKey, category, updatedAtMillis) VALUES ('k', 'Food', 1)")
         assertEquals(1L, db.single("SELECT COUNT(*) FROM transaction_edits"))
+    }
+
+    @Test
+    fun version5To6KeepsDataAndAddsSmsRecord() {
+        helper.createDatabase("m5.db", 5).apply {
+            addSampleRows()
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m5.db", 6, true, MIGRATION_5_6)
+        db.assertSampleRowsKept()
+        db.execSQL("INSERT INTO sms_seen (smsId, receivedMillis, bank, outcome) VALUES (1, 2, 'HDFC Bank', 'IGNORED')")
+        assertEquals(1L, db.single("SELECT COUNT(*) FROM sms_seen WHERE dismissed = 0"))
     }
 }

@@ -100,6 +100,21 @@ class ScreenTest {
 
     @Test fun accounts() = shot("17-accounts") { AccountsScreen(SampleData.accountsState, zone) }
 
+    @Test fun bankSms() = shot("19-bank-sms") {
+        SmsScreen(SampleData.smsState, zone, onTurnOn = {}, onOpenSettings = {}, onReadNow = {}, onDismiss = {})
+    }
+
+    @Test fun bankSmsOff() = shot("20-bank-sms-off") {
+        SmsScreen(SmsState(canRead = false), zone, onTurnOn = {}, onOpenSettings = {}, onReadNow = {}, onDismiss = {})
+    }
+
+    @Test fun homeAsksForSms() = shot("21-home-sms-card") {
+        HomeScreen(
+            SampleData.homeState, zone, onViewCharts = {}, onManageBudgets = {}, onViewTransactions = {}, onOpenTransaction = {},
+            onCash = {}, onAccounts = {}, onViewBills = {}, onBillPaid = {}, onImport = {}, onReview = {}, smsCanRead = false,
+        )
+    }
+
     @Config(qualifiers = "+night")
     @Test fun expensesDark() = shot("18-expenses-dark") { ExpensesScreen(SampleData.expensesState, onMonth = {}, onCategory = {}) }
 

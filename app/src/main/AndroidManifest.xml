@@ -3,6 +3,9 @@
 
     <!-- No INTERNET permission yet: Phase 1 keeps every rupee on the phone. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Bank SMS are read on the phone to add spends. With no internet permission, no SMS can leave it. -->
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
 
     <application
         android:name=".FinanceApp"
@@ -22,5 +25,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Only the phone's SMS service can send this (BROADCAST_SMS); it just starts an inbox read. -->
+        <receiver
+            android:name=".sms.SmsArrivedReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

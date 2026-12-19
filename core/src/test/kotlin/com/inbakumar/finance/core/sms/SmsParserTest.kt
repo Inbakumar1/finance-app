@@ -1,0 +1,186 @@
+package com.inbakumar.finance.core.sms
+
+import com.inbakumar.finance.core.model.TxnKind
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+/**
+ * Made-up SMS in the common formats of common Indian banks (HDFC, ICICI, SBI and SBI Card, Axis, Kotak,
+ * IndusInd). All numbers are invented.
+ */
+class SmsParserTest {
+    private fun parse(sender: String, body: String) = SmsParser.parse(SmsMessage(1, sender, body, 0))
+
+    private fun money(sender: String, body: String): SmsResult.Money {
+        val r = parse(sender, body)
+        assertTrue(r is SmsResult.Money, "expected money, got $r for: $body")
+        return r as SmsResult.Money
+    }
+
+    @Test fun hdfcCardSpend() {
+        val m = money(
+            "VM-HDFCBK-S",
+            "Spent Rs.1,250.00 On HDFC Bank Card 1234 At SWIGGY On 2026-12-18:20:15:31 Bal Rs.45,678.00 Not You? Call 18002586161/SMS BLOCK DC 1234 to 7308080808",
+        )
+        assertEquals(TxnKind.EXPENSE, m.kind)
+        assertEquals(125_000L, m.amountPaise)
+        assertEquals("HDFC Bank", m.bank)
+        assertEquals("1234", m.last4)
+        assertEquals("SWIGGY", m.merchant)
+        assertTrue(m.viaCard)
+    }
+
+    @Test fun hdfcUpiSentOnSeveralLines() {
+        val m = money(
+            "AD-HDFCBK",
+            "Sent Rs.500.00\nFrom HDFC Bank A/C *1234\nTo ZOMATO LTD\nOn 18/12/26\nRef 612345678901\nNot You?\nCall 18002586161/SMS BLOCK UPI to 7308080808",
+        )
+        assertEquals(TxnKind.EXPENSE, m.kind)
+        assertEquals(50_000L, m.amountPaise)
+        assertEquals("1234", m.last4)
+        assertEquals("ZOMATO LTD", m.merchant)
+        assertEquals("612345678901", m.referenceNo)
+    }
+
+    @Test fun hdfcMoneyInMasksPhoneNumbersInHandles() {
+        val m = money(
+            "JM-HDFCBK",
+            "Credit Alert!\nRs.25,000.00 credited to HDFC Bank A/c XX1234 on 18-12-26 from VPA 9876543210@ybl (UPI 612345678901)",
+        )
+        assertEquals(TxnKind.INCOME, m.kind)
+        assertEquals(2_500_000L, m.amountPaise)
+        assertEquals("1234", m.last4)
+        assertEquals("••3210@ybl", m.merchant)
+        assertEquals("612345678901", m.referenceNo)
+    }
+
+    @Test fun iciciCardSpend() {
+        val m = money(
+            "VK-ICICIT-S",
+            "INR 2,499.00 spent using ICICI Bank Card XX5678 on 18-Dec-26 on AMAZON PAY IN. Avl Limit: INR 1,23,456.00. If not you, call 1800 2662/SMS BLOCK 5678 to 9215676766.",
+        )
+        assertEquals(TxnKind.EXPENSE, m.kind)
+        assertEquals(249_900L, m.amountPaise)
+        assertEquals("5678", m.last4)
+        assertEquals("AMAZON PAY IN", m.merchant)
+    }
+
+    @Test fun iciciAccountDebitNamesWhoWasPaid() {
+        val m = money(
+            "AX-ICICIB",
+            "ICICI Bank Acct XX123 debited for Rs 1,200.00 on 18-Dec-26; CORNER BAKERY credited. UPI:612345678901. Call 18002662 for dispute. SMS BLOCK 123 to 9215676766.",
+        )
+        assertEquals(TxnKind.EXPENSE, m.kind)
+        assertEquals(120_000L, m.amountPaise)
+        assertEquals("123", m.last4)
+        assertEquals("CORNER BAKERY", m.merchant)
+        assertEquals("612345678901", m.referenceNo)
+    }
+
+    @Test fun iciciRefundIsMoneyIn() {
+        val m = money("VM-ICICIT", "Refund of Rs.499.00 from AMAZON has been credited to your ICICI Bank Card XX5678 on 17-Dec-26.")
+        assertEquals(TxnKind.REFUND, m.kind)
+        assertEquals("AMAZON", m.merchant)
+        assertEquals("5678", m.last4)
+    }
+
+    @Test fun sbiCardSpendAndPayment() {
+        val spend = money("BP-SBICRD", "Rs.799.00 spent on your SBI Credit Card ending 4321 at FLIPKART on 18/12/26. Trxn. not done by you? Report at sbicard.com/Dispute")
+        assertEquals(TxnKind.EXPENSE, spend.kind)
+        assertEquals("SBI Card", spend.bank)
+        assertEquals("4321", spend.last4)
+        assertEquals("FLIPKART", spend.merchant)
+        val paid = money(
+            "BP-SBICRD",
+            "We have received payment of Rs.15,000.00 towards your SBI Credit Card ending 4321 on 15/12/26. Your available limit is Rs.1,50,000.00.",
+        )
+        assertEquals(TxnKind.CARD_PAYMENT, paid.kind)
+        assertEquals(1_500_000L, paid.amountPaise)
+    }
+
+    @Test fun sbiUpiWithoutRupeeSign() {
+        val m = money(
+            "VM-SBIUPI",
+            "Dear UPI user A/C X9876 debited by 250.0 on date 18Dec26 trf to RAJU TEA STALL Refno 612345678901. If not u? call 1800111109. -SBI",
+        )
+        assertEquals(TxnKind.EXPENSE, m.kind)
+        assertEquals(25_000L, m.amountPaise)
+        assertEquals("SBI", m.bank)
+        assertEquals("9876", m.last4)
+        assertEquals("RAJU TEA STALL", m.merchant)
+        assertEquals("612345678901", m.referenceNo)
+    }
+
+    @Test fun axisCardMerchantOnItsOwnLine() {
+        val m = money(
+            "AX-AXISBK-S",
+            "Spent INR 1,999.00\nAxis Bank Card no. XX7890\n18-12-26 19:32:10 IST\nAMAZON\nAvl Limit: INR 98,765.43\nNot you? SMS BLOCK 7890 to 919951860002",
+        )
+        assertEquals(199_900L, m.amountPaise)
+        assertEquals("Axis Bank", m.bank)
+        assertEquals("7890", m.last4)
+        assertEquals("AMAZON", m.merchant)
+    }
+
+    @Test fun axisUpiPath() {
+        val m = money(
+            "JD-AXISBK",
+            "INR 500.00 debited\nA/c no. XX1234\n18-12-26, 10:15:20\nUPI/P2M/612345678901/SWIGGY\nNot you? SMS BLOCKUPI Cust ID to 919951860002\nAxis Bank",
+        )
+        assertEquals(TxnKind.EXPENSE, m.kind)
+        assertEquals("1234", m.last4)
+        assertEquals("SWIGGY", m.merchant)
+        assertEquals("612345678901", m.referenceNo)
+    }
+
+    @Test fun kotakUpiAndCard() {
+        val upi = money("JD-KOTAKB-S", "Sent Rs.300.00 from Kotak Bank AC X5678 to swiggy@icici on 18-12-26.UPI Ref 612345678901. Not you, kotak.com/KBANKT/Fraud")
+        assertEquals("Kotak", upi.bank)
+        assertEquals("5678", upi.last4)
+        assertEquals("swiggy@icici", upi.merchant)
+        assertEquals("612345678901", upi.referenceNo)
+        val card = money("VM-KOTAKB", "Rs.1500.00 spent on your Kotak Credit Card x4567 at CITY CINEMAS on 18/12/2026. Avl limit Rs.45,000.00")
+        assertEquals(150_000L, card.amountPaise)
+        assertEquals("4567", card.last4)
+        assertEquals("CITY CINEMAS", card.merchant)
+    }
+
+    @Test fun indusIndCard() {
+        val m = money("VM-INDUSB", "INR 2,000.00 spent on IndusInd Card XX3456 on 18-12-2026 18:30:00 at EAZYDINER. Avl Lmt: INR 1,00,000.00")
+        assertEquals("IndusInd Bank", m.bank)
+        assertEquals("3456", m.last4)
+        assertEquals("EAZYDINER", m.merchant)
+    }
+
+    @Test fun cardBillPaidFromAccountIsNotASpend() {
+        val m = money("AD-HDFCBK", "Rs 12,000.00 debited from A/c XX1234 towards your HDFC Bank Credit Card payment on 15-12-26.")
+        assertEquals(TxnKind.CARD_PAYMENT, m.kind)
+    }
+
+    @Test fun atmWithdrawal() {
+        assertEquals(TxnKind.ATM, money("VM-SBIINB", "Rs.5,000.00 withdrawn at ATM S1AB123 from A/c X9876 on 18Dec26.").kind)
+    }
+
+    @Test fun otpDueStatementAndDeclinedAreIgnored() {
+        assertTrue(parse("VM-HDFCBK", "123456 is your OTP for txn of Rs.1,000 at AMAZON on HDFC Bank card 1234. Valid for 10 mins.") is SmsResult.Ignored)
+        assertTrue(parse("VM-HDFCBK", "Your HDFC Bank Credit Card XX1234 statement: Total due Rs.12,345.00, Min due Rs.620.00, Due date 05-Jan-27.") is SmsResult.Ignored)
+        assertTrue(parse("VM-ICICIT", "Txn of Rs.500 on your card XX1234 at ABC was declined due to insufficient balance.") is SmsResult.Ignored)
+    }
+
+    @Test fun promotionsAndOtherSendersAreNotBanks() {
+        assertEquals(SmsResult.NotBank, parse("AD-HDFCBK-P", "Get cashback up to Rs.500 on your card. Apply now"))
+        assertEquals(SmsResult.NotBank, parse("AX-SWIGGY", "Your order of Rs.240 is on the way"))
+        assertEquals(SmsResult.NotBank, parse("+919876543210", "Sent Rs.100"))
+    }
+
+    @Test fun unreadableMoneySmsIsKeptForReview() {
+        val r = parse("AX-AXISBK", "Rs 450 txn approved on card 9999")
+        assertTrue(r is SmsResult.NotUnderstood, "got $r")
+        assertEquals("Axis Bank", (r as SmsResult.NotUnderstood).bank)
+    }
+
+    @Test fun reviewTextMasksLongNumbers() {
+        assertEquals("Call ••0808 ref ••8901 Rs 450", SmsParser.maskForReview("Call 7308080808 ref 612345678901 Rs 450"))
+    }
+}
