@@ -80,7 +80,7 @@ class MigrationSqlTest {
         }
         // The added columns are nullable with no default, as ALTER TABLE adds them, at the end of each table.
         fun table(name: String) = exported.first { it.startsWith("CREATE TABLE IF NOT EXISTS `$name`") }
-        assertTrue(table("transactions"), table("transactions").contains("`regularityOwn` TEXT,"))
+        assertTrue(table("transactions"), table("transactions").contains("`regularityOwn` TEXT)"))
         assertTrue(table("categories"), table("categories").contains("`regularity` TEXT,"))
         assertTrue(table("transaction_edits"), table("transaction_edits").contains("`regularity` TEXT,"))
     }
