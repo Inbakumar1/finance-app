@@ -54,6 +54,12 @@ internal object DatabaseKey {
         return passphrase
     }
 
+    /** Seals a small secret (the backup password) with the same Keystore key, for the no-backup folder. */
+    fun seal(plain: ByteArray): ByteArray = wrap(plain, wrappingKey())
+
+    /** Opens what [seal] made, or null when the Keystore key changed. */
+    fun open(blob: ByteArray): ByteArray? = runCatching { unwrap(blob, wrappingKey()) }.getOrNull()
+
     private fun wrap(plain: ByteArray, key: SecretKey): ByteArray {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)

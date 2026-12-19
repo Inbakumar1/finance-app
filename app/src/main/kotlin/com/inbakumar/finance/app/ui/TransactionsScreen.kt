@@ -290,6 +290,7 @@ fun TransactionSheet(
     onCategory: (String) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
+    onEdit: () -> Unit = {},
 ) {
     val current = categoryName(t.category)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -299,7 +300,8 @@ fun TransactionSheet(
                 listOf(rupees(t.amountPaise), longDate(t.timeMillis, zone), accountText(t)).filter { it.isNotEmpty() }.joinToString(" · "),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text("Category", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
+            TextButton(onClick = onEdit, modifier = Modifier.padding(top = 4.dp)) { Text("Edit amount, shop, date or type") }
+            Text("Category", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
                 items((listOf(current) + categories.filter { it != current }).distinct()) { c ->
                     Row(

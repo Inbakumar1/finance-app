@@ -16,5 +16,6 @@ class FinanceApp : Application() {
         crashLog.install()
         BudgetCheckWorker.schedule(this)
         com.inbakumar.finance.app.ilakya.IlakyaWorker.schedule(this)
+        com.inbakumar.finance.app.backup.BackupWorker.schedule(this)
     }
 }

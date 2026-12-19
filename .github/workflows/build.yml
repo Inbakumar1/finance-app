@@ -140,7 +140,9 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           # Prints the import timing, and on failure the crash lines from the phone's log.
-          script: ./gradlew :app:connectedDebugAndroidTest --no-daemon; status=$?; adb logcat -d | grep -E "BigImportTest" | tail -5; if [ $status -ne 0 ]; then adb logcat -d -b crash | tail -150; fi; exit $status
+          # Then, on one phone, a real backup -> uninstall -> reinstall -> restore: the build tool uninstalls
+          # the app after each run, which wipes its data and Keystore key, as a lost phone would.
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notPackage=com.inbakumar.finance.app.reinstall --no-daemon; status=$?; adb logcat -d | grep -E "BigImportTest" | tail -5; if [ $status -ne 0 ]; then adb logcat -d -b crash | tail -150; fi; if [ $status -eq 0 ] && [ "${{ matrix.api }}" = "35" ] && [ "${{ matrix.target }}" = "google_apis" ]; then ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.inbakumar.finance.app.reinstall.BackupStep1WriteTest --no-daemon && echo "REINSTALL_CHECK installed after step 1:" && (adb shell pm list packages | grep -c com.inbakumar.finance || true) && ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.inbakumar.finance.app.reinstall.BackupStep2RestoreTest --no-daemon && echo "REINSTALL_CHECK passed"; status=$?; fi; exit $status
       - name: Print device test results
         if: always()
         run: |

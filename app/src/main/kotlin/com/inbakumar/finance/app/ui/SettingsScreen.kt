@@ -61,6 +61,7 @@ fun SettingsScreen(
     onAppLock: (Boolean) -> Unit = {},
     onTheme: (String) -> Unit = {},
     onFade: (Boolean) -> Unit = {},
+    backup: BackupActions = BackupActions(),
 ) {
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { LargeTitle("Settings") }
@@ -85,6 +86,8 @@ fun SettingsScreen(
                 )
             }
         }
+        item { SectionLabel("Backup and export") }
+        item { BackupSection(state, zone, backup) }
         item { SectionLabel("Look") }
         item {
             Group {

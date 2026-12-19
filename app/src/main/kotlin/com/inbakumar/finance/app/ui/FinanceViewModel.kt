@@ -251,6 +251,17 @@ data class SettingsState(
     val theme: String = AppSettings.THEME_SYSTEM,
     val fadeNonSpend: Boolean = false,
     val appLockOn: Boolean = true,
+    val backupFolderName: String? = null,
+    val backupPasswordSet: Boolean = false,
+    val lastBackupMillis: Long = 0,
+    val lastBackupBytes: Long = 0,
+    /** A backup or restore is running. */
+    val backupWorking: Boolean = false,
+    /** A backup file was picked and waits for its password. */
+    val restoreAsksPassword: Boolean = false,
+    /** A backup was opened: what it holds, waiting for Don to confirm the restore. */
+    val restoreReady: com.inbakumar.finance.app.backup.BackupFile.Summary? = null,
+    val backupMessage: String? = null,
     val folderName: String? = null,
     val sharing: Boolean = false,
     val lastSharedMillis: Long = 0,
@@ -735,6 +746,13 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Saves Don's correction to any field of one transaction. */
+    fun editTransaction(t: TransactionEntity, amountPaise: Long, merchant: String, timeMillis: Long, kind: String) =
+        dataWork("Changes saved") { repository.editTransaction(t.id, amountPaise, merchant, timeMillis, kind, t.category.orEmpty()) }
+
+    /** What [t] was before Don's first change to it, or null. */
+    suspend fun originalOf(t: TransactionEntity): String? = runCatching { repository.originalOf(t) }.getOrNull()
+
     fun deleteSpend(id: Long) = dataWork("Spend deleted") {
         if (!repository.deleteSpend(id)) error("Only spends you added yourself can be deleted.")
     }
@@ -878,6 +896,10 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             theme = appSettings.theme,
             fadeNonSpend = appSettings.fadeNonSpend,
             appLockOn = appSettings.appLockOn,
+            backupFolderName = appSettings.backupFolder?.let { SharedFolder.name(app, it) ?: "Picked folder" },
+            backupPasswordSet = com.inbakumar.finance.app.backup.BackupFile.password(app) != null,
+            lastBackupMillis = appSettings.lastBackupMillis,
+            lastBackupBytes = appSettings.lastBackupBytes,
             folderName = appSettings.ilakyaFolder?.let { SharedFolder.name(app, it) ?: "Picked folder" },
             lastSharedMillis = appSettings.lastSharedMillis,
         ),
@@ -905,6 +927,103 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     fun setAppLock(on: Boolean) {
         appSettings.appLockOn = on
         _settings.value = _settings.value.copy(appLockOn = on)
+    }
+
+    // ---- Backup, restore, CSV ----
+
+    private fun backupNote(message: String?) { _settings.value = _settings.value.copy(backupMessage = message) }
+
+    fun setBackupPassword(password: CharArray) {
+        if (password.size < com.inbakumar.finance.core.backup.BackupCrypto.MIN_PASSWORD) {
+            backupNote("Use at least 8 characters."); return
+        }
+        com.inbakumar.finance.app.backup.BackupFile.savePassword(getApplication(), password)
+        password.fill(' ')
+        _settings.value = _settings.value.copy(backupPasswordSet = true, backupMessage = "Backup password saved. Keep a copy in your password manager.")
+        if (appSettings.backupFolder != null) backupNow()
+    }
+
+    fun setBackupFolder(uri: Uri) {
+        appSettings.backupFolder = uri
+        _settings.value = _settings.value.copy(backupFolderName = SharedFolder.name(getApplication(), uri) ?: "Picked folder")
+        if (_settings.value.backupPasswordSet) backupNow()
+    }
+
+    fun backupNow() {
+        val folder = appSettings.backupFolder ?: return backupNote("Choose a backup folder first.")
+        if (_settings.value.backupWorking) return
+        _settings.value = _settings.value.copy(backupWorking = true, backupMessage = null)
+        viewModelScope.launch {
+            runCatching { repository.backupNow(folder) }
+                .onSuccess { size ->
+                    _settings.value = _settings.value.copy(
+                        backupWorking = false, lastBackupMillis = appSettings.lastBackupMillis, lastBackupBytes = size,
+                        backupMessage = "Backup saved.",
+                    )
+                }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Backup not written", it)
+                    _settings.value = _settings.value.copy(backupWorking = false, backupMessage = it.message?.takeIf { m -> m.length < 120 } ?: "The backup wasn't written.")
+                }
+        }
+    }
+
+    private var restoreUri: Uri? = null
+    private var restoreBytes: ByteArray? = null
+
+    fun restoreFilePicked(uri: Uri) {
+        restoreUri = uri
+        _settings.value = _settings.value.copy(restoreAsksPassword = true, restoreReady = null, backupMessage = null)
+    }
+
+    fun openRestore(password: CharArray) {
+        val uri = restoreUri ?: return
+        _settings.value = _settings.value.copy(backupWorking = true)
+        viewModelScope.launch {
+            runCatching { repository.openBackup(uri, password).also { password.fill(' ') } }
+                .onSuccess { bytes ->
+                    restoreBytes = bytes
+                    val summary = runCatching { com.inbakumar.finance.app.backup.BackupFile.summary(bytes) }.getOrNull()
+                    _settings.value = _settings.value.copy(
+                        backupWorking = false, restoreAsksPassword = summary == null, restoreReady = summary,
+                        backupMessage = if (summary == null) "This file isn't an Aagaaru backup." else null,
+                    )
+                }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    _settings.value = _settings.value.copy(backupWorking = false, backupMessage = it.message ?: "That backup couldn't be opened.")
+                }
+        }
+    }
+
+    fun cancelRestore() {
+        restoreUri = null; restoreBytes = null
+        _settings.value = _settings.value.copy(restoreAsksPassword = false, restoreReady = null)
+    }
+
+    fun confirmRestore() {
+        val bytes = restoreBytes ?: return
+        _settings.value = _settings.value.copy(backupWorking = true, restoreReady = null)
+        viewModelScope.launch {
+            runCatching { repository.restoreBackup(bytes) }
+                .onSuccess { n ->
+                    restoreBytes = null; restoreUri = null
+                    _settings.value = _settings.value.copy(backupWorking = false, restoreAsksPassword = false, backupMessage = "Restored $n transactions.")
+                    checkBudgets()
+                }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Restore stopped", it)
+                    _settings.value = _settings.value.copy(backupWorking = false, backupMessage = (it.message ?: "The restore didn't finish.") + " Nothing was changed.")
+                }
+        }
+    }
+
+    /** All transactions ([month] null) or one month, to CSV at [uri]. */
+    fun exportCsv(uri: Uri, month: YearMonth?) = dataWork(null) {
+        val n = repository.exportCsv(uri, month)
+        _notice.value = "Exported $n transactions"
     }
 
     fun setAllowScreenshots(allow: Boolean) {

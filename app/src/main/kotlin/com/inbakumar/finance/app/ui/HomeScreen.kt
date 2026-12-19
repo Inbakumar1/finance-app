@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -65,6 +66,8 @@ fun HomeScreen(
     smsCanRead: Boolean = true,
     onTurnOnSms: () -> Unit = {},
     onSmsSettings: () -> Unit = {},
+    smsNotUnderstood: Int = 0,
+    onOpenSms: () -> Unit = {},
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
@@ -83,6 +86,7 @@ fun HomeScreen(
                 item { LatestCard(state, zone, onViewTransactions, onOpenTransaction) }
                 item { TilesRow(state, onCash, onAccounts) }
                 item { BillsCard(state, zone, onViewBills, onBillPaid) }
+                if (smsNotUnderstood > 0) item { NotUnderstoodRow(smsNotUnderstood, onOpenSms) }
                 item { FooterLinks(state, zone, onImport, onReview) }
             }
         }
@@ -397,6 +401,28 @@ private fun HomeBillRow(b: BillEntity, todayEpochDay: Long, zone: ZoneId, onPaid
         }
     }
     if (divider) HorizontalDivider(Modifier.padding(start = 60.dp), color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/** Bank SMS Aagaaru couldn't read, so they aren't missed on the Bank SMS screen. */
+@Composable
+private fun NotUnderstoodRow(count: Int, onOpen: () -> Unit) {
+    Group {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onOpen).heightIn(min = Space.minTouch).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconTile(Icons.Rounded.Sms, aagaaru.warn, 36.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(if (count == 1) "1 bank SMS not understood" else "$count bank SMS not understood")
+                Text(
+                    "Their money isn't counted yet. Open to see them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
 }
 
 @Composable

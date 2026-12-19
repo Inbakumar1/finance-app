@@ -19,6 +19,9 @@ const val ORIGIN_MANUAL = "manual"
 /** Transactions read from bank SMS on the phone. A backup import removes the ones it also holds. */
 const val ORIGIN_SMS = "sms"
 
+/** Review pairs of an SMS spend and a imported row it may be (card digits missing on one side). */
+const val ORIGIN_SMS_IMPORT = "sms-import"
+
 /** Kinds that count as spending, stored by name in the database. */
 val SPEND_KINDS: List<String> = TxnKind.entries.filter { it.isSpend }.map { it.name }
 
@@ -144,7 +147,7 @@ data class EntryType(val label: String, val kind: String)
 
 /**
  * The types Don can pick when adding a transaction. Cash received counts as money
- * in; a Khata entry (money lent or borrowed) is kept but counted on neither side.
+ * in. A Khata entry type is left out, as Don chose on 19 Dec.
  */
 val ENTRY_TYPES: List<EntryType> = listOf(
     EntryType("Expense", "EXPENSE"),
@@ -154,5 +157,4 @@ val ENTRY_TYPES: List<EntryType> = listOf(
     EntryType("Cash received", "INCOME"),
     EntryType("Cashback", "CASHBACK"),
     EntryType("Refund", "REFUND"),
-    EntryType("Khata entry", "OTHER"),
 )

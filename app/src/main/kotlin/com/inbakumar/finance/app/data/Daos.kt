@@ -88,6 +88,10 @@ interface TransactionDao {
     )
     fun listBetween(fromMillis: Long, toMillis: Long): Flow<List<TransactionEntity>>
 
+    /** Every transaction (or one month's), oldest first, for the CSV export. Rows marked as duplicates are left out. */
+    @Query("SELECT * FROM transactions WHERE excluded = 0 AND timeMillis >= :fromMillis AND timeMillis < :toMillis ORDER BY timeMillis")
+    suspend fun exportBetween(fromMillis: Long, toMillis: Long): List<TransactionEntity>
+
     /** Finds rows by merchant, category, note or bank, newest first. */
     @Query(
         "SELECT * FROM transactions WHERE excluded = 0 AND kind != 'BILL' AND (" +
@@ -123,16 +127,18 @@ interface TransactionDao {
     @Query("UPDATE transactions SET category = :category WHERE id = :id")
     suspend fun setCategory(id: Long, category: String?)
 
+    @androidx.room.Update suspend fun update(row: TransactionEntity)
+
     @Insert suspend fun insert(row: TransactionEntity): Long
 
     /**
      * Counts transactions that look like the same money as an SMS: same amount and direction,
-     * within 15 minutes, and the same last digits when both have them. imported rows come from
-     * the same SMS, so this keeps an SMS spend from being counted twice.
+     * within the duplicate window (10 minutes), and the same last digits when both have them.
+     * imported rows come from the same SMS, so this keeps an SMS spend from being counted twice.
      */
     @Query(
         "SELECT COUNT(*) FROM transactions WHERE amountPaise = :amountPaise AND kind IN (:kinds) " +
-            "AND timeMillis BETWEEN :timeMillis - 900000 AND :timeMillis + 900000 " +
+            "AND timeMillis BETWEEN :timeMillis - $DUPLICATE_WINDOW_MS AND :timeMillis + $DUPLICATE_WINDOW_MS " +
             "AND (accountLast4 IS NULL OR :last4 IS NULL OR accountLast4 = :last4 " +
             "OR accountLast4 LIKE '%' || :last4 OR :last4 LIKE '%' || accountLast4) " +
             // Two bank references that differ are two payments, even for the same amount.
@@ -144,16 +150,31 @@ interface TransactionDao {
     suspend fun withReference(ref: String): Int
 
     /**
-     * After a backup import: deletes spends read from SMS that the new imported rows now hold,
-     * matched the same way as [sameMoney]. Returns how many went.
+     * After a backup import: deletes spends read from SMS that the new imported rows surely hold:
+     * same amount within the duplicate window, and the same card digits (both known) or the same
+     * bank reference (both known). Anything less is left for Review ([smsMaybeInImport]), never
+     * deleted. Returns how many went.
      */
     @Query(
         "DELETE FROM transactions WHERE origin IN ('sms', 'email') AND EXISTS (SELECT 1 FROM transactions f WHERE f.origin = 'import' " +
-            "AND f.amountPaise = transactions.amountPaise AND ABS(f.timeMillis - transactions.timeMillis) <= 900000 " +
-            "AND (f.accountLast4 IS NULL OR transactions.accountLast4 IS NULL OR f.accountLast4 = transactions.accountLast4 " +
-            "OR f.accountLast4 LIKE '%' || transactions.accountLast4 OR transactions.accountLast4 LIKE '%' || f.accountLast4))",
+            "AND f.amountPaise = transactions.amountPaise AND ABS(f.timeMillis - transactions.timeMillis) <= $DUPLICATE_WINDOW_MS " +
+            "AND ((f.accountLast4 IS NOT NULL AND transactions.accountLast4 IS NOT NULL AND (f.accountLast4 = transactions.accountLast4 " +
+            "OR f.accountLast4 LIKE '%' || transactions.accountLast4 OR transactions.accountLast4 LIKE '%' || f.accountLast4)) " +
+            "OR (f.referenceNo IS NOT NULL AND f.referenceNo = transactions.referenceNo)))",
     )
     suspend fun deleteSmsCoveredByImport(): Int
+
+    /**
+     * SMS spends that may be in the new backup file but can't be told apart for sure: same
+     * amount within the window, with the card digits missing on one side. These go to Review.
+     */
+    @Query(
+        "SELECT s.id AS smsId, MIN(f.id) AS importedId FROM transactions s JOIN transactions f ON f.origin = 'import' " +
+            "AND f.amountPaise = s.amountPaise AND ABS(f.timeMillis - s.timeMillis) <= $DUPLICATE_WINDOW_MS " +
+            "WHERE s.origin IN ('sms', 'email') AND s.excluded = 0 AND (f.accountLast4 IS NULL OR s.accountLast4 IS NULL) " +
+            "AND (f.referenceNo IS NULL OR s.referenceNo IS NULL OR f.referenceNo = s.referenceNo) GROUP BY s.id",
+    )
+    suspend fun smsMaybeInImport(): List<SmsImportPair>
 
     @Query("SELECT MAX(timeMillis) FROM transactions WHERE origin = 'import'")
     suspend fun latestImportedMillis(): Long?
@@ -241,7 +262,16 @@ interface TransactionEditDao {
 
     @Query("SELECT * FROM transaction_edits")
     suspend fun all(): List<TransactionEditEntity>
+
+    @Query("SELECT * FROM transaction_edits WHERE spendKey = :key OR editedKey = :key LIMIT 1")
+    suspend fun find(key: String): TransactionEditEntity?
 }
+
+/** The duplicate window in milliseconds, for SQL. Same as DuplicateDetector.WINDOW_MILLIS. */
+const val DUPLICATE_WINDOW_MS: Long = 600_000
+
+/** An SMS spend and the imported row it may be, for Review. */
+data class SmsImportPair(val smsId: Long, val importedId: Long)
 
 @Dao
 interface DuplicateDao {
@@ -249,6 +279,9 @@ interface DuplicateDao {
 
     @Query("DELETE FROM duplicate_pairs WHERE origin = :origin")
     suspend fun deleteByOrigin(origin: String)
+
+    @Query("SELECT secondId FROM duplicate_pairs WHERE origin = :origin AND decision = :decision")
+    suspend fun secondIdsDecided(origin: String, decision: String): List<Long>
 
     @Query("SELECT * FROM duplicate_pairs WHERE id = :id")
     suspend fun get(id: Long): DuplicatePairEntity?

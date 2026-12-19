@@ -99,7 +99,7 @@ class FinanceRepository(
                 // Keep Don's duplicate calls: they are matched to the new rows by content after insert.
                 val carried = carriedDecisions(database.duplicates().allDecided())
                 // Don's category changes on imported rows, matched to the new rows by what each spend is.
-                val edits = database.edits().all().associate { it.spendKey to it.category }
+                val edits = database.edits().all().associateBy { it.spendKey }
                 database.duplicates().deleteByOrigin(ORIGIN_IMPORT)
                 database.transactions().deleteByOrigin(ORIGIN_IMPORT)
                 database.reference().deleteRules(ORIGIN_IMPORT)
@@ -126,8 +126,21 @@ class FinanceRepository(
                 database.categories().insertNew(parsed.categories.map { it.toEntity() })
                 database.categories().fillFromTransactions()
                 syncAutoBills(database, plannedBills, nowMillis)
-                // Spends read from SMS that this backup now holds go, so nothing counts twice.
+                // Spends read from SMS that this backup surely holds go, so nothing counts twice.
+                // Ones that only may be in it (card digits missing) go to Review instead.
                 database.transactions().deleteSmsCoveredByImport()
+                val keptDifferent = database.duplicates().secondIdsDecided(ORIGIN_SMS_IMPORT, DECISION_DIFFERENT).toSet()
+                database.duplicates().deleteByOrigin(ORIGIN_SMS_IMPORT)
+                database.duplicates().insertAll(
+                    database.transactions().smsMaybeInImport().map { p ->
+                        val different = p.smsId in keptDifferent
+                        DuplicatePairEntity(
+                            firstId = p.importedId, secondId = p.smsId, certain = false,
+                            decision = if (different) DECISION_DIFFERENT else DECISION_PENDING,
+                            decidedAtMillis = if (different) nowMillis else null, origin = ORIGIN_SMS_IMPORT,
+                        )
+                    },
+                )
                 database.sms().markReplaced()
                 database.imports().insert(summary)
             }
@@ -376,10 +389,64 @@ class FinanceRepository(
         database.withTransaction {
             val row = database.transactions().get(id) ?: return@withTransaction
             database.transactions().setCategory(id, name)
-            if (row.origin == ORIGIN_IMPORT) database.edits().upsert(TransactionEditEntity(spendKey(row), name, nowMillis))
+            if (row.origin == ORIGIN_IMPORT) {
+                val key = spendKey(row)
+                val old = database.edits().find(key)
+                database.edits().upsert(
+                    (old ?: TransactionEditEntity(key, null, nowMillis)).copy(category = name, updatedAtMillis = nowMillis),
+                )
+            }
             database.categories().insertNew(listOf(CategoryEntity(name, null)))
         }
     }
+
+    /**
+     * Changes any field Don corrects on one transaction: amount, shop, date and time, and type.
+     * The row is updated at once, and the change is saved by what the spend was before any
+     * change, with the original in words, so a backup import puts the edit back and nothing is lost.
+     */
+    suspend fun editTransaction(
+        id: Long,
+        amountPaise: Long,
+        merchant: String,
+        timeMillis: Long,
+        kind: String,
+        category: String,
+        nowMillis: Long = System.currentTimeMillis(),
+    ) {
+        require(amountPaise in 1..com.inbakumar.finance.core.input.AmountExpression.MAX_PAISE) { "Enter an amount above zero." }
+        val database = database()
+        database.withTransaction {
+            val row = database.transactions().get(id) ?: return@withTransaction
+            val currentKey = spendKey(row)
+            val old = database.edits().find(currentKey)
+            val updated = row.copy(
+                amountPaise = amountPaise,
+                merchant = merchant.trim().ifEmpty { null },
+                timeMillis = timeMillis,
+                kind = kind,
+                category = category.trim().ifEmpty { row.category },
+            )
+            database.transactions().update(updated)
+            database.edits().upsert(
+                TransactionEditEntity(
+                    spendKey = old?.spendKey ?: currentKey,
+                    category = updated.category,
+                    updatedAtMillis = nowMillis,
+                    amountPaise = amountPaise,
+                    merchant = updated.merchant,
+                    timeMillis = timeMillis,
+                    kind = kind,
+                    editedKey = spendKey(updated),
+                    original = old?.original ?: describeOriginal(row),
+                ),
+            )
+            updated.category?.let { database.categories().insertNew(listOf(CategoryEntity(it, null))) }
+        }
+    }
+
+    /** What a row was before Don's first change to it, or null when he hasn't changed it. */
+    suspend fun originalOf(row: TransactionEntity): String? = database().edits().find(spendKey(row))?.original
 
     /**
      * Saves a spend Don typed in with the + button. [paidWith] is "Cash", "Card", "UPI" or a
@@ -583,6 +650,61 @@ class FinanceRepository(
      * Shares with Ilakya through the folder Don picked: first reads the bank emails Ilakya left
      * there (matched to spends, or added), then writes today's summary. Nothing else leaves the app.
      */
+    // ---- Backup, restore and CSV export ----
+
+    /**
+     * Writes a backup, locked with Don's backup password, into his backup folder. Keeps the newest
+     * five there. Returns the file's size in bytes.
+     */
+    suspend fun backupNow(tree: Uri, nowMillis: Long = System.currentTimeMillis()): Long = withContext(Dispatchers.IO) {
+        val plain = com.inbakumar.finance.app.backup.BackupFile.dump(database(), nowMillis)
+        val locked = com.inbakumar.finance.app.backup.BackupFile.lock(context, plain)
+        com.inbakumar.finance.app.backup.BackupFile.writeToFolder(
+            context, tree, com.inbakumar.finance.app.backup.BackupFile.fileName(nowMillis, zone), locked,
+        )
+        settings.lastBackupMillis = nowMillis
+        settings.lastBackupBytes = locked.size.toLong()
+        locked.size.toLong()
+    }
+
+    /** Opens a backup file with [password]: the backup's own data, still to be confirmed before restoring. */
+    suspend fun openBackup(uri: Uri, password: CharArray): ByteArray = withContext(Dispatchers.IO) {
+        val file = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read that file.")
+        require(file.size < 200L * 1024 * 1024) { "That file is too big to be an Aagaaru backup." }
+        com.inbakumar.finance.core.backup.BackupCrypto.decrypt(file, password)
+    }
+
+    /** Replaces everything on this phone with an opened backup. Returns how many transactions came back. */
+    suspend fun restoreBackup(plain: ByteArray): Int = withContext(Dispatchers.IO) {
+        com.inbakumar.finance.app.backup.BackupFile.restore(database(), plain)
+    }
+
+    /** Writes transactions as CSV for Excel: all of them, or one [month]. Returns how many rows. */
+    suspend fun exportCsv(uri: Uri, month: YearMonth?): Int = withContext(Dispatchers.IO) {
+        val (from, to) = if (month == null) 0L to Long.MAX_VALUE else {
+            month.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli() to
+                month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        }
+        val rows = database().transactions().exportBetween(from, to)
+        val date = java.time.format.DateTimeFormatter.ISO_LOCAL_DATE
+        val time = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+        context.contentResolver.openOutputStream(uri, "w")?.bufferedWriter(Charsets.UTF_8)?.use { out ->
+            com.inbakumar.finance.core.backup.Csv.write(
+                listOf("Date", "Time", "Type", "Amount", "Shop", "Category", "Account", "Card last 4", "Note", "Source"),
+                rows.asSequence().map { t ->
+                    val at = Instant.ofEpochMilli(t.timeMillis).atZone(zone)
+                    listOf(
+                        date.format(at), time.format(at), t.kind,
+                        java.math.BigDecimal.valueOf(t.amountPaise).movePointLeft(2).setScale(2).toPlainString(),
+                        t.merchant, t.category, t.bank, t.accountLast4, t.note, t.origin,
+                    )
+                },
+                out,
+            )
+        } ?: error("Could not write that file.")
+        rows.size
+    }
+
     suspend fun shareWithIlakya(tree: Uri, nowMillis: Long = System.currentTimeMillis()): IlakyaShareResult =
         withContext(Dispatchers.IO) {
             val result = readIlakyaEmails(tree, nowMillis)
@@ -684,11 +806,26 @@ class FinanceRepository(
         }.map { it.name }
 
         /** Puts back the category Don chose for this spend before, if any. */
-        fun TransactionEntity.withEdit(edits: Map<String, String?>): TransactionEntity {
+        fun TransactionEntity.withEdit(edits: Map<String, TransactionEditEntity>): TransactionEntity {
             if (edits.isEmpty()) return this
-            val key = spendKey(this)
-            return if (edits.containsKey(key)) copy(category = edits[key]) else this
+            val e = edits[spendKey(this)] ?: return this
+            return copy(
+                category = e.category ?: category,
+                amountPaise = e.amountPaise ?: amountPaise,
+                merchant = if (e.amountPaise != null || e.merchant != null) e.merchant else merchant,
+                timeMillis = e.timeMillis ?: timeMillis,
+                kind = e.kind ?: kind,
+            )
         }
+
+        /** "₹735.00 · *ab12@pty · 12 Dec 2026, 9:30 AM · EXPENSE": a row in words, before any change. */
+        fun describeOriginal(t: TransactionEntity): String = listOfNotNull(
+            com.inbakumar.finance.core.model.Money.format(t.amountPaise),
+            t.merchant?.trim()?.ifEmpty { null },
+            java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a", java.util.Locale.ENGLISH)
+                .format(Instant.ofEpochMilli(t.timeMillis).atZone(ZoneId.of("Asia/Kolkata"))),
+            t.kind,
+        ).joinToString(" · ")
 
         /** UTF-8 reader that drops a leading byte-order mark, which some exports add. */
         fun utf8Reader(stream: InputStream): BufferedReader {

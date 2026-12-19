@@ -135,5 +135,7 @@ class MigrationTest {
         assertEquals(1L, db.single("SELECT COUNT(*) FROM email_seen"))
         db.execSQL("INSERT INTO monthly_budget (fromMonth, amountPaise, updatedAtMillis) VALUES ('2026-12', 10000000, 8)")
         assertEquals(10000000L, db.single("SELECT amountPaise FROM monthly_budget WHERE fromMonth = '2026-12'"))
+        db.execSQL("INSERT INTO transaction_edits (spendKey, category, updatedAtMillis, amountPaise, merchant) VALUES ('k', 'Food', 9, 73500, 'Shop')")
+        assertEquals(73_500L, db.single("SELECT amountPaise FROM transaction_edits WHERE spendKey = 'k'"))
     }
 }

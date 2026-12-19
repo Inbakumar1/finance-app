@@ -11,7 +11,13 @@ import java.time.Duration
  * mean two real payments, so the pair is dropped. The app shows pairs in the review inbox and
  * never deletes on its own.
  */
-class DuplicateDetector(private val window: Duration = Duration.ofMinutes(10)) {
+class DuplicateDetector(private val window: Duration = Duration.ofMinutes(WINDOW_MINUTES)) {
+    companion object {
+        /** One window for every duplicate check in the app: the Review screen, SMS reading and the other app cleanup. */
+        const val WINDOW_MINUTES: Long = 10
+        const val WINDOW_MILLIS: Long = WINDOW_MINUTES * 60_000
+    }
+
 
     data class Pair(val first: Transaction, val second: Transaction, val certain: Boolean)
 

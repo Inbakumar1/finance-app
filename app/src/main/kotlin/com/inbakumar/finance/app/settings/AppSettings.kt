@@ -49,7 +49,23 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean(KEY_LOCK, true)
         set(value) { prefs.edit().putBoolean(KEY_LOCK, value).apply() }
 
+    /** The folder Don picked for backups, or null. */
+    var backupFolder: Uri?
+        get() = prefs.getString(KEY_BACKUP_FOLDER, null)?.let(Uri::parse)
+        set(value) { prefs.edit().putString(KEY_BACKUP_FOLDER, value?.toString()).apply() }
+
+    var lastBackupMillis: Long
+        get() = prefs.getLong(KEY_BACKUP_AT, 0)
+        set(value) { prefs.edit().putLong(KEY_BACKUP_AT, value).apply() }
+
+    var lastBackupBytes: Long
+        get() = prefs.getLong(KEY_BACKUP_SIZE, 0)
+        set(value) { prefs.edit().putLong(KEY_BACKUP_SIZE, value).apply() }
+
     companion object {
+        private const val KEY_BACKUP_FOLDER = "backup_folder"
+        private const val KEY_BACKUP_AT = "backup_at"
+        private const val KEY_BACKUP_SIZE = "backup_size"
         const val THEME_SYSTEM = "system"
         const val THEME_LIGHT = "light"
         const val THEME_DARK = "dark"

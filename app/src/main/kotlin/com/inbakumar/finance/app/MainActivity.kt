@@ -10,6 +10,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.inbakumar.finance.app.ui.AddTransactionScreen
+import com.inbakumar.finance.app.ui.EditTransactionSheet
+import androidx.compose.runtime.produceState
 import com.inbakumar.finance.app.ui.LocalFadeNonSpend
 import com.inbakumar.finance.app.ui.pickAccounts
 import android.Manifest
@@ -153,6 +155,51 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    // Backup folder, restore file and CSV export: each picker counts as staying in the app.
+    private val pickBackupFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        lockState.onPickerClosed()
+        if (uri != null) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }.onSuccess { vm.setBackupFolder(uri) }
+                .onFailure { Toast.makeText(this, "That folder can't be kept. Pick another.", Toast.LENGTH_LONG).show() }
+        }
+    }
+    private val pickRestoreFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        lockState.onPickerClosed()
+        if (uri != null) vm.restoreFilePicked(uri)
+    }
+    private var csvAllMonths = false
+    private val createCsv = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        lockState.onPickerClosed()
+        if (uri != null) vm.exportCsv(uri, if (csvAllMonths) null else java.time.YearMonth.now(java.time.ZoneId.of("Asia/Kolkata")))
+    }
+
+    private fun launchPicker(block: () -> Unit) {
+        lockState.onPickerOpened(System.currentTimeMillis())
+        try {
+            block()
+        } catch (e: ActivityNotFoundException) {
+            lockState.onPickerClosed()
+            Toast.makeText(this, "This phone has no file picker the app can open.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun backupActions() = com.inbakumar.finance.app.ui.BackupActions(
+        onSetPassword = vm::setBackupPassword,
+        onPickFolder = { launchPicker { pickBackupFolder.launch(null) } },
+        onBackupNow = vm::backupNow,
+        onPickRestoreFile = { launchPicker { pickRestoreFile.launch(arrayOf("*/*")) } },
+        onRestorePassword = vm::openRestore,
+        onConfirmRestore = vm::confirmRestore,
+        onCancelRestore = vm::cancelRestore,
+        onExportCsv = { all ->
+            csvAllMonths = all
+            val name = if (all) "Aagaaru-transactions-all.csv" else "Aagaaru-transactions-" + java.time.YearMonth.now(java.time.ZoneId.of("Asia/Kolkata")) + ".csv"
+            launchPicker { createCsv.launch(name) }
+        },
+    )
+
     private fun chooseIlakyaFolder() {
         lockState.onPickerOpened(System.currentTimeMillis())
         try {
@@ -242,6 +289,7 @@ class MainActivity : FragmentActivity() {
                     MainContent(
                         zone, onChooseFile = ::chooseBackupFile, onAskSms = ::askSmsPermission, onSmsSettings = ::openAppSettings,
                         onPickFolder = ::chooseIlakyaFolder, onStopSharing = ::stopSharingWithIlakya,
+                        backup = backupActions(),
                     )
                     crashReport.value?.let { report ->
                         CrashReportDialog(
@@ -315,6 +363,7 @@ private fun MainContent(
     onSmsSettings: () -> Unit,
     onPickFolder: () -> Unit,
     onStopSharing: () -> Unit,
+    backup: com.inbakumar.finance.app.ui.BackupActions = com.inbakumar.finance.app.ui.BackupActions(),
 ) {
     val vm: FinanceViewModel = viewModel()
     val today by vm.today.collectAsStateWithLifecycle()
@@ -348,6 +397,7 @@ private fun MainContent(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var openTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
+    var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     // The + button hides while a list scrolls down and comes back on scrolling up, so it never
     // sits over a chart or the last row.
     val fabVisible = remember { mutableStateOf(true) }
@@ -490,6 +540,8 @@ private fun MainContent(
                     smsCanRead = sms.canRead,
                     onTurnOnSms = onAskSms,
                     onSmsSettings = onSmsSettings,
+                    smsNotUnderstood = sms.notUnderstood.size,
+                    onOpenSms = { go(Route.SMS) },
                 )
                 Route.EXPENSES -> ExpensesScreen(
                     state = expenses,
@@ -585,6 +637,7 @@ private fun MainContent(
                     onAppLock = vm::setAppLock,
                     onTheme = vm::setTheme,
                     onFade = vm::setFadeNonSpend,
+                    backup = backup,
                 )
                 Route.ADD -> AddTransactionScreen(
                     categories = categoryNames,
@@ -618,6 +671,17 @@ private fun MainContent(
             onCategory = { c -> vm.setCategory(t.id, c); openTransaction = null },
             onDelete = { vm.deleteSpend(t.id); openTransaction = null },
             onDismiss = { openTransaction = null },
+            onEdit = { editingTransaction = t; openTransaction = null },
+        )
+    }
+    editingTransaction?.let { t ->
+        val original by produceState<String?>(null, t) { value = vm.originalOf(t) }
+        EditTransactionSheet(
+            t = t,
+            zone = zone,
+            original = original,
+            onSave = { amount, merchant, time, kind -> vm.editTransaction(t, amount, merchant, time, kind); editingTransaction = null },
+            onDismiss = { editingTransaction = null },
         )
     }
     }

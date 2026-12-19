@@ -154,9 +154,18 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
 val MIGRATION_7_8_SQL = listOf(
     "CREATE TABLE IF NOT EXISTS `monthly_budget` (`fromMonth` TEXT NOT NULL, `amountPaise` INTEGER NOT NULL, " +
         "`updatedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`fromMonth`))",
+    "ALTER TABLE `transaction_edits` ADD COLUMN `amountPaise` INTEGER",
+    "ALTER TABLE `transaction_edits` ADD COLUMN `merchant` TEXT",
+    "ALTER TABLE `transaction_edits` ADD COLUMN `timeMillis` INTEGER",
+    "ALTER TABLE `transaction_edits` ADD COLUMN `kind` TEXT",
+    "ALTER TABLE `transaction_edits` ADD COLUMN `editedKey` TEXT",
+    "ALTER TABLE `transaction_edits` ADD COLUMN `original` TEXT",
 )
 
-/** Adds Don's one fixed monthly budget. Transactions and every other table stay as they are. */
+/**
+ * Adds Don's one fixed monthly budget, and room in his saved edits for amount, shop, date and type.
+ * Transactions and every other table stay as they are.
+ */
 val MIGRATION_7_8 = object : Migration(7, 8) {
     override fun migrate(db: SupportSQLiteDatabase) {
         MIGRATION_7_8_SQL.forEach(db::execSQL)

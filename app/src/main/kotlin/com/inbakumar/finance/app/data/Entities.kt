@@ -65,14 +65,22 @@ data class CategoryEntity(
 )
 
 /**
- * A category Don changed on a imported row. Kept by what the spend is ([spendKey]), so the change
- * survives the next backup import, which replaces every imported row.
+ * Don's changes to one transaction, kept by what the spend was before any change ([spendKey]),
+ * so they survive the next backup import, which replaces every imported row. A null field means
+ * "not changed". [editedKey] is the row's key after the change, to find this edit again;
+ * [original] says what the row was, in words, so the original is never lost.
  */
 @Entity(tableName = "transaction_edits")
 data class TransactionEditEntity(
     @PrimaryKey val spendKey: String,
     val category: String?,
     val updatedAtMillis: Long,
+    val amountPaise: Long? = null,
+    val merchant: String? = null,
+    val timeMillis: Long? = null,
+    val kind: String? = null,
+    val editedKey: String? = null,
+    val original: String? = null,
 )
 
 /** What a chart needs from one spend. Blank categories come back as "Uncategorised". */

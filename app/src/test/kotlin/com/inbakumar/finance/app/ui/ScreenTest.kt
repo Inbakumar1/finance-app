@@ -234,17 +234,6 @@ class ScreenTest {
         compose.onNodeWithText("Continue without a lock").performClick()
         assertEquals(true, continued)
     }
-}
-
-private class RegisterHostActivity : ExternalResource() {
-    override fun before() {
-        val app = ApplicationProvider.getApplicationContext<Application>()
-        val info = ActivityInfo().apply {
-            name = ComponentActivity::class.java.name
-            packageName = app.packageName
-        }
-        Shadows.shadowOf(app.packageManager).addOrUpdateActivity(info)
-    }
 
     // --- 0.6.0 (phase 1) ---
 
@@ -327,4 +316,16 @@ private class RegisterHostActivity : ExternalResource() {
             onSave = { _, _, _ -> }, onManageCategories = {}, onAddCategory = {},
         )
     }
+}
+
+private class RegisterHostActivity : ExternalResource() {
+    override fun before() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val info = ActivityInfo().apply {
+            name = ComponentActivity::class.java.name
+            packageName = app.packageName
+        }
+        Shadows.shadowOf(app.packageManager).addOrUpdateActivity(info)
+    }
+
 }

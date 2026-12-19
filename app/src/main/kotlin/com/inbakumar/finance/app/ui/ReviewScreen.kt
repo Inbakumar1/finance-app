@@ -65,8 +65,12 @@ fun ReviewScreen(
             Group {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        if (item.pair.certain) "Same bank reference: almost surely counted twice"
-                        else "Same card and amount within 10 minutes",
+                        when {
+                            item.pair.certain -> "Same bank reference: almost surely counted twice"
+                            item.pair.origin == com.inbakumar.finance.app.data.ORIGIN_SMS_IMPORT ->
+                                "Bank SMS and backup file: same amount within 10 minutes, card digits missing"
+                            else -> "Same card and amount within 10 minutes"
+                        },
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,

@@ -64,8 +64,11 @@ class MigrationSqlTest {
     @Test
     fun migration7to8MatchesRoomSchema8() {
         val exported = exportedCreateSql(8)
-        MIGRATION_7_8_SQL.forEach { sql ->
-            assertTrue("Room schema 8 has no statement:\n$sql\nExported:\n${exported.joinToString("\n")}", sql in exported)
-        }
+        val newTable = MIGRATION_7_8_SQL[0]
+        assertTrue("Room schema 8 has no statement:\n$newTable\nExported:\n${exported.joinToString("\n")}", newTable in exported)
+        // The added edit columns are nullable with no default, as ALTER TABLE adds them.
+        val edits = exported.first { it.startsWith("CREATE TABLE IF NOT EXISTS `transaction_edits`") }
+        listOf("`amountPaise` INTEGER,", "`merchant` TEXT,", "`timeMillis` INTEGER,", "`kind` TEXT,", "`editedKey` TEXT,", "`original` TEXT")
+            .forEach { assertTrue("transaction_edits in schema 8 lacks $it: $edits", edits.contains(it)) }
     }
 }
