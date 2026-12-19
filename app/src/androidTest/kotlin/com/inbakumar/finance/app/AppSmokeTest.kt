@@ -12,6 +12,9 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -86,8 +89,10 @@ class AppSmokeTest {
         menu("Bank SMS")
         waitFor("Add spends from bank SMS")
         menu("Best card to use")
-        waitFor("Your cards for")
-        waitFor("cashback card")
+        waitFor("Shop name")
+        // The cards are below the fold on a small screen: scroll the page (not the chip row) to them.
+        val page = hasScrollToIndexAction() and hasAnyDescendant(hasText("Shop name (optional)"))
+        compose.waitUntil(15_000) { runCatching { compose.onNode(page).performScrollToNode(hasText("cashback card")) }.isSuccess }
         menu("Subscriptions")
         waitFor("No subscriptions found yet")
         menu("Settings")
