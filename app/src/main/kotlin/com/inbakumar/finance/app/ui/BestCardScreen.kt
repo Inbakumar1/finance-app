@@ -1,0 +1,155 @@
+package com.inbakumar.finance.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.inbakumar.finance.core.rewards.BestCard
+import com.inbakumar.finance.core.rewards.CardPick
+import com.inbakumar.finance.core.rewards.Place
+import java.util.Locale
+
+/**
+ * Best card to use: pick where you're paying (or type the shop) and the amount, and see your
+ * cards ranked by what the rewards are worth. Advice only; Aagaaru never pays.
+ */
+@Composable
+fun BestCardScreen(
+    state: BestCardState,
+    onPlace: (Place) -> Unit,
+    onAmount: (Long) -> Unit,
+    onShop: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var amountText by rememberSaveable { mutableStateOf(state.amountRupees.toString()) }
+    LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { LargeTitle("Best card to use") }
+        item {
+            Group {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = state.shop,
+                        onValueChange = { onShop(it.take(40)) },
+                        label = { Text("Shop name (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = amountText,
+                        onValueChange = { v ->
+                            amountText = v.filter(Char::isDigit).take(8)
+                            amountText.toLongOrNull()?.takeIf { it > 0 }?.let(onAmount)
+                        },
+                        label = { Text("Amount in rupees") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+        item { SectionLabel("Where you're paying") }
+        item {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(BestCard.places, key = { it.id }) { p ->
+                    FilterChip(selected = p == state.place, onClick = { onPlace(p) }, label = { Text(p.label) })
+                }
+            }
+        }
+        item { SectionLabel("Your cards for ${state.place.label.lowercase(Locale.ENGLISH)}") }
+        when {
+            state.error != null -> item { Group { GroupRow(state.error, "", divider = false) } }
+            state.picks.isEmpty() -> item { Group { GroupRow("Working out your cards…", "", divider = false) } }
+            else -> item {
+                val top = state.picks.maxOf { it.valuePaise }.coerceAtLeast(1)
+                Group {
+                    state.picks.forEachIndexed { i, pick ->
+                        PickRow(i, pick, state.amountRupees, top)
+                        if (i < state.picks.lastIndex) HorizontalDivider(Modifier.padding(start = 64.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
+            }
+        }
+        item {
+            Text(
+                "Estimates from each bank's public reward pages, read ${state.rulesDate.ifEmpty { "18 Dec 2026" }}. " +
+                    "Monthly caps aren't counted, and cards marked \"not confirmed\" wait on your exact card variant. " +
+                    "Check your statement for the real figure.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
+            )
+        }
+        item { Spacer(Modifier.height(32.dp)) }
+    }
+}
+
+@Composable
+private fun PickRow(index: Int, pick: CardPick, amountRupees: Long, topPaise: Long) {
+    val best = index == 0 && pick.valuePaise > 0
+    val tint = if (best) aagaaru.gold else MaterialTheme.colorScheme.primary
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconTile(if (best) Icons.Rounded.EmojiEvents else Icons.Rounded.CreditCard, tint)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(pick.card.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(
+                    if (pick.valuePaise > 0) rupees(pick.valuePaise) else "₹0",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (best) aagaaru.good else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            ShareBar(pick.valuePaise.toFloat() / topPaise, if (best) aagaaru.good else MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+            Text(
+                pickNote(pick, amountRupees),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (pick.unsure) {
+                Text("Card variant or point value not confirmed", style = MaterialTheme.typography.bodySmall, color = aagaaru.warn)
+            }
+        }
+    }
+}
+
+/** One plain line on what the figure means for this card. */
+fun pickNote(pick: CardPick, amountRupees: Long): String = when {
+    pick.milestoneOnly -> pick.card.milestones.firstOrNull()?.let { "Earns on monthly spend: ${it.description} at ₹%,d".format(Locale.ENGLISH, it.spendRupees) }
+        ?: "Earns on monthly spend totals"
+    pick.excluded -> "This kind of payment earns nothing on this card"
+    pick.valuePaise <= 0 -> "No reward for this payment"
+    else -> {
+        val pct = pick.valuePaise / (amountRupees.coerceAtLeast(1) * 100.0) * 100
+        String.format(Locale.ENGLISH, "About %.1f%% back, as %s", pct, pick.card.unitName)
+    }
+}

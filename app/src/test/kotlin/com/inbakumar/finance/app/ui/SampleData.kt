@@ -16,6 +16,9 @@ import com.inbakumar.finance.app.data.SMS_NOT_UNDERSTOOD
 import com.inbakumar.finance.app.data.SmsSeenEntity
 import com.inbakumar.finance.app.data.TransactionEntity
 import com.inbakumar.finance.core.insights.Insights
+import com.inbakumar.finance.core.insights.Subscription
+import com.inbakumar.finance.core.rewards.BestCard
+import com.inbakumar.finance.core.rewards.RewardRuleLoader
 import com.inbakumar.finance.core.insights.MonthTotal
 import com.inbakumar.finance.core.report.CategoryChange
 import com.inbakumar.finance.core.report.MerchantRise
@@ -136,7 +139,24 @@ object SampleData {
         latest = recent.take(3), accountCount = 4, cashSpendPaise = 1_200_00,
         bills = listOf(bills[0], bills[1], bills[4]), unpaidBills = 3, billsDueSoon = 2, pendingDuplicates = 7,
         lastImport = ImportEntity(1, now - 2 * DAY, 1_300, 1_234, 40, 12, 20, 3, 7),
+        moneyInPaise = 1_25_000_00,
     )
+
+    val bestCardState = BestCard.places.first().let { place ->
+        val book = RewardRuleLoader.bundledDraft()
+        BestCardState(place = place, amountRupees = 1_000, picks = BestCard.rank(book, place, 1_000_00), rulesDate = book.draftDate)
+    }
+
+    val subscriptionsState = SubscriptionsState(
+        loading = false,
+        rows = listOf(
+            Subscription("STREAMING CO", 199_00, 199_00, now - 26 * DAY, now + 4 * DAY, 6, priceUp = false),
+            Subscription("MUSIC APP", 149_00, 119_00, now - 20 * DAY, now + 10 * DAY, 4, priceUp = true),
+            Subscription("CLOUD STORAGE", 130_00, 130_00, now - 12 * DAY, now + 18 * DAY, 3, priceUp = false),
+        ),
+    )
+
+    val settingsState = SettingsState(allowScreenshots = true, folderName = "Aagaaru for Ilakya", lastSharedMillis = now - 3_600_000)
 
     private val shares = listOf(
         "Groceries" to 12_400_00L, "Food" to 8_640_00L, "Fuel" to 6_100_00L, "Health" to 5_200_00L,
@@ -175,7 +195,7 @@ object SampleData {
     )
 
     val smsState = SmsState(
-        canRead = true, added = 14, duplicates = 31, lastReadMillis = now - 600_000,
+        canRead = true, added = 14, duplicates = 31, lastReadMillis = now - 600_000, ignored = 58,
         notUnderstood = listOf(
             SmsSeenEntity(
                 smsId = 9, receivedMillis = now - DAY, bank = "Axis Bank", outcome = SMS_NOT_UNDERSTOOD, transactionId = null,

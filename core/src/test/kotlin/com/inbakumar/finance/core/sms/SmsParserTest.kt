@@ -183,4 +183,47 @@ class SmsParserTest {
     @Test fun reviewTextMasksLongNumbers() {
         assertEquals("Call ••0808 ref ••8901 Rs 450", SmsParser.maskForReview("Call 7308080808 ref 612345678901 Rs 450"))
     }
+
+    // An HDFC SMS format that 0.4.0 left unread, with every detail made up.
+    @Test fun hdfcCardTxnByUpiWithNoDirectionWord() {
+        val m = money(
+            "VM-HDFCBK-S",
+            "Txn Rs.735.00\nOn HDFC Bank Card 1234\nAt *ab12@pty\nby UPI 000011112222\nOn 12-12\nNot You?\nCall 18002586161/SMS BLOCK CC 1234 to 7308080808",
+        )
+        assertEquals(TxnKind.EXPENSE, m.kind)
+        assertEquals(73_500L, m.amountPaise)
+        assertEquals("HDFC Bank", m.bank)
+        assertEquals("1234", m.last4)
+        assertEquals("*ab12@pty", m.merchant)
+        assertEquals("000011112222", m.referenceNo)
+        assertTrue(m.viaCard)
+    }
+
+    @Test fun hdfcSmallCardTxnByUpi() {
+        val m = money(
+            "VM-HDFCBK-S",
+            "Txn Rs.20.00\nOn HDFC Bank Card 1234\nAt *9876@hdfcb\nby UPI 000033334444\nOn 18-12\nNot You?\nCall 18002586161/SMS BLOCK CC 1234 to 7308080808",
+        )
+        assertEquals(2_000L, m.amountPaise)
+        assertEquals("*9876@hdfcb", m.merchant)
+    }
+
+    @Test fun txnWithoutCardStaysNotUnderstood() {
+        val r = parse("VM-HDFCBK-S", "Txn Rs.100.00 on your A/c 1234 noted. Ref 000011112222")
+        assertTrue(r is SmsResult.NotUnderstood, "got $r")
+    }
+
+    @Test fun remindersAreKeptAsLeftovers() {
+        val cases = mapOf(
+            "Dear Customer, 1,200 reward points on your Card XX1234 will expire on 31-12-2026. Redeem now." to "reward points expiring",
+            "Your policy renewal premium of Rs.12,345 is due on 05-01-2027 for policy no ending 1234." to "insurance renewal",
+            "Refund initiated of Rs.499.00 to your Card XX1234. It will reflect in 5-7 days." to "refund pending",
+            "Payment of Rs.5,000 for your HDFC Bank Credit Card XX1234 is due on 25-12-2026. Min due Rs.250." to "bill due",
+        )
+        cases.forEach { (body, reason) ->
+            val r = parse("VM-HDFCBK-S", body)
+            assertEquals(SmsResult.Ignored("HDFC Bank", reason), r, body)
+            assertTrue(reason in SmsParser.LEFTOVER_REASONS)
+        }
+    }
 }

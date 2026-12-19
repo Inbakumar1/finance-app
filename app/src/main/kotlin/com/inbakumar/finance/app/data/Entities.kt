@@ -221,7 +221,36 @@ const val SMS_NOT_UNDERSTOOD = "NOT_UNDERSTOOD"
 const val SMS_IGNORED = "IGNORED"
 
 /** What one SMS read added up to, for the Bank SMS screen. */
-data class SmsCounts(val added: Int, val duplicates: Int, val notUnderstood: Int, val lastReadMillis: Long?)
+data class SmsCounts(val added: Int, val duplicates: Int, val notUnderstood: Int, val ignored: Int, val lastReadMillis: Long?)
 
 /** Merchant to its most used category, from past spends. */
 data class MerchantCategory(val merchant: String, val category: String, val uses: Int)
+
+/**
+ * A bank SMS that isn't money but is a reminder worth passing to Ilakya: a bill due, a statement,
+ * reward points expiring, an insurance renewal or a refund on its way. Only the kind, the bank and
+ * the date are kept; never the text.
+ */
+@Entity(tableName = "sms_leftovers", indices = [Index("receivedMillis")])
+data class SmsLeftoverEntity(
+    @PrimaryKey val smsId: Long,
+    val receivedMillis: Long,
+    val bank: String?,
+    val kind: String,
+)
+
+/** A bank email from Ilakya's file, read once: matched to a spend, added as one, or skipped. */
+@Entity(tableName = "email_seen")
+data class EmailSeenEntity(
+    @PrimaryKey val emailId: String,
+    val readAtMillis: Long,
+    val transactionId: Long?,
+    val outcome: String,
+)
+
+const val EMAIL_MATCHED = "MATCHED"
+const val EMAIL_ADDED = "ADDED"
+const val ORIGIN_EMAIL = "email"
+
+/** What a subscription search needs from one spend. */
+data class ChargeRow(val timeMillis: Long, val amountPaise: Long, val merchant: String)

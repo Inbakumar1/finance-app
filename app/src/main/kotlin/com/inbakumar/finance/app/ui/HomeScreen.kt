@@ -77,6 +77,7 @@ fun HomeScreen(
             state.loading -> item { Group { GroupRow("Opening your data…", "", divider = false) } }
             state.transactionCount == 0 -> item { EmptyHome(onImport) }
             else -> {
+                if (state.moneyInPaise > 0 || state.monthSpendPaise > 0) item { MeterCard(state) }
                 item { ExpensesCard(state, onViewCharts) }
                 item { BudgetsCard(state, onManageBudgets) }
                 item { LatestCard(state, zone, onViewTransactions, onOpenTransaction) }
@@ -143,6 +144,23 @@ private fun monthName(state: HomeState): String =
 /** Three-letter month names for the trend chart. */
 fun trendLabels(months: List<java.time.YearMonth>): List<String> =
     months.map { it.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH) }
+
+/** The Aagaaru meter: money in against money out this month, with Kural 478 under it. */
+@Composable
+private fun MeterCard(state: HomeState) {
+    HomeCard("Aagaaru meter", trailing = monthName(state)) {
+        AagaaruMeter(state.moneyInPaise, state.monthSpendPaise, Modifier.padding(top = 4.dp))
+        if (state.moneyInPaise == 0L) {
+            Text(
+                "No money in recorded this month yet. Salary and refunds show here once a bank SMS or import has them.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+        KuralLine(Modifier.padding(top = 4.dp, bottom = 14.dp))
+    }
+}
 
 @Composable
 private fun ExpensesCard(state: HomeState, onViewCharts: () -> Unit) {

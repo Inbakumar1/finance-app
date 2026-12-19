@@ -230,6 +230,8 @@ private fun BillRow(b: BillEntity, today: LocalDate, onClick: () -> Unit, onPaid
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        IconTile(billIcon(b.billType, b.name), colour)
+        androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 12.dp))
         Column(Modifier.weight(1f)) {
             Text(b.name, maxLines = 1)
             Text(whenText, color = colour, fontSize = 13.sp, maxLines = 1)

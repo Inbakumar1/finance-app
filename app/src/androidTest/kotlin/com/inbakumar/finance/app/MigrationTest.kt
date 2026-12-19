@@ -8,6 +8,7 @@ import com.inbakumar.finance.app.data.MIGRATION_2_3
 import com.inbakumar.finance.app.data.MIGRATION_3_4
 import com.inbakumar.finance.app.data.MIGRATION_4_5
 import com.inbakumar.finance.app.data.MIGRATION_5_6
+import com.inbakumar.finance.app.data.MIGRATION_6_7
 import androidx.sqlite.db.SupportSQLiteDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -104,5 +105,20 @@ class MigrationTest {
         db.assertSampleRowsKept()
         db.execSQL("INSERT INTO sms_seen (smsId, receivedMillis, bank, outcome) VALUES (1, 2, 'HDFC Bank', 'IGNORED')")
         assertEquals(1L, db.single("SELECT COUNT(*) FROM sms_seen WHERE dismissed = 0"))
+    }
+
+    @Test
+    fun version6To7KeepsDataAndAddsReminderAndEmailTables() {
+        helper.createDatabase("m6.db", 6).apply {
+            addSampleRows()
+            execSQL("INSERT INTO sms_seen (smsId, receivedMillis, bank, outcome) VALUES (1, 2, 'HDFC Bank', 'NOT_UNDERSTOOD')")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m6.db", 7, true, MIGRATION_6_7)
+        db.assertSampleRowsKept()
+        assertEquals(1L, db.single("SELECT COUNT(*) FROM sms_seen"))
+        db.execSQL("INSERT INTO sms_leftovers (smsId, receivedMillis, bank, kind) VALUES (5, 6, 'HDFC Bank', 'bill due')")
+        db.execSQL("INSERT INTO email_seen (emailId, readAtMillis, transactionId, outcome) VALUES ('m1', 7, 1, 'MATCHED')")
+        assertEquals(1L, db.single("SELECT COUNT(*) FROM email_seen WHERE transactionId = 1"))
     }
 }

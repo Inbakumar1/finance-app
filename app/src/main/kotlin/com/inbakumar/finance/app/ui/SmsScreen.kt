@@ -54,6 +54,35 @@ fun SmsScreen(
                     GroupRow("Already in your backup import", state.duplicates.toString(), divider = false)
                 }
             }
+            val total = state.added + state.duplicates + state.ignored + state.notUnderstood.size
+            if (total > 0) item {
+                val values = listOf(state.added.toLong(), state.duplicates.toLong(), state.notUnderstood.size.toLong(), state.ignored.toLong())
+                val colors = listOf(aagaaru.good, MaterialTheme.colorScheme.primary, aagaaru.warn, MaterialTheme.colorScheme.outline)
+                Group {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        DonutChart(
+                            values = values,
+                            colors = colors,
+                            thickness = 16.dp,
+                            description = "Bank SMS read: ${state.added} added, ${state.duplicates} already held, " +
+                                "${state.notUnderstood.size} not understood, ${state.ignored} not money",
+                            modifier = Modifier.width(112.dp),
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(total.toString(), style = MaterialTheme.typography.titleLarge)
+                                Text("bank SMS", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            LegendRow(colors[0], "Added", state.added.toString())
+                            LegendRow(colors[1], "Already held", state.duplicates.toString())
+                            LegendRow(colors[2], "Not understood", state.notUnderstood.size.toString())
+                            LegendRow(colors[3], "Not money (OTP, offers)", state.ignored.toString())
+                        }
+                    }
+                }
+            }
             item {
                 OutlinedButton(
                     onClick = onReadNow,
@@ -93,7 +122,7 @@ fun SmsScreen(
         }
         item {
             Text(
-                "SMS are read on this phone only. Aagaaru has no internet permission, so no message can leave it. " +
+                "SMS are read on this phone only, and their text never leaves it: Aagaaru has no internet permission. " +
                     "Only bank SMS are looked at; OTPs and personal messages are skipped and not kept.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

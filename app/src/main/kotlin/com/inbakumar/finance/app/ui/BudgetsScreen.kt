@@ -28,7 +28,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -150,7 +153,7 @@ fun BudgetsScreen(
         item {
             Text(
                 "Alerts at 70%, 90% and 100%, once each a month. Spends come from your backup import " +
-                    "until the SMS reader is built.",
+                    "and your bank SMS.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(start = 32.dp, end = 32.dp, bottom = 16.dp),
@@ -176,24 +179,33 @@ private fun BudgetRow(row: BudgetProgress, onClick: () -> Unit) {
         fraction >= 0.7f -> Amber
         else -> MaterialTheme.colorScheme.primary
     }
-    Column(
+    Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(row.category + if (row.edited) " (edited)" else "", modifier = Modifier.weight(1f), maxLines = 1)
+        ProgressRing(
+            fraction, colour, 48.dp, label = "${(fraction * 100).toInt().coerceAtMost(999)}%",
+            description = "${row.category}: ${(fraction * 100).toInt()}% of budget used",
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                CategoryBadge(row.category, 24.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(row.category + if (row.edited) " (edited)" else "", modifier = Modifier.weight(1f), maxLines = 1)
+            }
             Text(
-                "${rupees(row.spentPaise)} / ${rupees(row.budgetPaise)}",
+                "${rupees(row.spentPaise)} of ${rupees(row.budgetPaise)}",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp,
             )
+            LinearProgressIndicator(
+                progress = { fraction.coerceIn(0f, 1f) },
+                color = colour,
+                trackColor = MaterialTheme.colorScheme.background,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
-        LinearProgressIndicator(
-            progress = { fraction.coerceIn(0f, 1f) },
-            color = colour,
-            trackColor = MaterialTheme.colorScheme.background,
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }
 

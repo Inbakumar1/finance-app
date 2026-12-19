@@ -22,8 +22,10 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         BillAlertEntity::class,
         TransactionEditEntity::class,
         SmsSeenEntity::class,
+        SmsLeftoverEntity::class,
+        EmailSeenEntity::class,
     ],
-    version = 6,
+    version = 7,
     // From version 3 the schema is exported (app/schemas) so each migration can be checked.
     exportSchema = true,
 )
@@ -37,6 +39,7 @@ abstract class FinanceDatabase : RoomDatabase() {
     abstract fun categories(): CategoryDao
     abstract fun edits(): TransactionEditDao
     abstract fun sms(): SmsDao
+    abstract fun emails(): EmailDao
 
     companion object {
         const val FILE_NAME = "finance.db"
@@ -58,7 +61,7 @@ abstract class FinanceDatabase : RoomDatabase() {
                 // version change gets a real migration.
                 .fallbackToDestructiveMigrationFrom(1)
                 // Version 2 holds Don's duplicate decisions, so it is migrated, not rebuilt.
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
         }
     }
@@ -127,5 +130,21 @@ val MIGRATION_5_6_SQL = listOf(
 val MIGRATION_5_6 = object : Migration(5, 6) {
     override fun migrate(db: SupportSQLiteDatabase) {
         MIGRATION_5_6_SQL.forEach(db::execSQL)
+    }
+}
+
+/** The SQL MIGRATION_6_7 runs; MigrationSqlTest checks it against the exported version 7 schema. */
+val MIGRATION_6_7_SQL = listOf(
+    "CREATE TABLE IF NOT EXISTS `sms_leftovers` (`smsId` INTEGER NOT NULL, `receivedMillis` INTEGER NOT NULL, " +
+        "`bank` TEXT, `kind` TEXT NOT NULL, PRIMARY KEY(`smsId`))",
+    "CREATE INDEX IF NOT EXISTS `index_sms_leftovers_receivedMillis` ON `sms_leftovers` (`receivedMillis`)",
+    "CREATE TABLE IF NOT EXISTS `email_seen` (`emailId` TEXT NOT NULL, `readAtMillis` INTEGER NOT NULL, " +
+        "`transactionId` INTEGER, `outcome` TEXT NOT NULL, PRIMARY KEY(`emailId`))",
+)
+
+/** Adds bank reminders kept for Ilakya and the record of bank emails read. Nothing existing changes. */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        MIGRATION_6_7_SQL.forEach(db::execSQL)
     }
 }

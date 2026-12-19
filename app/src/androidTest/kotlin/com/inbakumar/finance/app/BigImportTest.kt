@@ -115,6 +115,7 @@ class BigImportTest {
         // Home's Expenses card opens the charts, in all three views.
         menu("Home")
         waitFor("View charts")
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("View charts"))
         compose.onNodeWithText("View charts").performClick()
         waitFor(" spends", millis = 30_000)
         compose.onNodeWithText("Bars").performClick(); compose.waitForIdle()

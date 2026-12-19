@@ -36,6 +36,21 @@ sealed interface SmsResult {
  * amount and money words that it can't read is returned as [SmsResult.NotUnderstood], never dropped.
  */
 object SmsParser {
+    /**
+     * Goes up whenever the rules read more formats. The app then reads again the SMS it marked
+     * "Not understood", so a fixed format is picked up without Don doing anything.
+     * 2: HDFC "Txn Rs… On HDFC Bank Card… At <UPI id> by UPI" card spends (19 Dec 2026).
+     */
+    const val VERSION = 2
+
+    /**
+     * Bank SMS that are not money but are worth passing on to Don's assistant: what each
+     * [SmsResult.Ignored] reason means as a reminder. OTPs, offers and declined payments are not here.
+     */
+    val LEFTOVER_REASONS = setOf(
+        "bill due", "statement", "reward points expiring", "insurance renewal", "refund pending",
+    )
+
     /** DLT sender codes (the part after "XX-") to the bank's name. Checked in this order. */
     private val banks = listOf(
         "SBICRD" to "SBI Card", "SBICARD" to "SBI Card", "SBMSMS" to "SBI Card",
@@ -52,6 +67,13 @@ object SmsParser {
     )
 
     private val ignore = listOf(
+        // Reminders first, so "premium due" reads as insurance and not as a card bill.
+        "points will expire" to "reward points expiring", "points expiring" to "reward points expiring",
+        "points are expiring" to "reward points expiring", "points due to expire" to "reward points expiring",
+        "policy renewal" to "insurance renewal", "renewal premium" to "insurance renewal", "premium due" to "insurance renewal",
+        "due for renewal" to "insurance renewal",
+        "refund initiated" to "refund pending", "refund has been initiated" to "refund pending",
+        "refund will be credited" to "refund pending", "refund request" to "refund pending",
         "otp" to "one-time password", "one time password" to "one-time password", "verification code" to "one-time password",
         "declined" to "declined payment", "failed" to "failed payment", "unsuccessful" to "failed payment",
         "is due" to "bill due", "due date" to "bill due", "min due" to "bill due", "minimum amount due" to "bill due",
@@ -66,6 +88,12 @@ object SmsParser {
     )
     private val outWords = Regex("""\b(debited|spent|paid|withdrawn|purchase|used for|sent|transferred|deducted|debit)\b""", RegexOption.IGNORE_CASE)
     private val inWords = Regex("""\b(credited|received|deposited|refund|refunded|reversed|reversal|cashback)\b""", RegexOption.IGNORE_CASE)
+    /**
+     * HDFC's card alert with no direction word: "Txn Rs.735.00 On HDFC Bank Card 1234 At <UPI id>
+     * by UPI <ref> On 12-12". A "Txn" on a card is always money going out.
+     */
+    private val cardTxnRe = Regex("""^\s*txn\s+(?:of\s+)?(?:rs\.?|inr|₹)\s*[0-9][0-9,]*(?:\.[0-9]{1,2})?\s+on\s+[a-z ]{0,30}\bcard\b""", RegexOption.IGNORE_CASE)
+    private val pointsExpiryRe = Regex("""\bpoints?\b.{0,80}\bexpir""")
     private val moneyWords = Regex("""\b(txn|transaction|a/c|acct|account|card|upi)\b""", RegexOption.IGNORE_CASE)
     private val last4Re = Regex(
         """(?:a/c|a/c no\.?|ac|acct|account|card(?: no\.?)?|ending(?: with)?)\s*(?:no\.?\s*)?[xX*•]*\s*(\d{3,4})\b""",
@@ -78,6 +106,8 @@ object SmsParser {
     )
     private val upiPathRe = Regex("""UPI/P2[AM]/(\d{6,})/([^/\n]+?)\s*(?:\n|$)""", RegexOption.IGNORE_CASE)
     private val merchantRes = listOf(
+        // A UPI id paid with a card: "At *ab12@pty by UPI". The bank masks part of it already.
+        Regex("""\bat\s+(\*?[A-Za-z0-9][A-Za-z0-9._@*-]{1,40}?)\s+by\s+upi\b""", RegexOption.IGNORE_CASE),
         Regex(""";\s*([A-Za-z0-9][A-Za-z0-9 &'._@*-]{1,40}?)\s+credited""", RegexOption.IGNORE_CASE),
         Regex("""\b(?:trf to|transferred to)\s+([A-Za-z0-9][A-Za-z0-9 &'._@*-]{1,40}?)(?=\s+ref|\s+on\b|\.|,|$)""", RegexOption.IGNORE_CASE),
         Regex("""\bat\s+([A-Za-z0-9][A-Za-z0-9 &'._@*/-]{1,40}?)(?=\s+on\b|\s+via\b|\.\s|\.$|,|\s+avl|\s+avbl|\s+ref|\s+bal|$)""", RegexOption.IGNORE_CASE),
@@ -105,10 +135,11 @@ object SmsParser {
         val bank = bankOf(sms.sender) ?: return SmsResult.NotBank
         val text = sms.body.replace(Regex("""\s+"""), " ").trim()
         val lower = text.lowercase()
+        if (pointsExpiryRe.containsMatchIn(lower)) return SmsResult.Ignored(bank, "reward points expiring")
         ignore.firstOrNull { lower.contains(it.first) }?.let { return SmsResult.Ignored(bank, it.second) }
 
         val amountMatch = amountRe.find(text)
-        val outAt = outWords.find(text)?.range?.first
+        val outAt = outWords.find(text)?.range?.first ?: cardTxnRe.find(text)?.let { 0 }
         val inAt = inWords.find(text)?.range?.first
         if (amountMatch == null) {
             return if (outAt != null || inAt != null) SmsResult.NotUnderstood(bank, "no amount found")

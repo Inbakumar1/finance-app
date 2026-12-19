@@ -145,7 +145,7 @@ interface TransactionDao {
      * matched the same way as [sameMoney]. Returns how many went.
      */
     @Query(
-        "DELETE FROM transactions WHERE origin = 'sms' AND EXISTS (SELECT 1 FROM transactions f WHERE f.origin = 'import' " +
+        "DELETE FROM transactions WHERE origin IN ('sms', 'email') AND EXISTS (SELECT 1 FROM transactions f WHERE f.origin = 'import' " +
             "AND f.amountPaise = transactions.amountPaise AND ABS(f.timeMillis - transactions.timeMillis) <= 900000 " +
             "AND (f.accountLast4 IS NULL OR transactions.accountLast4 IS NULL OR f.accountLast4 = transactions.accountLast4 " +
             "OR f.accountLast4 LIKE '%' || transactions.accountLast4 OR transactions.accountLast4 LIKE '%' || f.accountLast4))",
@@ -161,6 +161,47 @@ interface TransactionDao {
             "AND category IS NOT NULL AND TRIM(category) != '' AND kind IN (:spendKinds) GROUP BY merchant, TRIM(category) ORDER BY uses DESC",
     )
     suspend fun merchantCategories(spendKinds: List<String>): List<MerchantCategory>
+
+    /** Spends an email could describe: same amount, near the time, not already matched to an email. */
+    @Query(
+        "SELECT * FROM transactions WHERE excluded = 0 AND amountPaise = :amountPaise AND kind IN (:kinds) " +
+            "AND timeMillis BETWEEN :fromMillis AND :toMillis " +
+            "AND id NOT IN (SELECT transactionId FROM email_seen WHERE transactionId IS NOT NULL)",
+    )
+    suspend fun emailCandidates(amountPaise: Long, kinds: List<String>, fromMillis: Long, toMillis: Long): List<TransactionEntity>
+
+    /** Adds what an email says: the full shop name, and items or points to the note. */
+    @Query(
+        "UPDATE transactions SET merchant = COALESCE(:merchant, merchant), note = CASE WHEN :note IS NULL THEN note " +
+            "WHEN note IS NULL OR TRIM(note) = '' THEN :note ELSE note || ' · ' || :note END WHERE id = :id",
+    )
+    suspend fun addEmailDetails(id: Long, merchant: String?, note: String?)
+
+    /** Spends with a shop name since [fromMillis], for finding subscriptions. */
+    @Query(
+        "SELECT timeMillis, amountPaise, merchant FROM transactions WHERE excluded = 0 AND kind IN (:spendKinds) " +
+            "AND merchant IS NOT NULL AND TRIM(merchant) != '' AND timeMillis >= :fromMillis",
+    )
+    suspend fun chargesSince(spendKinds: List<String>, fromMillis: Long): List<ChargeRow>
+
+    /** Money in (salary, refunds, cashback) in a time span. Every category counts here. */
+    @Query(
+        "SELECT COUNT(*) AS count, SUM(amountPaise) AS totalPaise FROM transactions " +
+            "WHERE excluded = 0 AND kind IN (:kinds) AND timeMillis >= :fromMillis AND timeMillis < :toMillis",
+    )
+    fun moneyBetween(kinds: List<String>, fromMillis: Long, toMillis: Long): Flow<SpendTotal>
+
+    @Query(
+        "SELECT COUNT(*) AS count, SUM(amountPaise) AS totalPaise FROM transactions " +
+            "WHERE excluded = 0 AND kind IN (:kinds) AND timeMillis >= :fromMillis AND timeMillis < :toMillis",
+    )
+    suspend fun moneyBetweenNow(kinds: List<String>, fromMillis: Long, toMillis: Long): SpendTotal
+
+    @Query(
+        "SELECT COUNT(*) AS count, SUM(amountPaise) AS totalPaise FROM transactions " +
+            "WHERE excluded = 0 AND kind IN (:spendKinds) AND timeMillis >= :fromMillis AND timeMillis < :toMillis" + COUNTED_ONLY,
+    )
+    suspend fun spendBetweenNow(spendKinds: List<String>, fromMillis: Long, toMillis: Long): SpendTotal
 
     /** Only Don's own entries can be deleted; imported rows come back with the next import. */
     @Query("DELETE FROM transactions WHERE id = :id AND origin = 'manual'")
@@ -312,7 +353,8 @@ interface SmsDao {
 
     @Query(
         "SELECT SUM(outcome = 'ADDED') AS added, SUM(outcome = 'DUPLICATE') AS duplicates, " +
-            "SUM(outcome = 'NOT_UNDERSTOOD' AND dismissed = 0) AS notUnderstood, MAX(receivedMillis) AS lastReadMillis FROM sms_seen",
+            "SUM(outcome = 'NOT_UNDERSTOOD' AND dismissed = 0) AS notUnderstood, SUM(outcome = 'IGNORED') AS ignored, " +
+            "MAX(receivedMillis) AS lastReadMillis FROM sms_seen",
     )
     fun counts(): Flow<SmsCounts?>
 
@@ -323,7 +365,29 @@ interface SmsDao {
     @Query("UPDATE sms_seen SET dismissed = 1, maskedText = NULL WHERE smsId = :smsId")
     suspend fun dismiss(smsId: Long)
 
+    @Query("SELECT MIN(receivedMillis) FROM sms_seen WHERE outcome = 'NOT_UNDERSTOOD' AND dismissed = 0")
+    suspend fun earliestNotUnderstood(): Long?
+
+    /** Lets these SMS be read again with newer rules. Ones Don dismissed stay dismissed. */
+    @Query("DELETE FROM sms_seen WHERE outcome = 'NOT_UNDERSTOOD' AND dismissed = 0 AND smsId IN (:ids)")
+    suspend fun forgetNotUnderstood(ids: List<Long>)
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)
+    suspend fun insertLeftovers(rows: List<SmsLeftoverEntity>)
+
+    @Query("SELECT * FROM sms_leftovers WHERE receivedMillis >= :fromMillis ORDER BY receivedMillis DESC")
+    suspend fun leftoversSince(fromMillis: Long): List<SmsLeftoverEntity>
+
     /** SMS rows whose transaction a backup import replaced are marked as duplicates. */
     @Query("UPDATE sms_seen SET outcome = 'DUPLICATE', transactionId = NULL WHERE outcome = 'ADDED' AND transactionId NOT IN (SELECT id FROM transactions)")
     suspend fun markReplaced()
+}
+
+@Dao
+interface EmailDao {
+    @Query("SELECT emailId FROM email_seen WHERE emailId IN (:ids)")
+    suspend fun seen(ids: List<String>): List<String>
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)
+    suspend fun insert(row: EmailSeenEntity)
 }

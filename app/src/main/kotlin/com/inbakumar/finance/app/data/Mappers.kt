@@ -22,6 +22,9 @@ const val ORIGIN_SMS = "sms"
 /** Kinds that count as spending, stored by name in the database. */
 val SPEND_KINDS: List<String> = TxnKind.entries.filter { it.isSpend }.map { it.name }
 
+/** Money in for the Aagaaru meter: salary and other credits, refunds and cashback. Card bill payments and transfers are not. */
+val MONEY_IN_KINDS: List<String> = listOf(TxnKind.INCOME, TxnKind.REFUND, TxnKind.CASHBACK).map { it.name }
+
 fun Transaction.toEntity(origin: String): TransactionEntity = TransactionEntity(
     sourceRow = sourceRow,
     timeMillis = time.toEpochMilli(),

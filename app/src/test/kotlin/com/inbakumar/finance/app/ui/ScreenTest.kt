@@ -11,6 +11,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -115,6 +118,30 @@ class ScreenTest {
         )
     }
 
+    @Test fun bestCard() = shot("22-best-card") { BestCardScreen(SampleData.bestCardState, onPlace = {}, onAmount = {}, onShop = {}) }
+
+    @Test fun subscriptions() = shot("23-subscriptions") { SubscriptionsScreen(SampleData.subscriptionsState, zone) }
+
+    @Test fun subscriptionsEmpty() = shot("24-subscriptions-empty") { SubscriptionsScreen(SubscriptionsState(loading = false), zone) }
+
+    @Test fun settings() = shot("25-settings") {
+        SettingsScreen(SampleData.settingsState, zone, onAllowScreenshots = {}, onPickFolder = {}, onShareNow = {}, onStopSharing = {})
+    }
+
+    @Config(qualifiers = "+night")
+    @Test fun homeMeterDark() = shot("26-home-meter-dark") { noHomeTaps(SampleData.homeState) }
+
+    @Test fun screenshotSwitchTurnsOff() {
+        var allowed: Boolean? = null
+        compose.setContent {
+            FinanceTheme {
+                SettingsScreen(SampleData.settingsState, zone, onAllowScreenshots = { allowed = it }, onPickFolder = {}, onShareNow = {}, onStopSharing = {})
+            }
+        }
+        compose.onAllNodes(isToggleable())[0].performClick()
+        assertEquals(false, allowed)
+    }
+
     @Config(qualifiers = "+night")
     @Test fun expensesDark() = shot("18-expenses-dark") { ExpensesScreen(SampleData.expensesState, onMonth = {}, onCategory = {}) }
 
@@ -130,7 +157,7 @@ class ScreenTest {
                 )
             }
         }
-        compose.onRoot().performTouchInput { swipeUp() }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasContentDescription("Mark Mobile bill paid"))
         compose.onNodeWithContentDescription("Mark Mobile bill paid").performClick()
         assertEquals(2L, paid)
     }

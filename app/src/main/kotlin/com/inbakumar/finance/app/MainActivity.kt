@@ -22,6 +22,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Autorenew
+import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -76,6 +79,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.inbakumar.finance.app.data.TransactionEntity
+import com.inbakumar.finance.app.settings.AppSettings
+import com.inbakumar.finance.app.ui.BestCardScreen
+import com.inbakumar.finance.app.ui.SettingsScreen
+import com.inbakumar.finance.app.ui.SubscriptionsScreen
 import com.inbakumar.finance.app.lock.AppLock
 import com.inbakumar.finance.app.ui.AccountsScreen
 import com.inbakumar.finance.app.ui.AddSpendSheet
@@ -121,6 +128,45 @@ class MainActivity : FragmentActivity() {
         vm.smsPermissionChanged()
     }
 
+    // The folder shared with Ilakya, picked with Android's folder picker (Google Drive shows there).
+    private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        lockState.onPickerClosed()
+        if (uri != null) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }.onSuccess { vm.setIlakyaFolder(uri) }
+                .onFailure { Toast.makeText(this, "That folder can't be kept. Try a folder in Google Drive.", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    private fun chooseIlakyaFolder() {
+        lockState.onPickerOpened(System.currentTimeMillis())
+        try {
+            pickFolder.launch(null)
+        } catch (e: ActivityNotFoundException) {
+            lockState.onPickerClosed()
+            Toast.makeText(this, "This phone has no folder picker the app can open.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun stopSharingWithIlakya() {
+        vm.stopSharing()?.let { old ->
+            runCatching {
+                contentResolver.releasePersistableUriPermission(
+                    old, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+        }
+    }
+
+    /** Screenshots follow Don's choice in Settings; off also hides the recent-apps preview. */
+    private fun applyScreenshots(allow: Boolean) {
+        if (allow) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
     private fun askSmsPermission() {
         lockState.onPickerOpened(System.currentTimeMillis())
         askSms.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
@@ -161,11 +207,14 @@ class MainActivity : FragmentActivity() {
             onSuccess = { lockMessage.value = null; lockState.onUnlocked() },
             onError = { lockMessage.value = it },
         )
-        // Money screens stay out of screenshots and the recent-apps preview.
-        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        // Screenshots are allowed while Don tests (his choice, in Settings); off keeps money
+        // screens out of screenshots and the recent-apps preview.
+        applyScreenshots(AppSettings(this).allowScreenshots)
         enableEdgeToEdge()
         val zone = (application as FinanceApp).repository.zone
         setContent {
+            val settingsState by vm.settings.collectAsStateWithLifecycle()
+            LaunchedEffect(settingsState.allowScreenshots) { applyScreenshots(settingsState.allowScreenshots) }
             FinanceTheme {
                 if (!lockState.unlocked) {
                     val available = appLock.isAvailable()
@@ -178,7 +227,10 @@ class MainActivity : FragmentActivity() {
                         onContinueUnlocked = { lockState.onUnlocked() },
                     )
                 } else {
-                    MainContent(zone, onChooseFile = ::chooseBackupFile, onAskSms = ::askSmsPermission, onSmsSettings = ::openAppSettings)
+                    MainContent(
+                        zone, onChooseFile = ::chooseBackupFile, onAskSms = ::askSmsPermission, onSmsSettings = ::openAppSettings,
+                        onPickFolder = ::chooseIlakyaFolder, onStopSharing = ::stopSharingWithIlakya,
+                    )
                     crashReport.value?.let { report ->
                         CrashReportDialog(
                             report = report,
@@ -235,15 +287,23 @@ private fun CrashReportDialog(report: String, onCopy: () -> Unit, onLater: () ->
 /** Where the app can go. Home is always at the bottom of the back stack. */
 private enum class Route(val menuLabel: String?) {
     HOME("Home"), EXPENSES("Expenses"), TRANSACTIONS("Transactions"), BUDGETS("Budgets"), BILLS("Bills"),
-    ACCOUNTS("Accounts"), CATEGORIES("Categories"), REPORT("Monthly report"), REVIEW("Review duplicates"),
-    SMS("Bank SMS"), IMPORT("Import backup"), CATEGORY(null),
+    ACCOUNTS("Accounts"), BEST_CARD("Best card to use"), SUBSCRIPTIONS("Subscriptions"), CATEGORIES("Categories"),
+    REPORT("Monthly report"), REVIEW("Review duplicates"), SMS("Bank SMS"), IMPORT("Import backup"), SETTINGS("Settings"),
+    CATEGORY(null),
 }
 
 private val defaultCategories = listOf("Food", "Groceries", "Fuel", "Health", "Shopping", "Travel", "Bills", "Misc")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MainContent(zone: ZoneId, onChooseFile: () -> Unit, onAskSms: () -> Unit, onSmsSettings: () -> Unit) {
+private fun MainContent(
+    zone: ZoneId,
+    onChooseFile: () -> Unit,
+    onAskSms: () -> Unit,
+    onSmsSettings: () -> Unit,
+    onPickFolder: () -> Unit,
+    onStopSharing: () -> Unit,
+) {
     val vm: FinanceViewModel = viewModel()
     val today by vm.today.collectAsStateWithLifecycle()
     val home by vm.home.collectAsStateWithLifecycle()
@@ -259,6 +319,9 @@ private fun MainContent(zone: ZoneId, onChooseFile: () -> Unit, onAskSms: () -> 
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val notice by vm.notice.collectAsStateWithLifecycle()
     val sms by vm.sms.collectAsStateWithLifecycle()
+    val bestCard by vm.bestCard.collectAsStateWithLifecycle()
+    val subscriptions by vm.subscriptions.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
 
     // The back stack, saved as names so it survives rotation: "HOME,EXPENSES,CATEGORY".
     var stackText by rememberSaveable { mutableStateOf(Route.HOME.name) }
@@ -277,6 +340,13 @@ private fun MainContent(zone: ZoneId, onChooseFile: () -> Unit, onAskSms: () -> 
 
     LaunchedEffect(notice) {
         notice?.let { snackbar.showSnackbar(it); vm.noticeShown() }
+    }
+    LaunchedEffect(route) {
+        when (route) {
+            Route.BEST_CARD -> vm.openBestCard()
+            Route.SUBSCRIPTIONS -> vm.loadSubscriptions()
+            else -> {}
+        }
     }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(enabled = !drawer.isOpen && stack.size > 1) { back() }
@@ -314,7 +384,7 @@ private fun MainContent(zone: ZoneId, onChooseFile: () -> Unit, onAskSms: () -> 
                         onClick = { goFromMenu(r); scope.launch { drawer.close() } },
                         modifier = Modifier.padding(horizontal = 12.dp),
                     )
-                    if (r == Route.HOME || r == Route.ACCOUNTS) {
+                    if (r == Route.HOME || r == Route.ACCOUNTS || r == Route.SUBSCRIPTIONS) {
                         HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
@@ -466,6 +536,23 @@ private fun MainContent(zone: ZoneId, onChooseFile: () -> Unit, onAskSms: () -> 
                     onDismiss = vm::dismissSms,
                     modifier = m,
                 )
+                Route.BEST_CARD -> BestCardScreen(
+                    state = bestCard,
+                    onPlace = vm::setBestCardPlace,
+                    onAmount = vm::setBestCardAmount,
+                    onShop = vm::setBestCardShop,
+                    modifier = m,
+                )
+                Route.SUBSCRIPTIONS -> SubscriptionsScreen(subscriptions, zone, modifier = m)
+                Route.SETTINGS -> SettingsScreen(
+                    state = settings,
+                    zone = zone,
+                    onAllowScreenshots = vm::setAllowScreenshots,
+                    onPickFolder = onPickFolder,
+                    onShareNow = vm::shareWithIlakya,
+                    onStopSharing = onStopSharing,
+                    modifier = m,
+                )
                 Route.IMPORT -> ImportScreen(
                     importUi = importUi,
                     existingTransactions = today.transactionCount,
@@ -514,5 +601,8 @@ private fun menuIcon(r: Route): ImageVector = when (r) {
     Route.REVIEW -> Icons.Rounded.ContentCopy
     Route.SMS -> Icons.Rounded.Sms
     Route.IMPORT -> Icons.Rounded.FileOpen
+    Route.BEST_CARD -> Icons.Rounded.CreditCard
+    Route.SUBSCRIPTIONS -> Icons.Rounded.Autorenew
+    Route.SETTINGS -> Icons.Rounded.Settings
     Route.CATEGORY -> Icons.Rounded.Category
 }

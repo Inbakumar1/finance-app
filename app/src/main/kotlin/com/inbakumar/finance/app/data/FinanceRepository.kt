@@ -20,6 +20,23 @@ import com.inbakumar.finance.core.sms.CategoryGuesser
 import com.inbakumar.finance.core.sms.SmsMessage
 import com.inbakumar.finance.core.sms.SmsParser
 import com.inbakumar.finance.core.sms.SmsResult
+import com.inbakumar.finance.core.ilakya.DailySummary
+import com.inbakumar.finance.core.ilakya.EMAIL_FILE
+import com.inbakumar.finance.core.ilakya.IlakyaFiles
+import com.inbakumar.finance.core.ilakya.MatchCandidate
+import com.inbakumar.finance.core.ilakya.SUMMARY_FILE
+import com.inbakumar.finance.core.ilakya.SummaryBill
+import com.inbakumar.finance.core.ilakya.SummaryBudget
+import com.inbakumar.finance.core.ilakya.SummaryCategory
+import com.inbakumar.finance.core.ilakya.SummaryReminder
+import com.inbakumar.finance.core.ilakya.SummarySubscription
+import com.inbakumar.finance.core.insights.Charge
+import com.inbakumar.finance.core.insights.Subscription
+import com.inbakumar.finance.core.insights.Subscriptions
+import com.inbakumar.finance.app.ilakya.SharedFolder
+import com.inbakumar.finance.app.settings.AppSettings
+import java.time.format.TextStyle
+import java.util.Locale
 import java.io.BufferedReader
 import java.io.InputStream
 import java.io.InputStreamReader
@@ -39,11 +56,15 @@ import kotlinx.coroutines.withContext
 /** What one SMS read did. */
 data class SmsSyncResult(val added: Int, val duplicates: Int, val notUnderstood: Int)
 
+/** What one share with Ilakya did: bank emails matched to spends, emails added as spends, summary written. */
+data class IlakyaShareResult(val emailsMatched: Int, val emailsAdded: Int)
+
 class FinanceRepository(
     private val context: Context,
     val zone: ZoneId = ZoneId.of("Asia/Kolkata"),
 ) {
     private val openLock = Mutex()
+    private val settings = AppSettings(context)
     @Volatile private var db: FinanceDatabase? = null
 
     suspend fun database(): FinanceDatabase = db ?: openLock.withLock {
@@ -423,9 +444,14 @@ class FinanceRepository(
      */
     suspend fun smsReadFrom(nowMillis: Long = System.currentTimeMillis()): Long {
         val database = database()
-        database.sms().lastReceivedMillis()?.let { return it - 3_600_000L }
-        database.transactions().latestImportedMillis()?.let { return it - 86_400_000L }
-        return nowMillis - 60L * 86_400_000L
+        val usual = database.sms().lastReceivedMillis()?.let { it - 3_600_000L }
+            ?: database.transactions().latestImportedMillis()?.let { it - 86_400_000L }
+            ?: (nowMillis - 60L * 86_400_000L)
+        // Newer SMS rules: go back far enough to read the "Not understood" SMS again.
+        if (settings.smsRulesVersion < SmsParser.VERSION) {
+            database.sms().earliestNotUnderstood()?.let { return minOf(usual, it - 1) }
+        }
+        return usual
     }
 
     /**
@@ -438,9 +464,14 @@ class FinanceRepository(
             if (messages.isEmpty()) return@withContext SmsSyncResult(0, 0, 0)
             val database = database()
             smsLock.withLock {
+                val rereading = settings.smsRulesVersion < SmsParser.VERSION
+                if (rereading) messages.map { it.id }.chunked(500).forEach { database.sms().forgetNotUnderstood(it) }
                 val seen = messages.map { it.id }.chunked(500).flatMap { database.sms().seen(it) }.toSet()
                 val fresh = messages.filter { it.id !in seen }.sortedBy { it.timeMillis }
-                if (fresh.isEmpty()) return@withLock SmsSyncResult(0, 0, 0)
+                if (fresh.isEmpty()) {
+                    if (rereading) settings.smsRulesVersion = SmsParser.VERSION
+                    return@withLock SmsSyncResult(0, 0, 0)
+                }
                 val history = database.transactions().merchantCategories(SPEND_KINDS)
                     .groupBy { it.merchant }.mapValues { (_, v) -> v.maxBy { it.uses }.category }
                 val guesser = CategoryGuesser(history)
@@ -449,6 +480,7 @@ class FinanceRepository(
                 var notUnderstood = 0
                 database.withTransaction {
                     val rows = ArrayList<SmsSeenEntity>()
+                    val leftovers = ArrayList<SmsLeftoverEntity>()
                     for (sms in fresh) {
                         when (val r = SmsParser.parse(sms)) {
                             is SmsResult.Money -> {
@@ -479,19 +511,121 @@ class FinanceRepository(
                                     sms.id, sms.timeMillis, r.bank, SMS_NOT_UNDERSTOOD, null, SmsParser.maskForReview(sms.body),
                                 )
                             }
-                            is SmsResult.Ignored -> rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_IGNORED, null, null)
+                            is SmsResult.Ignored -> {
+                                rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_IGNORED, null, null)
+                                if (r.reason in SmsParser.LEFTOVER_REASONS) leftovers += SmsLeftoverEntity(sms.id, sms.timeMillis, r.bank, r.reason)
+                            }
                             // Personal and shop messages are not recorded at all.
                             SmsResult.NotBank -> {}
                         }
                     }
                     database.sms().insert(rows)
+                    database.sms().insertLeftovers(leftovers)
                     database.categories().fillFromTransactions()
                 }
+                if (rereading) settings.smsRulesVersion = SmsParser.VERSION
                 SmsSyncResult(added, duplicates, notUnderstood)
             }
         }
 
     suspend fun dismissSms(smsId: Long) = database().sms().dismiss(smsId)
+
+    /** Subscriptions in the last 7 months of spends, soonest next charge first. */
+    suspend fun subscriptions(nowMillis: Long = System.currentTimeMillis()): List<Subscription> = withContext(Dispatchers.IO) {
+        val rows = database().transactions().chargesSince(SPEND_KINDS, nowMillis - 210L * 86_400_000L)
+        Subscriptions.find(rows.map { Charge(it.timeMillis, it.amountPaise, it.merchant) }, nowMillis)
+    }
+
+    /**
+     * Shares with Ilakya through the folder Don picked: first reads the bank emails Ilakya left
+     * there (matched to spends, or added), then writes today's summary. Nothing else leaves the app.
+     */
+    suspend fun shareWithIlakya(tree: Uri, nowMillis: Long = System.currentTimeMillis()): IlakyaShareResult =
+        withContext(Dispatchers.IO) {
+            val result = readIlakyaEmails(tree, nowMillis)
+            SharedFolder.write(context, tree, SUMMARY_FILE, IlakyaFiles.summaryJson(dailySummary(nowMillis), zone))
+            settings.lastSharedMillis = nowMillis
+            result
+        }
+
+    private suspend fun readIlakyaEmails(tree: Uri, nowMillis: Long): IlakyaShareResult {
+        val text = SharedFolder.read(context, tree, EMAIL_FILE) ?: return IlakyaShareResult(0, 0)
+        val emails = IlakyaFiles.parseEmails(text)
+        if (emails.isEmpty()) return IlakyaShareResult(0, 0)
+        val database = database()
+        val seen = emails.map { it.id }.chunked(500).flatMap { database.emails().seen(it) }.toSet()
+        var matched = 0
+        var added = 0
+        smsLock.withLock {
+            database.withTransaction {
+                for (e in emails.filter { it.id !in seen }.sortedBy { it.timeMillis }) {
+                    val window = 3 * 3_600_000L
+                    val candidates = database.transactions()
+                        .emailCandidates(e.amountPaise, SPEND_KINDS, e.timeMillis - window, e.timeMillis + window)
+                        .map { MatchCandidate(it.id, it.timeMillis, it.amountPaise, it.accountLast4) }
+                    val id = IlakyaFiles.match(e, candidates)
+                    if (id != null) {
+                        database.transactions().addEmailDetails(id, e.merchant, IlakyaFiles.noteFor(e))
+                        database.emails().insert(EmailSeenEntity(e.id, nowMillis, id, EMAIL_MATCHED))
+                        matched++
+                    } else {
+                        val newId = database.transactions().insert(
+                            TransactionEntity(
+                                sourceRow = 0, timeMillis = e.timeMillis, amountPaise = e.amountPaise, currency = "INR",
+                                kind = TxnKind.EXPENSE.name, rawType = "EMAIL", bank = e.bank, accountLast4 = e.last4,
+                                merchant = e.merchant, note = IlakyaFiles.noteFor(e) ?: "From email",
+                                category = null, referenceNo = null, fromSms = false, origin = ORIGIN_EMAIL,
+                            ),
+                        )
+                        database.emails().insert(EmailSeenEntity(e.id, nowMillis, newId, EMAIL_ADDED))
+                        added++
+                    }
+                }
+            }
+        }
+        return IlakyaShareResult(matched, added)
+    }
+
+    /** Today's summary for Ilakya: totals and what's coming up. Names lose any digits on the way out. */
+    private suspend fun dailySummary(nowMillis: Long): DailySummary {
+        val database = database()
+        val now = Instant.ofEpochMilli(nowMillis)
+        val today = now.atZone(zone).toLocalDate()
+        val month = YearMonth.from(today)
+        val (from, to) = monthRange(now, zone)
+        val dayStart = { d: LocalDate -> d.atStartOfDay(zone).toInstant().toEpochMilli() }
+        val spent = database.transactions().spendBetweenNow(SPEND_KINDS, from, to)
+        val moneyIn = database.transactions().moneyBetweenNow(MONEY_IN_KINDS, from, to)
+        val yesterday = database.transactions().spendBetweenNow(SPEND_KINDS, dayStart(today.minusDays(1)), dayStart(today))
+        val byCategory = database.transactions().spendByCategoryNow(SPEND_KINDS, from, to)
+        val spentBy = byCategory.associate { it.category to it.totalPaise }
+        val todayDay = today.toEpochDay()
+        val bills = database.bills().allNow()
+            // A bill marked paid moves to its next due date, so these are the unpaid ones.
+            .filter { it.active && it.nextDueEpochDay in todayDay..todayDay + 7 }
+            .sortedBy { it.nextDueEpochDay }
+            .map { SummaryBill(it.name, it.amountPaise, LocalDate.ofEpochDay(it.nextDueEpochDay)) }
+        val weekAhead = nowMillis + 7L * 86_400_000L
+        val subs = subscriptions(nowMillis).filter { it.nextMillis in nowMillis..weekAhead }.map {
+            SummarySubscription(it.merchant, it.lastAmountPaise, Instant.ofEpochMilli(it.nextMillis).atZone(zone).toLocalDate(), it.priceUp)
+        }
+        val reminders = database.sms().leftoversSince(nowMillis - 7L * 86_400_000L).map {
+            SummaryReminder(it.kind, it.bank, Instant.ofEpochMilli(it.receivedMillis).atZone(zone).toLocalDate())
+        }
+        return DailySummary(
+            writtenAt = now,
+            monthName = month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + month.year,
+            moneyInPaise = moneyIn.totalPaise ?: 0,
+            moneyOutPaise = spent.totalPaise ?: 0,
+            spendCount = spent.count,
+            yesterdaySpendPaise = yesterday.totalPaise ?: 0,
+            topCategories = byCategory.sortedByDescending { it.totalPaise }.take(5).map { SummaryCategory(it.category, it.totalPaise) },
+            budgets = database.budgets().allNow().map { SummaryBudget(it.category, it.monthlyPaise, spentBy[it.category] ?: 0) },
+            billsDueSoon = bills,
+            subscriptionsDueSoon = subs,
+            reminders = reminders,
+        )
+    }
 
     private val smsLock = Mutex()
 

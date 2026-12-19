@@ -15,5 +15,6 @@ class FinanceApp : Application() {
         super.onCreate()
         crashLog.install()
         BudgetCheckWorker.schedule(this)
+        com.inbakumar.finance.app.ilakya.IlakyaWorker.schedule(this)
     }
 }

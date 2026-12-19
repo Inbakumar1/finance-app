@@ -16,6 +16,15 @@ import com.inbakumar.finance.app.data.CategoryEntity
 import com.inbakumar.finance.app.data.DuplicatePairWithSpends
 import com.inbakumar.finance.app.data.ImportEntity
 import com.inbakumar.finance.app.data.SPEND_KINDS
+import com.inbakumar.finance.app.data.MONEY_IN_KINDS
+import com.inbakumar.finance.app.ilakya.SharedFolder
+import com.inbakumar.finance.app.settings.AppSettings
+import com.inbakumar.finance.core.insights.Subscription
+import com.inbakumar.finance.core.rewards.BestCard
+import com.inbakumar.finance.core.rewards.CardPick
+import com.inbakumar.finance.core.rewards.Place
+import com.inbakumar.finance.core.rewards.RewardRuleBook
+import com.inbakumar.finance.core.rewards.RewardRuleLoader
 import com.inbakumar.finance.app.data.SmsSeenEntity
 import com.inbakumar.finance.app.sms.SmsInbox
 import com.inbakumar.finance.app.data.TransactionEntity
@@ -138,6 +147,8 @@ data class HomeState(
     val billsDueSoon: Int = 0,
     val pendingDuplicates: Int = 0,
     val lastImport: ImportEntity? = null,
+    /** Salary, refunds and cashback this month, for the Aagaaru meter. */
+    val moneyInPaise: Long = 0,
 )
 
 /** One category's share of a month, for the bar list and the donut. */
@@ -186,6 +197,32 @@ data class SmsState(
     val duplicates: Int = 0,
     val lastReadMillis: Long? = null,
     val notUnderstood: List<SmsSeenEntity> = emptyList(),
+    /** OTPs, offers, bill reminders and other bank SMS that aren't money. */
+    val ignored: Int = 0,
+)
+
+/** Best card to use: where Don is paying, how much, and his cards ranked for it. */
+data class BestCardState(
+    val place: Place = BestCard.places.first(),
+    val amountRupees: Long = 1_000,
+    val shop: String = "",
+    val picks: List<CardPick> = emptyList(),
+    val rulesDate: String = "",
+    val error: String? = null,
+)
+
+data class SubscriptionsState(
+    val loading: Boolean = true,
+    val rows: List<Subscription> = emptyList(),
+    val error: String? = null,
+)
+
+/** Settings: screenshots, and the folder shared with Ilakya. */
+data class SettingsState(
+    val allowScreenshots: Boolean = true,
+    val folderName: String? = null,
+    val sharing: Boolean = false,
+    val lastSharedMillis: Long = 0,
 )
 
 sealed interface ImportUi {
@@ -389,6 +426,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         val pending: Int,
         val latestImport: ImportEntity?,
         val accounts: List<AccountSummary>,
+        val moneyInPaise: Long,
     )
 
     val home: StateFlow<HomeState> = combine(database, openError) { db, error -> db to error }
@@ -411,7 +449,10 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                         db.duplicates().pendingCount(),
                         db.imports().latest(),
                         db.transactions().accounts(SPEND_KINDS, from, activeSince()),
-                    ) { bills, pending, latestImport, accounts -> HomeMore(bills, pending, latestImport, accounts) }
+                        db.transactions().moneyBetween(MONEY_IN_KINDS, from, to),
+                    ) { bills, pending, latestImport, accounts, moneyIn ->
+                        HomeMore(bills, pending, latestImport, accounts, moneyIn.totalPaise ?: 0)
+                    }
                     combine(parts, more) { p, m -> p to m }.mapLatest { (p, m) ->
                         val trend = if (p.count == 0) emptyList() else repository.monthlyTotals(month, TREND_MONTHS)
                         homeState(month, p, m, trend)
@@ -462,6 +503,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             billsDueSoon = unpaid.count { it.nextDueEpochDay - todayDay <= 5 },
             pendingDuplicates = m.pending,
             lastImport = m.latestImport,
+            moneyInPaise = m.moneyInPaise,
         )
     }
 
@@ -619,7 +661,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             else combine(db.sms().counts(), db.sms().notUnderstood()) { counts, list ->
                 SmsState(
                     canRead = allowed, reading = reading, added = counts?.added ?: 0, duplicates = counts?.duplicates ?: 0,
-                    lastReadMillis = counts?.lastReadMillis, notUnderstood = list,
+                    lastReadMillis = counts?.lastReadMillis, notUnderstood = list, ignored = counts?.ignored ?: 0,
                 )
             }
         }
@@ -660,6 +702,111 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismissSms(smsId: Long) = dataWork(null) { repository.dismissSms(smsId) }
+
+    // ---- Best card to use ----
+
+    private var ruleBook: RewardRuleBook? = null
+    private val _bestCard = MutableStateFlow(BestCardState())
+    val bestCard: StateFlow<BestCardState> = _bestCard.asStateFlow()
+
+    private fun rankCards(next: BestCardState) {
+        _bestCard.value = next
+        viewModelScope.launch {
+            runCatching {
+                val book = ruleBook ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { RewardRuleLoader.bundledDraft() }
+                    .also { ruleBook = it }
+                book to BestCard.rank(book, next.place, next.amountRupees * 100)
+            }.onSuccess { (book, picks) ->
+                if (_bestCard.value == next) _bestCard.value = next.copy(picks = picks, rulesDate = book.draftDate, error = null)
+            }.onFailure {
+                if (it is CancellationException) throw it
+                crashLog.record("Best card error", it)
+                _bestCard.value = next.copy(error = "The card rules could not be read.")
+            }
+        }
+    }
+
+    fun openBestCard() { if (_bestCard.value.picks.isEmpty()) rankCards(_bestCard.value) }
+    fun setBestCardPlace(place: Place) = rankCards(_bestCard.value.copy(place = place))
+    fun setBestCardAmount(rupees: Long) = rankCards(_bestCard.value.copy(amountRupees = rupees.coerceIn(1, 10_000_000)))
+
+    /** A typed shop name picks the place it most likely is; the place stays when no word matches. */
+    fun setBestCardShop(text: String) {
+        val cur = _bestCard.value
+        val place = BestCard.placeForShop(text) ?: cur.place
+        if (place == cur.place) _bestCard.value = cur.copy(shop = text) else rankCards(cur.copy(shop = text, place = place))
+    }
+
+    // ---- Subscriptions ----
+
+    private val _subscriptions = MutableStateFlow(SubscriptionsState())
+    val subscriptions: StateFlow<SubscriptionsState> = _subscriptions.asStateFlow()
+
+    fun loadSubscriptions() {
+        viewModelScope.launch {
+            runCatching { repository.subscriptions() }
+                .onSuccess { _subscriptions.value = SubscriptionsState(loading = false, rows = it) }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Subscriptions error", it)
+                    _subscriptions.value = SubscriptionsState(loading = false, error = "Subscriptions could not be worked out just now.")
+                }
+        }
+    }
+
+    // ---- Settings ----
+
+    private val appSettings = AppSettings(app)
+    private val _settings = MutableStateFlow(
+        SettingsState(
+            allowScreenshots = appSettings.allowScreenshots,
+            folderName = appSettings.ilakyaFolder?.let { SharedFolder.name(app, it) ?: "Picked folder" },
+            lastSharedMillis = appSettings.lastSharedMillis,
+        ),
+    )
+    val settings: StateFlow<SettingsState> = _settings.asStateFlow()
+
+    fun setAllowScreenshots(allow: Boolean) {
+        appSettings.allowScreenshots = allow
+        _settings.value = _settings.value.copy(allowScreenshots = allow)
+    }
+
+    /** Don picked a folder for Ilakya; the activity has already kept the permission to use it. */
+    fun setIlakyaFolder(uri: Uri) {
+        appSettings.ilakyaFolder = uri
+        _settings.value = _settings.value.copy(folderName = SharedFolder.name(getApplication(), uri) ?: "Picked folder")
+        shareWithIlakya()
+    }
+
+    /** Stops sharing. Returns the folder so the activity can let go of its permission. */
+    fun stopSharing(): Uri? {
+        val old = appSettings.ilakyaFolder
+        appSettings.ilakyaFolder = null
+        _settings.value = _settings.value.copy(folderName = null)
+        return old
+    }
+
+    fun shareWithIlakya() {
+        val folder = appSettings.ilakyaFolder ?: return
+        if (_settings.value.sharing) return
+        _settings.value = _settings.value.copy(sharing = true)
+        viewModelScope.launch {
+            runCatching { repository.shareWithIlakya(folder) }
+                .onSuccess { r ->
+                    val parts = listOfNotNull(
+                        if (r.emailsMatched > 0) "${r.emailsMatched} bank emails added detail" else null,
+                        if (r.emailsAdded > 0) "${r.emailsAdded} spends added from email" else null,
+                    )
+                    _notice.value = (listOf("Summary shared with Ilakya") + parts).joinToString(", ")
+                }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Ilakya share stopped", it)
+                    _notice.value = "Couldn't write to the shared folder. Pick it again in Settings."
+                }
+            _settings.value = _settings.value.copy(sharing = false, lastSharedMillis = appSettings.lastSharedMillis)
+        }
+    }
 
     init {
         viewModelScope.launch {

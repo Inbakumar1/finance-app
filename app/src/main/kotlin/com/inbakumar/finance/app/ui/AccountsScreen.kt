@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,15 +29,39 @@ fun AccountsScreen(state: AccountsState, zone: ZoneId, modifier: Modifier = Modi
         } else {
             item { SectionLabel("Used in the last 90 days") }
             item {
+                val top = state.rows.maxOf { it.monthSpendPaise }.coerceAtLeast(1)
                 Group {
                     state.rows.forEachIndexed { i, a ->
-                        GroupRow(
-                            title = listOfNotNull(a.bank?.trim()?.ifEmpty { null } ?: "Unknown bank", a.accountLast4?.let { "••$it" })
-                                .joinToString(" "),
-                            subtitle = "${a.count} transactions · last ${shortDate(a.lastMillis, zone)}",
-                            value = rupeesWhole(a.monthSpendPaise),
-                            divider = i < state.rows.lastIndex,
-                        )
+                        androidx.compose.foundation.layout.Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            IconTile(accountIcon(a.bank, a.accountLast4), MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(12.dp))
+                            androidx.compose.foundation.layout.Column(
+                                Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                androidx.compose.foundation.layout.Row {
+                                    Text(
+                                        listOfNotNull(a.bank?.trim()?.ifEmpty { null } ?: "Unknown bank", a.accountLast4?.let { "••$it" })
+                                            .joinToString(" "),
+                                        maxLines = 1,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(rupeesWhole(a.monthSpendPaise), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                ShareBar(a.monthSpendPaise.toFloat() / top, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+                                Text(
+                                    "${a.count} transactions · last ${shortDate(a.lastMillis, zone)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (i < state.rows.lastIndex) {
+                            androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 64.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        }
                     }
                 }
             }
