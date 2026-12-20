@@ -188,12 +188,13 @@ jobs:
           test -n "$KEYSTORE_B64" || { echo "The upgrade check needs the signing key secrets"; exit 1; }
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/finance.p12"
           echo "SIGNING_KEYSTORE_FILE=$RUNNER_TEMP/finance.p12" >> "$GITHUB_ENV"
-      # 0.6.0 exactly as released, from its tag; and this commit's release build for x86 test phones.
+      # 0.6.0's code (the cleaned commit of the 0.6.0 release; only comments and test values differ),
+      # and this commit's release build for x86 test phones.
       - name: Build 0.6.0 and the new release build
         env:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
-          git worktree add old v0.6.0
+          git worktree add old 19a8b4e4836a1543f7f208ed858f2d82647d2009
           (cd old && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon -q)
           ./gradlew :app:assembleReleaseCheck :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon -q
           ls -l app/build/outputs/apk/releaseCheck/
