@@ -786,6 +786,24 @@ class FinanceRepository(
         com.inbakumar.finance.app.datasafety.BackupFile.restore(database(), plain)
     }
 
+    private val cardRulesFile get() = java.io.File(context.filesDir, "card-rules.json")
+
+    /** Don's card rules, kept only on this phone; null until he adds his rules file. */
+    suspend fun cardRules(): com.inbakumar.finance.core.rewards.RewardRuleBook? = withContext(Dispatchers.IO) {
+        cardRulesFile.takeIf { it.exists() }?.readText()?.let(com.inbakumar.finance.core.rewards.RewardRuleLoader::parse)
+    }
+
+    /** Reads the card rules file Don picked, checks it, and keeps a copy on this phone. */
+    suspend fun saveCardRules(uri: Uri): com.inbakumar.finance.core.rewards.RewardRuleBook = withContext(Dispatchers.IO) {
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not open that file.")
+        require(bytes.size < 1_000_000) { "That file is too big to be card rules." }
+        val text = bytes.toString(Charsets.UTF_8)
+        val book = com.inbakumar.finance.core.rewards.RewardRuleLoader.parse(text)
+        require(book.cards.isNotEmpty()) { "That file has no cards." }
+        cardRulesFile.writeText(text)
+        book
+    }
+
     /** Writes transactions as CSV for Excel: all of them, or one [month]. Returns how many rows. */
     suspend fun exportCsv(uri: Uri, month: YearMonth?): Int = withContext(Dispatchers.IO) {
         val (from, to) = if (month == null) 0L to Long.MAX_VALUE else monthBounds(month, zone)

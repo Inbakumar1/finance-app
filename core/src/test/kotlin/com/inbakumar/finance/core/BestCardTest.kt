@@ -7,15 +7,15 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-/** Ranks the bundled draft reward rules; figures follow the rule book, not a statement. */
+/** Ranks the made-up sample cards; figures follow the rule book, not a statement. */
 class BestCardTest {
-    private val book = RewardRuleLoader.bundledDraft()
+    private val book = RewardRuleLoader.sample()
     private fun place(id: String) = BestCard.places.first { it.id == id }
 
     @Test fun onlineShopPicksCashbackCard() {
         val picks = BestCard.rank(book, place("online"), 100_000)
         assertEquals("card_a", picks.first().card.id)
-        assertEquals(5_000L, picks.first().valuePaise) // 5% of ₹1,000
+        assertEquals(4_000L, picks.first().valuePaise) // 4% of ₹1,000
         assertEquals(book.cards.size, picks.size)
     }
 
@@ -25,15 +25,15 @@ class BestCardTest {
     }
 
     @Test fun fuelIsExcludedOnCashbackCards() {
-        val sbi = BestCard.rank(book, place("fuel"), 100_000).first { it.card.id == "card_a" }
-        assertTrue(sbi.excluded)
-        assertEquals(0L, sbi.valuePaise)
+        val cashback = BestCard.rank(book, place("fuel"), 100_000).first { it.card.id == "card_a" }
+        assertTrue(cashback.excluded)
+        assertEquals(0L, cashback.valuePaise)
     }
 
     @Test fun movieCardsEarnOnlyOnMilestones() {
-        val pvr = BestCard.rank(book, place("movies"), 50_000).first { it.card.id == "card_f" }
-        assertTrue(pvr.milestoneOnly)
-        assertTrue(pvr.unsure)
+        val movie = BestCard.rank(book, place("movies"), 50_000).first { it.card.id == "card_f" }
+        assertTrue(movie.milestoneOnly)
+        assertTrue(movie.unsure)
     }
 
     @Test fun shopNamesMapToPlaces() {

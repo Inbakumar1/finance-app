@@ -1,0 +1,77 @@
+{
+  "draftDate": "2026-12-18",
+  "status": "SAMPLE: made-up cards for tests and screen previews. Not real card terms.",
+  "cycleNote": "Caps apply per statement cycle; the sample uses calendar months.",
+  "cards": [
+    {
+      "id": "card_a", "name": "Sample Cashback Card", "issuer": "Sample Bank A",
+      "variantConfirmed": true, "confidence": "HIGH",
+      "unitName": "cashback (₹)", "unitValueRupees": 1.0, "unitValueConfirmed": true,
+      "exclusions": ["FUEL", "RENT"],
+      "earn": [
+        {"id": "online", "unitsPer100": 4.0, "channel": "ONLINE", "capKey": "online"},
+        {"id": "offline", "unitsPer100": 1.0, "channel": "OFFLINE", "capKey": "offline"}
+      ],
+      "caps": [{"key": "online", "maxUnits": 1000.0}, {"key": "offline", "maxUnits": 1000.0}],
+      "sources": [{"title": "Made-up sample", "read": "2026-12-18"}]
+    },
+    {
+      "id": "card_b", "name": "Sample Telecom Card", "issuer": "Sample Bank B",
+      "variantConfirmed": true, "confidence": "HIGH",
+      "unitName": "cashback (₹)", "unitValueRupees": 1.0, "unitValueConfirmed": true,
+      "exclusions": ["FUEL", "TELECOM"],
+      "earn": [
+        {"id": "base", "unitsPer100": 1.0},
+        {"id": "telecom", "unitsPer100": 20.0, "merchantGroup": "AIRTEL_THANKS_AIRTEL", "capKey": "telecom"}
+      ],
+      "caps": [{"key": "telecom", "relativeToRule": "base", "multiple": 2.0}],
+      "sources": [{"title": "Made-up sample", "read": "2026-12-18"}]
+    },
+    {
+      "id": "card_c", "name": "Sample Points Card", "issuer": "Sample Bank C",
+      "variantConfirmed": true, "confidence": "MEDIUM",
+      "unitName": "points", "unitValueRupees": 0.25, "unitValueConfirmed": true,
+      "exclusions": ["FUEL", "RENT"],
+      "earn": [
+        {"id": "base", "unitsPer100": 2.0},
+        {"id": "apparel", "unitsPer100": 20.0, "category": "APPAREL", "capKey": "accelerated"}
+      ],
+      "caps": [{"key": "accelerated", "maxUnits": 1000.0}],
+      "milestones": [{"id": "monthly_25k", "spendRupees": 25000, "rewardUnits": 1000.0, "description": "1,000 bonus points on ₹25,000 spend in a month", "excludedCategories": ["RENT"]}],
+      "sources": [{"title": "Made-up sample", "read": "2026-12-18"}]
+    },
+    {
+      "id": "card_d", "name": "Sample UPI Card", "issuer": "Sample Bank D",
+      "variantConfirmed": false, "confidence": "LOW",
+      "unitName": "points", "unitValueRupees": 1.0, "unitValueConfirmed": false,
+      "exclusions": ["FUEL"],
+      "earn": [
+        {"id": "base", "unitsPer100": 1.0},
+        {"id": "brands", "unitsPer100": 5.0, "channel": "ONLINE", "merchantGroup": "TATA_BRANDS"},
+        {"id": "upi_any", "unitsPer100": 0.5, "channel": "UPI", "capKey": "upi", "fallThroughAtCap": false},
+        {"id": "upi_partner", "unitsPer100": 2.0, "channel": "UPI", "merchantGroup": "PARTNER_UPI", "capKey": "upi", "fallThroughAtCap": false}
+      ],
+      "caps": [{"key": "upi", "maxUnits": 400.0}],
+      "sources": [{"title": "Made-up sample", "read": "2026-12-18"}]
+    },
+    {
+      "id": "card_e", "name": "Sample Shopping Card", "issuer": "Sample Bank E",
+      "variantConfirmed": true, "confidence": "MEDIUM",
+      "unitName": "store credit (₹)", "unitValueRupees": 1.0, "unitValueConfirmed": true,
+      "exclusions": ["FUEL", "RENT"],
+      "earn": [
+        {"id": "base", "unitsPer100": 1.0},
+        {"id": "store_member", "unitsPer100": 5.0, "merchantGroup": "AMAZON", "profileFlag": "amazon_prime"},
+        {"id": "store", "unitsPer100": 3.0, "merchantGroup": "AMAZON"}
+      ],
+      "sources": [{"title": "Made-up sample", "read": "2026-12-18"}]
+    },
+    {
+      "id": "card_f", "name": "Sample Movie Card", "issuer": "Sample Bank F",
+      "variantConfirmed": false, "confidence": "LOW",
+      "unitName": "movie ticket value (₹)", "unitValueRupees": 1.0, "unitValueConfirmed": true,
+      "milestones": [{"id": "monthly_10k", "spendRupees": 10000, "rewardUnits": 600.0, "description": "Movie tickets worth ₹600 on ₹10,000 spend in a month", "excludedCategories": ["RENT"]}],
+      "sources": [{"title": "Made-up sample", "read": "2026-12-18"}]
+    }
+  ]
+}

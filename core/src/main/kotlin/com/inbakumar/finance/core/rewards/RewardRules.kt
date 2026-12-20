@@ -87,10 +87,13 @@ object RewardRuleLoader {
 
     fun parse(text: String): RewardRuleBook = json.decodeFromString(RewardRuleBook.serializer(), text)
 
-    /** The bundled draft from 18 Dec 2026. */
-    fun bundledDraft(): RewardRuleBook {
-        val stream = RewardRuleLoader::class.java.getResourceAsStream("/rewards/reward-rules-draft-2026-12-18.json")
-            ?: error("Bundled reward rules missing")
+    /**
+     * Made-up cards for tests and screen previews only. Don's own card rules are never in the app
+     * or the repo: he adds his rules file on the phone, and the app keeps it there.
+     */
+    fun sample(): RewardRuleBook {
+        val stream = RewardRuleLoader::class.java.getResourceAsStream("/rewards/sample-card-rules.json")
+            ?: error("Sample card rules missing")
         return parse(stream.bufferedReader().use { it.readText() })
     }
 }

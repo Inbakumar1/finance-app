@@ -125,6 +125,8 @@ object BackupFile {
                 }
                 if (table == "transactions") restored = rows.size
             }
+            // A backup from an older version may use older names for where rows came from.
+            com.inbakumar.finance.app.data.ORIGIN_RENAME_SQL.forEach(sql::execSQL)
         }
         db.invalidationTracker.refreshVersionsAsync()
         return restored

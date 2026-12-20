@@ -186,6 +186,10 @@ class MainActivity : FragmentActivity() {
         lockState.onPickerClosed()
         if (uri != null) vm.restoreFilePicked(uri)
     }
+    private val pickCardRules = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        lockState.onPickerClosed()
+        if (uri != null) vm.cardRulesPicked(uri)
+    }
     private var csvAllMonths = false
     private val createCsv = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         lockState.onPickerClosed()
@@ -307,6 +311,7 @@ class MainActivity : FragmentActivity() {
                         zone, onChooseFile = ::chooseBackupFile, onAskSms = ::askSmsPermission, onSmsSettings = ::openAppSettings,
                         onPickFolder = ::chooseIlakyaFolder, onStopSharing = ::stopSharingWithIlakya,
                         backup = backupActions(),
+                        onPickCardRules = { launchPicker { pickCardRules.launch(arrayOf("application/json", "text/plain", "*/*")) } },
                         beforeLeaving = { lockState.onPickerOpened(System.currentTimeMillis()) },
                     )
                     crashReport.value?.let { report ->
@@ -388,6 +393,7 @@ private fun MainContent(
     onPickFolder: () -> Unit,
     onStopSharing: () -> Unit,
     backup: com.inbakumar.finance.app.ui.BackupActions = com.inbakumar.finance.app.ui.BackupActions(),
+    onPickCardRules: () -> Unit = {},
     beforeLeaving: () -> Unit = {},
 ) {
     val vm: FinanceViewModel = viewModel()
@@ -716,6 +722,7 @@ private fun MainContent(
                     onAmount = vm::setBestCardAmount,
                     onShop = vm::setBestCardShop,
                     modifier = m,
+                    onPickRules = onPickCardRules,
                 )
                 Route.SUBSCRIPTIONS -> SubscriptionsScreen(subscriptions, zone, modifier = m)
                 Route.SETTINGS -> SettingsScreen(

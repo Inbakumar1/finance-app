@@ -143,7 +143,7 @@ object SampleData {
     )
 
     val bestCardState = BestCard.places.first().let { place ->
-        val book = RewardRuleLoader.bundledDraft()
+        val book = RewardRuleLoader.sample()
         BestCardState(place = place, amountRupees = 1_000, picks = BestCard.rank(book, place, 1_000_00), rulesDate = book.draftDate)
     }
 

@@ -90,9 +90,9 @@ class AppSmokeTest {
         waitFor("Add spends from bank SMS")
         menu("Best card to use")
         waitFor("Shop name")
-        // The cards are below the fold on a small screen: scroll the page (not the chip row) to them.
+        // No card rules on a fresh install: the page asks for the rules file, below the fold on a small screen.
         val page = hasScrollToIndexAction() and hasAnyDescendant(hasText("Shop name (optional)"))
-        compose.waitUntil(15_000) { runCatching { compose.onNode(page).performScrollToNode(hasText("cashback card")) }.isSuccess }
+        compose.waitUntil(15_000) { runCatching { compose.onNode(page).performScrollToNode(hasText("Choose card rules file")) }.isSuccess }
         menu("Subscriptions")
         waitFor("No subscriptions found yet")
         menu("Settings")

@@ -24,7 +24,6 @@ import com.inbakumar.finance.core.rewards.BestCard
 import com.inbakumar.finance.core.rewards.CardPick
 import com.inbakumar.finance.core.rewards.Place
 import com.inbakumar.finance.core.rewards.RewardRuleBook
-import com.inbakumar.finance.core.rewards.RewardRuleLoader
 import com.inbakumar.finance.app.data.SmsSeenEntity
 import com.inbakumar.finance.app.sms.SmsInbox
 import com.inbakumar.finance.app.data.TransactionEntity
@@ -274,6 +273,8 @@ data class BestCardState(
     val picks: List<CardPick> = emptyList(),
     val rulesDate: String = "",
     val error: String? = null,
+    /** True when Don hasn't added his card rules file on this phone yet. */
+    val needsRules: Boolean = false,
 )
 
 data class SubscriptionsState(
@@ -967,11 +968,15 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         _bestCard.value = next
         viewModelScope.launch {
             runCatching {
-                val book = ruleBook ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { RewardRuleLoader.bundledDraft() }
-                    .also { ruleBook = it }
-                book to BestCard.rank(book, next.place, next.amountRupees * 100)
-            }.onSuccess { (book, picks) ->
-                if (_bestCard.value == next) _bestCard.value = next.copy(picks = picks, rulesDate = book.draftDate, error = null)
+                val book = ruleBook ?: repository.cardRules()?.also { ruleBook = it }
+                book?.let { it to BestCard.rank(it, next.place, next.amountRupees * 100) }
+            }.onSuccess { ranked ->
+                if (_bestCard.value != next) return@onSuccess
+                _bestCard.value = if (ranked == null) {
+                    next.copy(picks = emptyList(), needsRules = true)
+                } else {
+                    next.copy(picks = ranked.second, rulesDate = ranked.first.draftDate, error = null, needsRules = false)
+                }
             }.onFailure {
                 if (it is CancellationException) throw it
                 crashLog.record("Best card error", it)
@@ -981,6 +986,21 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openBestCard() { if (_bestCard.value.picks.isEmpty()) rankCards(_bestCard.value) }
+
+    /** Don picked his card rules file: keep it on the phone and rank his cards with it. */
+    fun cardRulesPicked(uri: Uri) {
+        viewModelScope.launch {
+            runCatching { repository.saveCardRules(uri) }
+                .onSuccess { book ->
+                    ruleBook = book
+                    rankCards(_bestCard.value.copy(needsRules = false, error = null))
+                }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    _bestCard.value = _bestCard.value.copy(error = "That file isn't a card rules file. Nothing was changed.")
+                }
+        }
+    }
     fun setBestCardPlace(place: Place) = rankCards(_bestCard.value.copy(place = place))
     fun setBestCardAmount(rupees: Long) = rankCards(_bestCard.value.copy(amountRupees = rupees.coerceIn(1, 10_000_000)))
 

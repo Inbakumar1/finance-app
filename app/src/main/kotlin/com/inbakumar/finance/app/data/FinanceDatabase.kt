@@ -214,11 +214,25 @@ val MIGRATION_8_9_FIXES = listOf(
         "AND LENGTH(`merchant`) - LENGTH(RTRIM(`merchant`, '0123456789')) BETWEEN 3 AND 4",
 )
 
+/**
+ * 0.6.0 and older stored other names for where a row came from. Today's names are "import",
+ * "sms-import", "manual", "sms" and "email"; any other name came from a backup import, so it
+ * becomes "import" (and an "sms-…" review pair becomes "sms-import"). Run when upgrading to 9 and
+ * after restoring a backup made by an older version, so old rows keep counting the same way.
+ */
+val ORIGIN_RENAME_SQL = listOf("transactions", "duplicate_pairs", "category_rules", "bill_reminders").flatMap { table ->
+    listOf(
+        "UPDATE `$table` SET `origin` = 'sms-import' WHERE `origin` LIKE 'sms-%' AND `origin` != 'sms-import'",
+        "UPDATE `$table` SET `origin` = 'import' WHERE `origin` NOT IN ('import', 'sms-import', 'manual', 'sms', 'email')",
+    )
+}
+
 /** Adds Regular/Exceptional classes, shop rules and own-account payees; removes fake categories. */
 val MIGRATION_8_9 = object : Migration(8, 9) {
     override fun migrate(db: SupportSQLiteDatabase) {
         MIGRATION_8_9_SQL.forEach(db::execSQL)
         MIGRATION_8_9_FIXES.forEach(db::execSQL)
+        ORIGIN_RENAME_SQL.forEach(db::execSQL)
         android.util.Log.i("AagaaruDb", "upgraded 8 to 9")
     }
 }

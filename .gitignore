@@ -26,3 +26,4 @@ captures/
 # Secrets
 *.env
 secrets.properties
+core/src/main/resources/rewards/card-rules.json

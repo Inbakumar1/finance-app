@@ -49,6 +49,7 @@ fun BestCardScreen(
     onAmount: (Long) -> Unit,
     onShop: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onPickRules: () -> Unit = {},
 ) {
     var amountText by rememberSaveable { mutableStateOf(state.amountRupees.toString()) }
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -87,6 +88,18 @@ fun BestCardScreen(
         }
         item { SectionLabel("Your cards for ${state.place.label.lowercase(Locale.ENGLISH)}") }
         when {
+            state.needsRules -> item {
+                Group {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Add your card rules", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            state.error ?: "Pick your card rules file to rank your own cards here. It is kept only on this phone.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        androidx.compose.material3.Button(onClick = onPickRules) { Text("Choose card rules file") }
+                    }
+                }
+            }
             state.error != null -> item { Group { GroupRow(state.error, "", divider = false) } }
             state.picks.isEmpty() -> item { Group { GroupRow("Working out your cards…", "", divider = false) } }
             else -> item {

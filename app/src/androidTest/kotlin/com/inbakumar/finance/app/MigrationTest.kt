@@ -40,6 +40,7 @@ class MigrationTest {
     }
 
     private fun SupportSQLiteDatabase.single(sql: String): Long = query(sql).use { it.moveToFirst(); it.getLong(0) }
+    private fun SupportSQLiteDatabase.text(sql: String): String = query(sql).use { it.moveToFirst(); it.getString(0) }
 
     private fun SupportSQLiteDatabase.assertSampleRowsKept() {
         assertEquals(2L, single("SELECT COUNT(*) FROM transactions"))
@@ -153,12 +154,18 @@ class MigrationTest {
                 "INSERT INTO transactions (id, sourceRow, timeMillis, amountPaise, currency, kind, rawType, bank, accountLast4, " +
                     "merchant, note, category, referenceNo, fromSms, origin, excluded) VALUES " +
                     "(3, 0, 2000, 1200000, 'INR', 'EXPENSE', 'SMS', 'Kotak', '5050', 'X5050', NULL, NULL, NULL, 1, 'sms', 0), " +
-                    "(4, 0, 3000, 30000, 'INR', 'EXPENSE', 'SMS', 'Kotak', '5050', 'SWIGGY', NULL, NULL, NULL, 1, 'sms', 0)",
+                    "(4, 0, 3000, 30000, 'INR', 'EXPENSE', 'SMS', 'Kotak', '5050', 'SWIGGY', NULL, NULL, NULL, 1, 'sms', 0), " +
+                    // Rows from a backup import, under an older origin name, and an older review-pair name.
+                    "(5, 7, 4000, 50000, 'INR', 'EXPENSE', 'EXPENSE', 'TESTBANK', '0000', 'Corner Shop', NULL, 'Food', NULL, 1, 'oldname', 0)",
             )
+            execSQL("INSERT INTO duplicate_pairs (id, firstId, secondId, certain, decision, decidedAtMillis, origin) VALUES (2, 4, 5, 0, 'PENDING', NULL, 'sms-oldname')")
             close()
         }
         val db = helper.runMigrationsAndValidate("m8.db", 9, true, MIGRATION_8_9)
-        assertEquals(4L, db.single("SELECT COUNT(*) FROM transactions"))
+        assertEquals(5L, db.single("SELECT COUNT(*) FROM transactions"))
+        assertEquals("import", db.text("SELECT origin FROM transactions WHERE id = 5"))
+        assertEquals("sms-import", db.text("SELECT origin FROM duplicate_pairs WHERE id = 2"))
+        assertEquals(1L, db.single("SELECT COUNT(*) FROM transactions WHERE id = 3 AND origin = 'sms'"))
         assertEquals(1L, db.single("SELECT excluded FROM transactions WHERE id = 2"))
         assertEquals(1L, db.single("SELECT COUNT(*) FROM duplicate_pairs WHERE decision = 'SAME'"))
         // Gone: the unused colour codes. Kept: real names, and a code a spend still uses.

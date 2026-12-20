@@ -21,7 +21,7 @@ const val ORIGIN_MANUAL = "manual"
 /** Transactions read from bank SMS on the phone. A backup import removes the ones it also holds. */
 const val ORIGIN_SMS = "sms"
 
-/** Review pairs of an SMS spend and a imported row it may be (card digits missing on one side). */
+/** Review pairs of an SMS spend and an imported row it may be (card digits missing on one side). */
 const val ORIGIN_SMS_IMPORT = "sms-import"
 
 /**
