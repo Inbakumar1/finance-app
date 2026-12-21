@@ -93,6 +93,11 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean(KEY_FADE, false)
         set(value) { prefs.edit().putBoolean(KEY_FADE, value).apply() }
 
+    /** X5: amounts on the Home screen widget while the app lock is on. Off unless Don turns it on. */
+    var widgetShowsAmounts: Boolean
+        get() = prefs.getBoolean("widget_shows_amounts", false)
+        set(value) { prefs.edit().putBoolean("widget_shows_amounts", value).apply() }
+
     /** Fingerprint or phone PIN on opening. On unless Don turns it off. */
     var appLockOn: Boolean
         get() = prefs.getBoolean(KEY_LOCK, true)

@@ -39,11 +39,19 @@ class SpendWidget : AppWidgetProvider() {
             if (ids.isNotEmpty()) ids.forEach { manager.updateAppWidget(it, views(context)) }
         }
 
+        /** Redraws the widgets with the saved figures, after a privacy setting changed. */
+        fun redraw(context: Context) {
+            val manager = AppWidgetManager.getInstance(context) ?: return
+            val ids = runCatching { manager.getAppWidgetIds(ComponentName(context, SpendWidget::class.java)) }.getOrNull() ?: return
+            ids.forEach { manager.updateAppWidget(it, views(context)) }
+        }
+
         private fun views(context: Context): RemoteViews {
             val saved = runCatching {
                 com.inbakumar.finance.app.data.SealedText.read(file(context))?.let { org.json.JSONObject(it) }
             }.getOrNull()
-            val hidden = AppSettings(context).hideAmounts
+            // X5: with the app lock on, the widget hides amounts too, unless Don chose to show them there.
+            val hidden = AppSettings(context).let { it.hideAmounts || (it.appLockOn && !it.widgetShowsAmounts) }
             val v = RemoteViews(context.packageName, R.layout.widget_spend)
             if (saved != null) {
                 val spend = Money.format(Money.roundToRupee(saved.optLong("spend", 0))).removeSuffix(".00")

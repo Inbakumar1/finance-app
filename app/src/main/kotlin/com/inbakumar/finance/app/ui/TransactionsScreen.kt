@@ -168,13 +168,24 @@ fun TransactionRow(
             if (regularity != null) {
                 Row(Modifier.padding(vertical = 2.dp)) { RegularityTag(regularity) }
             }
-            Text(
-                listOfNotNull(category, paymentMethod(t), account.ifEmpty { null }).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // #108: the account's own colour, the same as in Add and Accounts.
+                if (account.isNotEmpty() || t.bank != null) {
+                    BankBadge(t.bank, guessKind(t.bank, t.accountLast4), 14.dp)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    listOfNotNull(
+                        category, paymentMethod(t), account.ifEmpty { null },
+                        // X6: a spend only the email file reported, with no bank SMS behind it.
+                        "From email".takeIf { t.origin == com.inbakumar.finance.app.data.ORIGIN_EMAIL },
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Text(
                 whenText(t.timeMillis, zone),
                 style = MaterialTheme.typography.bodySmall,

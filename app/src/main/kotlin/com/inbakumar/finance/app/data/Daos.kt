@@ -391,6 +391,10 @@ interface TransactionDao {
     /** Only Don's own entries can be deleted; imported rows come back with the next import. */
     @Query("DELETE FROM transactions WHERE id = :id AND origin = 'manual'")
     suspend fun deleteManual(id: Long): Int
+
+    /** X6: removes spends that came only from the email file. Never touches SMS, backup or typed rows. */
+    @Query("DELETE FROM transactions WHERE id IN (:ids) AND origin = 'email'")
+    suspend fun deleteEmailRows(ids: List<Long>): Int
 }
 
 @Dao
@@ -703,6 +707,17 @@ interface EmailDao {
 
     @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)
     suspend fun insert(row: EmailSeenEntity)
+
+    /** When the newest email read that added spends ran (X6), or null. */
+    @Query("SELECT MAX(readAtMillis) FROM email_seen WHERE outcome = 'ADDED'")
+    suspend fun lastAddedAt(): Long?
+
+    @Query("SELECT transactionId FROM email_seen WHERE outcome = 'ADDED' AND readAtMillis = :at AND transactionId IS NOT NULL")
+    suspend fun addedAt(at: Long): List<Long>
+
+    /** Undone rows stay, so the same emails are not added again by the next read. */
+    @Query("UPDATE email_seen SET outcome = 'UNDONE' WHERE outcome = 'ADDED' AND readAtMillis = :at")
+    suspend fun markUndone(at: Long)
 }
 
 @Dao

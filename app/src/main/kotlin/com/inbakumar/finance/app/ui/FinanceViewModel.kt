@@ -374,6 +374,7 @@ data class SettingsState(
     val theme: String = AppSettings.THEME_SYSTEM,
     val fadeNonSpend: Boolean = false,
     val appLockOn: Boolean = true,
+    val widgetShowsAmounts: Boolean = false,
     /** The on-phone welcome (#101) still waits to be shown. */
     val welcomeDone: Boolean = true,
     val ownerName: String = "",
@@ -631,6 +632,25 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A short line for the snackbar. */
     fun notice(text: String) { _notice.value = text }
+
+    /** X6: removes the spends the last email file added. */
+    fun undoLastEmailImport() {
+        viewModelScope.launch {
+            runCatching { repository.undoLastEmailImport() }
+                .onSuccess { n ->
+                    appSettings.emailImport?.let { e ->
+                        appSettings.emailImport = e.copy(added = 0)
+                        _settings.value = _settings.value.copy(emailImport = appSettings.emailImport)
+                    }
+                    notice(if (n == 0) "Nothing to undo." else "Removed $n spends the last email file added. They won't come back.")
+                }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Email undo stopped", it)
+                    notice("Couldn't undo the email import. Nothing was changed.")
+                }
+        }
+    }
 
     private data class HomeParts(
         val count: Int,
@@ -1473,6 +1493,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             theme = appSettings.theme,
             fadeNonSpend = appSettings.fadeNonSpend,
             appLockOn = appSettings.appLockOn,
+            widgetShowsAmounts = appSettings.widgetShowsAmounts,
             welcomeDone = appSettings.welcomeDone,
             ownerName = appSettings.ownerName,
             backupFolderName = appSettings.backupFolder?.let { SharedFolder.name(app, it) ?: "Picked folder" },
@@ -1520,6 +1541,13 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         appSettings.hideAmounts = hide
         AmountDisplay.hidden = hide
         _settings.value = _settings.value.copy(hideAmounts = hide)
+        com.inbakumar.finance.app.widget.SpendWidget.redraw(getApplication())
+    }
+
+    fun setWidgetShowsAmounts(show: Boolean) {
+        appSettings.widgetShowsAmounts = show
+        _settings.value = _settings.value.copy(widgetShowsAmounts = show)
+        com.inbakumar.finance.app.widget.SpendWidget.redraw(getApplication())
     }
 
     fun setTheme(theme: String) {
@@ -1549,6 +1577,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     fun setAppLock(on: Boolean) {
         appSettings.appLockOn = on
         _settings.value = _settings.value.copy(appLockOn = on)
+        com.inbakumar.finance.app.widget.SpendWidget.redraw(getApplication())
     }
 
     // ---- Backup, restore, CSV ----

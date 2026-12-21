@@ -810,6 +810,9 @@ private fun MainContent(
                     onTurnOnSms = askSms,
                     onSmsSettings = onSmsSettings,
                     smsNotUnderstood = sms.notUnderstood.size,
+                    smsLastRead = sms.lastReadMillis,
+                    smsReading = sms.reading,
+                    onReadSmsNow = { vm.readSms() },
                     onOpenSms = { go(Route.SMS) },
                     onFixHealth = { where ->
                         if (where == "bring_back") dataAsk = "bring_back" else go(if (where == "setup") Route.SETUP else Route.SETTINGS)
@@ -962,6 +965,8 @@ private fun MainContent(
                     modifier = m,
                     onHideAmounts = vm::setHideAmounts,
                     onAppLock = vm::setAppLock,
+                    onWidgetShowsAmounts = vm::setWidgetShowsAmounts,
+                    onUndoEmailImport = vm::undoLastEmailImport,
                     onTheme = vm::setTheme,
                     onFade = vm::setFadeNonSpend,
                     backup = backup,

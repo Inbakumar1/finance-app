@@ -1070,6 +1070,23 @@ class FinanceRepository(
         }
     }
 
+    /**
+     * X6: removes the spends the newest email read added (ones with no matching bank SMS), for
+     * when a bad run of the email task added wrong ones. Returns how many were removed. They don't
+     * come back with the next read.
+     */
+    suspend fun undoLastEmailImport(): Int = withContext(Dispatchers.IO) {
+        val database = database()
+        smsLock.withLock {
+            database.withTransaction {
+                val at = database.emails().lastAddedAt() ?: return@withTransaction 0
+                val removed = database.transactions().deleteEmailRows(database.emails().addedAt(at))
+                database.emails().markUndone(at)
+                removed
+            }
+        }
+    }
+
     /** Checks bills against payments now, for the Bills screen and after an import. */
     suspend fun checkBillsPaid(nowMillis: Long = System.currentTimeMillis()): Int = withContext(Dispatchers.IO) {
         val database = database()

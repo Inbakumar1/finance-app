@@ -120,6 +120,8 @@ fun BankBadge(bank: String?, kind: com.inbakumar.finance.core.accounts.AccountKi
         else -> RoundedCornerShape(size * 0.22f)
     }
     Box(Modifier.size(size).background(color, shape), contentAlignment = Alignment.Center) {
+        // Small badges (in a list line) are the account's colour and shape only.
+        if (size < 24.dp) return@Box
         when (kind) {
             com.inbakumar.finance.core.accounts.AccountKind.CASH ->
                 Icon(Icons.Rounded.Payments, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.56f))

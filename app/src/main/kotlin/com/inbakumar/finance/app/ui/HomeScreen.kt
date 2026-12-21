@@ -73,6 +73,10 @@ fun HomeScreen(
     onTurnOnSms: () -> Unit = {},
     onSmsSettings: () -> Unit = {},
     smsNotUnderstood: Int = 0,
+    /** #118: when bank SMS were last read, and a button to read them now. */
+    smsLastRead: Long? = null,
+    smsReading: Boolean = false,
+    onReadSmsNow: () -> Unit = {},
     onOpenSms: () -> Unit = {},
     onFixHealth: (String) -> Unit = {},
     /** X1: the data couldn't be opened. Try again changes nothing; Start empty sets the data aside. */
@@ -128,6 +132,7 @@ fun HomeScreen(
                 if (state.insights.isNotEmpty()) item { InsightsCard(state.insights, onInsight) }
                 item { BudgetsCard(state, onManageBudgets) }
                 item { LatestCard(state, zone, onViewTransactions, onOpenTransaction) }
+                if (smsCanRead) item { SmsLastReadRow(smsLastRead, smsReading, zone, onReadSmsNow) }
                 item { TilesRow(state, onCash, onAccounts) }
                 item { BillsCard(state, zone, onViewBills, onBillPaid) }
                 if (smsNotUnderstood > 0) item { NotUnderstoodRow(smsNotUnderstood, onOpenSms) }
@@ -532,6 +537,23 @@ private fun HomeBillRow(b: BillEntity, todayEpochDay: Long, zone: ZoneId, onPaid
 }
 
 /** Bank SMS Aagaaru couldn't read, so they aren't missed on the Bank SMS screen. */
+@Composable
+private fun SmsLastReadRow(lastRead: Long?, reading: Boolean, zone: ZoneId, onReadNow: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            when {
+                reading -> "Reading bank SMS…"
+                lastRead == null || lastRead <= 0 -> "Bank SMS not read yet"
+                else -> "Bank SMS last read " + whenText(lastRead, zone)
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        androidx.compose.material3.TextButton(onClick = onReadNow, enabled = !reading) { Text("Read now") }
+    }
+}
+
 @Composable
 private fun NotUnderstoodRow(count: Int, onOpen: () -> Unit) {
     Group {

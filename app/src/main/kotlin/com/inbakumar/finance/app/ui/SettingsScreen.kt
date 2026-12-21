@@ -123,6 +123,8 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     onHideAmounts: (Boolean) -> Unit = {},
     onAppLock: (Boolean) -> Unit = {},
+    onWidgetShowsAmounts: (Boolean) -> Unit = {},
+    onUndoEmailImport: () -> Unit = {},
     onTheme: (String) -> Unit = {},
     onFade: (Boolean) -> Unit = {},
     backup: BackupActions = BackupActions(),
@@ -153,6 +155,14 @@ fun SettingsScreen(
                     if (state.appLockOn) "Fingerprint or phone PIN each time Aagaaru opens." else "Off. Aagaaru opens without asking.",
                     state.appLockOn, onAppLock,
                 )
+                if (state.appLockOn) {
+                    SwitchRow(
+                        Icons.Rounded.VisibilityOff, MaterialTheme.colorScheme.primary, "Show amounts on widget",
+                        if (state.widgetShowsAmounts) "On. The Home screen widget shows amounts even though the app is locked."
+                        else "Off. With the app lock on, the Home screen widget shows ₹ ••••.",
+                        state.widgetShowsAmounts, onWidgetShowsAmounts,
+                    )
+                }
                 SwitchRow(
                     Icons.Rounded.Screenshot, MaterialTheme.colorScheme.primary, "Allow screenshots",
                     if (state.allowScreenshots) "On, so you can share screens while testing. Recent apps also show Aagaaru's figures."
@@ -260,6 +270,8 @@ fun SettingsScreen(
                                 "Last email import ${longDate(e.atMillis, zone)}: ${e.matched} matched, ${e.added} new, ${e.skipped} skipped",
                                 style = MaterialTheme.typography.bodySmall,
                             )
+                            // X6: new spends from email carry a "From email" mark; one tap removes them.
+                            if (e.added > 0) TextButton(onClick = onUndoEmailImport) { Text("Undo the ${e.added} new email spends") }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
