@@ -101,6 +101,10 @@ class BigImportTest {
         compose.waitUntil(15_000) { has("Aagaaru is locked") || has("No transactions yet") }
         if (has("Aagaaru is locked")) compose.onNodeWithText("Continue without a lock").performClick()
         waitFor("No transactions yet")
+        // On a small screen the import button sits below the setup card, so scroll to it before tapping.
+        compose.waitUntil(15_000) {
+            runCatching { compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Import backup file")) }.isSuccess
+        }
         compose.onNodeWithText("Import backup file").performClick()
         waitFor("Choose backup file")
 
