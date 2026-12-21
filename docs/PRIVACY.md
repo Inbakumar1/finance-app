@@ -1,0 +1,49 @@
+# Aagaaru privacy notes
+
+Last updated: 21 December 2026, for version 0.9.0.
+
+## The short version
+
+Aagaaru keeps your money data on your phone. It has no internet permission, so it can't upload anything. Nothing leaves the phone unless you share a file or a summary yourself.
+
+## What Aagaaru reads
+
+- **SMS**, only with your permission. Aagaaru looks for messages from banks and card companies about money. Personal messages, one-time passwords and offers are skipped and not kept. For a bank message it can't read, it keeps a copy with long numbers masked, so you can teach it or dismiss it.
+- **Files you pick**: a backup, a CSV export or a card rules file. Only the one file you choose.
+- **A folder you pick** for backups or the daily summary file.
+
+## What Aagaaru stores, and where
+
+- Your entries, categories, budgets, bills and settings, in an encrypted database (SQLCipher) on the phone. Its key is protected by Android's Keystore.
+- Card and account numbers are cut to their last 4 digits.
+- A short note on why the app last closed, if it crashed. It holds code locations and the phone model only, never amounts, names or numbers.
+
+## What leaves the phone, and only when you choose
+
+| You do this | What goes | Where |
+|---|---|---|
+| Backup | Encrypted file, locked with your password | The folder you picked |
+| Export CSV | Your entries as a spreadsheet | The file you create |
+| PDF report | Totals, categories and shop names | The file you create |
+| Daily summary | This month's totals, budgets and bills due | The folder you picked |
+| Ask my AI | The summary text you see on screen, with card, account and phone numbers, codes and email addresses taken out | The AI app you pick (ChatGPT, Claude or another) |
+| Send feedback | App version, phone model and what you type | The mail or chat app you pick |
+
+Once a file or text reaches another app, that app's own privacy terms apply.
+
+## What Aagaaru never does
+
+- It never connects to the internet, shows ads or tracks you.
+- It never pays, moves or holds money. It only advises.
+- It never sends your SMS anywhere.
+
+## Your controls
+
+- Turn SMS reading off in Android's app settings at any time.
+- Settings: app lock, hide amounts, screenshots (off by default).
+- My AI and automation are off until you turn them on.
+- Uninstalling Aagaaru deletes its database. Backups you saved elsewhere stay until you delete them.
+
+## Contact
+
+Use Help, then Send feedback, in the app.

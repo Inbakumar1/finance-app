@@ -690,6 +690,26 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         .orOnError(HomeState(loading = false, error = "Home could not be loaded."), "Home screen")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())
 
+    // The Home screen widget (#41) shows the latest figures, saved whenever Home works them out.
+    init {
+        viewModelScope.launch {
+            home.collect { h ->
+                if (h.loading || h.error != null || h.transactionCount == 0) return@collect
+                val left = (h.monthlyBudgetPaise ?: h.budgetTotalPaise.takeIf { it > 0 })?.let { it - h.monthSpendPaise }
+                val line = when {
+                    left == null -> "${h.monthSpendCount} spends"
+                    left >= 0 -> "${rupeesPlainWhole(left)} left of budget"
+                    else -> "${rupeesPlainWhole(-left)} over budget"
+                }
+                val bills = if (h.billsDueSoon > 0) "${h.billsDueSoon} bill" + (if (h.billsDueSoon > 1) "s" else "") + " due soon" else ""
+                runCatching { com.inbakumar.finance.app.widget.SpendWidget.save(app, h.monthSpendPaise, line, bills) }
+            }
+        }
+    }
+
+    private fun rupeesPlainWhole(paise: Long) =
+        com.inbakumar.finance.core.model.Money.format(com.inbakumar.finance.core.model.Money.roundToRupee(paise)).removeSuffix(".00")
+
     private fun homeState(month: YearMonth, p: HomeParts, m: HomeMore, trend: List<MonthTotal>): HomeState {
         val today = LocalDate.now(repository.zone)
         val spent = p.month.totalPaise ?: 0

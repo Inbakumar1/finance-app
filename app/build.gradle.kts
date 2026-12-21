@@ -13,11 +13,13 @@ android {
         applicationId = "com.inbakumar.finance"
         minSdk = 29
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.8.0"
+        versionCode = 10
+        versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Each device test starts from a cleared app, like a fresh install.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
+        // The walk-through test saves a picture of every screen here; Gradle pulls them off the test phone (#95).
+        testInstrumentationRunnerArguments["useTestStorageService"] = "true"
     }
 
     // Room's exported layouts, so on-device migration tests can build each old version.
@@ -144,6 +146,8 @@ dependencies {
     androidTestImplementation("androidx.test:rules:1.6.1")
     androidTestImplementation("androidx.test.espresso:espresso-intents:3.6.1")
     androidTestUtil("androidx.test:orchestrator:1.5.1")
+    androidTestUtil("androidx.test.services:test-services:1.5.0")
+    androidTestImplementation("androidx.test.services:storage:1.5.0")
     androidTestImplementation("androidx.room:room-testing:2.6.1")
     androidTestImplementation("androidx.work:work-testing:2.10.0")
     androidTestImplementation(platform("androidx.compose:compose-bom:2024.12.01"))

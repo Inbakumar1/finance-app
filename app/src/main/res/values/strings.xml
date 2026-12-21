@@ -32,6 +32,12 @@
     <string name="my_ai_automation_detail">An AI app or an automation app can share text like \"250 food at cafe\" to Aagaaru. Aagaaru opens Add spend filled in, and you save it yourself.</string>
     <string name="my_ai_privacy">Aagaaru has no internet permission, so it can\'t send anything by itself. Android hands the text to the app you pick.</string>
 
+    <!-- Widget (#41) -->
+    <string name="widget_title">Spent this month</string>
+    <string name="widget_open">Open Aagaaru</string>
+    <string name="widget_hidden">Amounts are hidden</string>
+    <string name="widget_description">This month\'s spend and what is left of your budget</string>
+
     <!-- Help (A10) -->
     <string name="help_title">Help</string>
     <string name="help_questions">Common questions</string>

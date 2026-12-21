@@ -37,6 +37,18 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <!-- Home screen widget (#41): only the launcher sends this. -->
+        <receiver
+            android:name=".widget.SpendWidget"
+            android:exported="true"
+            android:label="@string/widget_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/spend_widget_info" />
+        </receiver>
         <!-- Only the phone's SMS service can send this (BROADCAST_SMS); it just starts an inbox read. -->
         <receiver
             android:name=".sms.SmsArrivedReceiver"
