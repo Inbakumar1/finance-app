@@ -41,7 +41,7 @@ class SpendWidget : AppWidgetProvider() {
 
         private fun views(context: Context): RemoteViews {
             val saved = runCatching {
-                com.inbakumar.finance.app.data.SealedText.read(file(context))?.let(org.json.JSONObject::new)
+                com.inbakumar.finance.app.data.SealedText.read(file(context))?.let { org.json.JSONObject(it) }
             }.getOrNull()
             val hidden = AppSettings(context).hideAmounts
             val v = RemoteViews(context.packageName, R.layout.widget_spend)

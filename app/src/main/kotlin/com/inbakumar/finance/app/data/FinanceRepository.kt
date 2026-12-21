@@ -959,10 +959,14 @@ class FinanceRepository(
     suspend fun weeklyInOut(fromMillis: Long, toMillis: Long): List<Pair<Long, Long>> = withContext(Dispatchers.IO) {
         val t = database().transactions()
         val week = 7L * 86_400_000L
-        generateSequence(fromMillis) { it + week }.takeWhile { it < toMillis }.map { start ->
+        val weeks = mutableListOf<Pair<Long, Long>>()
+        var start = fromMillis
+        while (start < toMillis) {
             val end = minOf(start + week, toMillis)
-            (t.moneyBetweenNow(MONEY_IN_KINDS, start, end).totalPaise ?: 0) to (t.spendBetweenNow(SPEND_KINDS, start, end).totalPaise ?: 0)
-        }.toList()
+            weeks += (t.moneyBetweenNow(MONEY_IN_KINDS, start, end).totalPaise ?: 0) to (t.spendBetweenNow(SPEND_KINDS, start, end).totalPaise ?: 0)
+            start += week
+        }
+        weeks
     }
 
     /**
