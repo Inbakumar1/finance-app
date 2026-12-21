@@ -1,6 +1,6 @@
 # finance-app
 
-A private, personal Android app that reads bank and card SMS on the phone, sorts spending, tracks bills, compares against budgets and explains what went wrong. Advice only: it never pays bills or moves money.
+A personal Android app that reads bank and card SMS on the phone, sorts spending, tracks bills, compares against budgets and explains what went wrong. Advice only: it never pays bills or moves money.
 
 - Platform: Android, Kotlin, Jetpack Compose
 - Storage: on-device only, encrypted (Room on SQLCipher, keys in Android Keystore)

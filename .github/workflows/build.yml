@@ -235,7 +235,7 @@ jobs:
   # One download address that always gives the newest build that passed every check:
   # https://github.com/Inbakumar1/finance-app/releases/latest/download/Aagaaru.apk
   # Each version gets its own release (tag v<versionName>); a later build of the same version
-  # replaces that release's file. The repo stays private, so the link needs a GitHub sign-in.
+  # replaces that release's file.
   release:
     needs: [install-build]
     # A commit with [hold] in its message is checked but not released, until Don approves.
