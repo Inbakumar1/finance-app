@@ -395,6 +395,7 @@ data class SettingsState(
     /** The last email file read (N19), or null. */
     val emailImport: com.inbakumar.finance.app.settings.AppSettings.EmailImport? = null,
     val monthStartDay: Int = 1,
+    val salaryEarlyDays: Int = 0,
     val averageMonths: Int = 6,
     val cashIsSpend: Boolean = false,
     val setupDismissed: Boolean = false,
@@ -696,7 +697,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                         db.duplicates().pendingCount(),
                         db.imports().latest(),
                         db.transactions().accounts(SPEND_KINDS, from, activeSince()),
-                        db.transactions().moneyBetween(MONEY_IN_KINDS, from, to),
+                        db.transactions().moneyInBetween(MONEY_IN_KINDS, from, to, Period.salaryEarlyMillis),
                     ) { bills, pending, latestImport, accounts, moneyIn ->
                         HomeMore(bills, pending, latestImport, accounts, moneyIn.totalPaise ?: 0)
                     }
@@ -1033,7 +1034,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             if (db == null) flowOf(AccountsState(mine = mine)) else {
                 val (from, to) = monthRange(Instant.now(), repository.zone)
                 val money = combine(
-                    db.transactions().moneyBetween(MONEY_IN_KINDS, from, to),
+                    db.transactions().moneyInBetween(MONEY_IN_KINDS, from, to, Period.salaryEarlyMillis),
                     db.transactions().spendBetween(SPEND_KINDS, from, to),
                 ) { inn, out -> (inn.totalPaise ?: 0L) to (out.totalPaise ?: 0L) }
                 combine(
@@ -1067,10 +1068,19 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                         val today = LocalDate.now(repository.zone).toEpochDay()
                         val dues = cardBills.values.filter { b -> !(b.lastPaidAtMillis != null && b.nextDueEpochDay - today > 5) }
                             .mapNotNull { it.amountPaise }.takeIf { it.isNotEmpty() }?.sum()
+                        // #112: other bills still to pay before the next month (salary) starts.
+                        val monthEnd = com.inbakumar.finance.core.period.FinMonth.endExclusive(
+                            com.inbakumar.finance.core.period.FinMonth.of(LocalDate.now(repository.zone), Period.startDay), Period.startDay,
+                        ).toEpochDay()
+                        val billsBeforeSalary = bills.filter { b ->
+                            b.active && b.nextDueEpochDay in today until monthEnd && b.lastPaidDueEpochDay != b.nextDueEpochDay &&
+                                (b.accountLast4 == null || b.accountLast4.takeLast(4) !in cards)
+                        }.mapNotNull { it.amountPaise }.takeIf { it.isNotEmpty() }?.sum()
                         val pocket = if (rows.isEmpty()) null else com.inbakumar.finance.core.accounts.PocketCredit.of(
                             rows.map { com.inbakumar.finance.core.accounts.PocketCredit.Spend(it.monthSpendPaise, isCard(it)) }, savings, room,
                             cardLimitPaise = limits, cardDuePaise = dues,
                             moneyInPaise = inOut.first.takeIf { it > 0 }, spentPaise = inOut.second,
+                            billsDueBeforeSalaryPaise = billsBeforeSalary,
                         )
                         val inHand = mine.accounts.mapNotNull { a ->
                             runCatching { repository.cashInHand(a) }.getOrNull()?.let { a.id to it }
@@ -1144,7 +1154,12 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     val pastEntries: StateFlow<List<com.inbakumar.finance.core.suggest.PastEntries.Entry>> = _pastEntries.asStateFlow()
 
     /** Reads a year of categorised spends for the suggestions; cheap enough to repeat on each open. */
+    private val _namesGiven = MutableStateFlow<Set<String>>(emptySet())
+    /** #109: shop names Don gave himself, lower case. */
+    val namesGiven: StateFlow<Set<String>> = _namesGiven.asStateFlow()
+
     fun loadHistory() {
+        viewModelScope.launch { runCatching { _namesGiven.value = repository.namesGiven() } }
         viewModelScope.launch {
             runCatching { repository.history() }
                 .onSuccess { rows ->
@@ -1270,11 +1285,11 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         .flatMapLatest { (db, month) ->
             if (db == null) flowOf(MoneyInState(month = month)) else {
                 val (from, to) = monthBounds(month)
-                db.transactions().moneyInRows(MONEY_IN_KINDS, from, to).mapLatest { rows ->
+                db.transactions().moneyInRowsShifted(MONEY_IN_KINDS, from, to, Period.salaryEarlyMillis).mapLatest { rows ->
                     val trend = (CHART_MONTHS - 1 downTo 0).map { back ->
                         val m = month.minusMonths(back.toLong())
                         val (f, t) = monthBounds(m)
-                        MonthTotal(m, db.transactions().moneyBetweenNow(MONEY_IN_KINDS, f, t).totalPaise ?: 0L)
+                        MonthTotal(m, db.transactions().moneyInBetweenNow(MONEY_IN_KINDS, f, t, Period.salaryEarlyMillis).totalPaise ?: 0L)
                     }
                     MoneyInState(
                         loading = false, month = month, rows = rows,
@@ -1504,6 +1519,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             lastSharedMillis = appSettings.lastSharedMillis,
             emailImport = appSettings.emailImport,
             monthStartDay = appSettings.monthStartDay,
+            salaryEarlyDays = appSettings.salaryEarlyDays,
             averageMonths = appSettings.averageMonths,
             cashIsSpend = appSettings.cashIsSpend,
             setupDismissed = appSettings.setupDismissed,
@@ -1775,6 +1791,11 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         periodChanged()
     }
 
+    fun setSalaryEarlyDays(days: Int) {
+        appSettings.salaryEarlyDays = days
+        periodChanged()
+    }
+
     fun setAverageMonths(months: Int) {
         appSettings.averageMonths = months
         periodChanged()
@@ -1789,6 +1810,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         appSettings.applyPeriod()
         _settings.value = _settings.value.copy(
             monthStartDay = appSettings.monthStartDay, averageMonths = appSettings.averageMonths, cashIsSpend = appSettings.cashIsSpend,
+            salaryEarlyDays = appSettings.salaryEarlyDays,
         )
         txMonth.value = repository.thisMonth()
         expensesMonth.value = repository.thisMonth()

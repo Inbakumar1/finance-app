@@ -45,6 +45,22 @@ object FinMonth {
         start(month, startDay).atStartOfDay(zone).toInstant().toEpochMilli() to
             endExclusive(month, startDay).atStartOfDay(zone).toInstant().toEpochMilli()
 
+    /** Choices for "Salary can come early": off, or 1 to 3 days before the month starts (#110). */
+    val EARLY_CHOICES = listOf(0, 1, 2, 3)
+
+    /**
+     * The month a credit counts in (#110). A salary that lands up to [earlyDays] days before a
+     * month starts counts in that month, so a salary paid early on the 26th still pays for the
+     * month that starts on the 28th. Everything else counts in the month its date falls in.
+     * The app's queries use the same rule (TransactionDao.moneyInBetween).
+     */
+    fun moneyInMonth(date: LocalDate, startDay: Int, isSalary: Boolean, earlyDays: Int): YearMonth {
+        val month = of(date, startDay)
+        if (!isSalary || earlyDays <= 0) return month
+        val next = month.plusMonths(1)
+        return if (!date.isBefore(start(next, startDay).minusDays(earlyDays.toLong()))) next else month
+    }
+
     /** Short label for a period that isn't the calendar month: "25 Dec – 24 Jan". */
     fun rangeLabel(month: YearMonth, startDay: Int): String? {
         if (clampDay(startDay) == 1) return null

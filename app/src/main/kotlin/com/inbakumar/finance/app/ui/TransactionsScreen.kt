@@ -380,6 +380,8 @@ fun TransactionSheet(
     onOwnPayee: (() -> Unit)? = null,
     /** #106: the categories that fit this spend best, each with its reason. */
     suggestions: List<com.inbakumar.finance.core.suggest.CategorySuggester.Suggestion> = emptyList(),
+    /** #109: the shop name is one Don gave; it is used for later SMS from the same shop too. */
+    namedByYou: Boolean = false,
     /** #104 and #105: opens the full picker with search and New. */
     onMoreCategories: (() -> Unit)? = null,
 ) {
@@ -387,6 +389,12 @@ fun TransactionSheet(
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(shopTitle(t), style = MaterialTheme.typography.titleMedium)
+            if (namedByYou) {
+                Text(
+                    "Named by you · later SMS from this shop get this name too",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                )
+            }
             // #97: a UPI handle is not a name, so it shows here as a detail.
             com.inbakumar.finance.core.names.ShopName.upiHandle(t.merchant)?.let {
                 Text("UPI id $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -1,0 +1,2 @@
+# Advisories the release may ship with, one per line: the advisory id, then why.
+# Empty on purpose: add a line only after checking the advisory doesn't reach Aagaaru.

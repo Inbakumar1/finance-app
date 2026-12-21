@@ -1105,6 +1105,11 @@ class FinanceRepository(
         }.getOrDefault(emptyMap())
     }
 
+    /** #109: the shop names Don gave (lower case), so a spend can show "Named by you". */
+    suspend fun namesGiven(): Set<String> = withContext(Dispatchers.IO) {
+        runCatching { shopNames().values.map { it.trim().lowercase() }.toSet() }.getOrDefault(emptySet())
+    }
+
     /** Renames [oldName] to [newName] on every entry, now and when new ones arrive. Returns how many changed. */
     suspend fun renameShop(oldName: String, newName: String): Int = withContext(Dispatchers.IO) {
         val oldKey = oldName.trim().lowercase()
@@ -1660,7 +1665,7 @@ class FinanceRepository(
         val (from, to) = monthRange(now, zone)
         val dayStart = { d: LocalDate -> d.atStartOfDay(zone).toInstant().toEpochMilli() }
         val spent = database.transactions().spendBetweenNow(SPEND_KINDS, from, to)
-        val moneyIn = database.transactions().moneyBetweenNow(MONEY_IN_KINDS, from, to)
+        val moneyIn = database.transactions().moneyInBetweenNow(MONEY_IN_KINDS, from, to, Period.salaryEarlyMillis)
         val yesterday = database.transactions().spendBetweenNow(SPEND_KINDS, dayStart(today.minusDays(1)), dayStart(today))
         val byCategory = database.transactions().spendByCategoryNow(SPEND_KINDS, from, to)
         val spentBy = byCategory.associate { it.category to it.totalPaise }

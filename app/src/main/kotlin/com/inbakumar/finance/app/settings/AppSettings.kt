@@ -121,6 +121,11 @@ class AppSettings(context: Context) {
         get() = prefs.getInt(KEY_MONTH_START, 1).coerceIn(1, 28)
         set(value) { prefs.edit().putInt(KEY_MONTH_START, value.coerceIn(1, 28)).apply() }
 
+    /** #110: days early a salary can land and still count in the next month; 0 = off. */
+    var salaryEarlyDays: Int
+        get() = prefs.getInt("salary_early_days", 0).coerceIn(0, 3)
+        set(value) { prefs.edit().putInt("salary_early_days", value.coerceIn(0, 3)).apply() }
+
     /** Complete months the "average" is taken over: 3, 6 or 12. */
     var averageMonths: Int
         get() = prefs.getInt(KEY_AVERAGE, 6).let { if (it in AVERAGE_CHOICES) it else 6 }
@@ -161,6 +166,7 @@ class AppSettings(context: Context) {
         com.inbakumar.finance.app.data.Period.startDay = monthStartDay
         com.inbakumar.finance.app.data.Period.averageMonths = averageMonths
         com.inbakumar.finance.app.data.Period.cashIsSpend = cashIsSpend
+        com.inbakumar.finance.app.data.Period.salaryEarlyDays = salaryEarlyDays
     }
 
     /** My AI (#85, #94): off by default; when on, "Ask my AI" can send a read-only summary. */

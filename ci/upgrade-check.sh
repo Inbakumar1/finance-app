@@ -22,7 +22,9 @@ APK=$(ls app/build/outputs/apk/releaseCheck/*.apk | head -1)
 adb install -r "$APK" || fail "the release build did not install over 0.10.0"
 adb shell dumpsys package $PKG | grep -m1 versionName
 adb logcat -c
-adb shell am start -W -n $PKG/$PKG.app.MainActivity || fail "the release build did not start"
+adb shell am start -W -n $PKG/$PKG.app.MainActivity > /tmp/aagaaru-start.txt || fail "the release build did not start"
+# X10: start-up time on the test phone, recorded each release (emulator figures, for trend only).
+grep -E "TotalTime|WaitTime" /tmp/aagaaru-start.txt | sed 's/^/STARTUP /' || true
 # Since 0.10.0 (E14) the data opens only after the app lock. The test phone has no screen lock, so tap
 # "Continue without a lock" as a person would, then wait for the database.
 tap_text() {

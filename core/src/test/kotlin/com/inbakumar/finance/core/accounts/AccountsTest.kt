@@ -40,4 +40,20 @@ class AccountsTest {
         assertEquals(AccountKind.CARD, MyAccounts.guessKind("Bank Card", true))
         assertEquals(6_000_00L, CashWallet.balance(5_000_00, 2_000_00, 1_000_00))
     }
+
+    @Test fun billsBeforeSalaryOverSavingsLeftCostScore() {
+        // Made-up figures: savings 30,000, card dues 20,000, other bills 15,000 before the month ends.
+        val spends = listOf(Spend(5_000_00, false))
+        val base = PocketCredit.of(spends, savingsPaise = 30_000_00, cardRoomPaise = null, cardDuePaise = 20_000_00)
+        val tight = PocketCredit.of(
+            spends, savingsPaise = 30_000_00, cardRoomPaise = null, cardDuePaise = 20_000_00, billsDueBeforeSalaryPaise = 15_000_00,
+        )
+        assertEquals(base.score - 15, tight.score)
+        assertTrue(tight.reasons.any { it.startsWith("Bills due before your next month starts") })
+        // Bills that fit in what is left cost nothing.
+        val fine = PocketCredit.of(
+            spends, savingsPaise = 30_000_00, cardRoomPaise = null, cardDuePaise = 20_000_00, billsDueBeforeSalaryPaise = 5_000_00,
+        )
+        assertEquals(base.score, fine.score)
+    }
 }

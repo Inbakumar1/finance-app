@@ -486,6 +486,7 @@ private fun MainContent(
     val settings by vm.settingsWithRules.collectAsStateWithLifecycle()
     val pastTagNotes by vm.pastTagNotes.collectAsStateWithLifecycle()
     val pastEntries by vm.pastEntries.collectAsStateWithLifecycle()
+    val namesGiven by vm.namesGiven.collectAsStateWithLifecycle()
     val categoryUses by vm.categoryUses.collectAsStateWithLifecycle()
     val comparison by vm.comparison.collectAsStateWithLifecycle()
     val smsReadingNow by vm.smsReadingNow.collectAsStateWithLifecycle()
@@ -967,6 +968,7 @@ private fun MainContent(
                     onAppLock = vm::setAppLock,
                     onWidgetShowsAmounts = vm::setWidgetShowsAmounts,
                     onUndoEmailImport = vm::undoLastEmailImport,
+                    onSalaryEarly = vm::setSalaryEarlyDays,
                     onTheme = vm::setTheme,
                     onFade = vm::setFadeNonSpend,
                     backup = backup,
@@ -1111,6 +1113,7 @@ private fun MainContent(
             zone = zone,
             categories = categoryNames,
             suggestions = suggestions,
+            namedByYou = t.merchant?.trim()?.lowercase()?.let { it in namesGiven } == true,
             onMoreCategories = { pickingCategoryFor = t; openTransaction = null },
             onCategory = { c -> vm.setCategory(t.id, c); openTransaction = null },
             onDelete = { vm.deleteSpend(t.id); openTransaction = null },

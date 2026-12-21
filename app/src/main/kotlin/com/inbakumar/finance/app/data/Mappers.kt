@@ -40,6 +40,12 @@ object Period {
 
     /** Cash taken out at an ATM counts as spending. */
     @Volatile var cashIsSpend: Boolean = false
+
+    /** #110: days early a salary can land and still count in the next month (0 = off). */
+    @Volatile var salaryEarlyDays: Int = 0
+
+    /** [salaryEarlyDays] in milliseconds, for the money-in queries. */
+    val salaryEarlyMillis: Long get() = salaryEarlyDays * 86_400_000L
 }
 
 private val BASE_SPEND_KINDS: List<String> = TxnKind.entries.filter { it.isSpend }.map { it.name }

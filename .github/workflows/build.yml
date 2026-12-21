@@ -63,6 +63,9 @@ jobs:
         run: |
           ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon -q > app/build/aagaaru-libraries.txt
           grep -cE -- "--- " app/build/aagaaru-libraries.txt | sed 's/^/LIBRARY_LINES /'
+      # X9: every library checked against known security flaws (osv.dev); HIGH or CRITICAL stops the release.
+      - name: Check libraries for known security flaws
+        run: python3 ci/osv-check.py app/build/aagaaru-libraries.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: libraries
@@ -141,7 +144,7 @@ jobs:
             target: google_apis
           - api: 35
             target: google_apis_ps16k
-    continue-on-error: ${{ matrix.target == 'google_apis_ps16k' }}
+    # X9: the 16 KB page test now has to pass too; Google Play requires 16 KB support.
     name: device-tests (API ${{ matrix.api }}, ${{ matrix.target }})
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

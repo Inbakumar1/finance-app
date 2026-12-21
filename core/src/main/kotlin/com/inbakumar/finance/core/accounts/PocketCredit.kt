@@ -38,6 +38,7 @@ object PocketCredit {
         "Cards over $SAFE_CARD_USE% used: up to 50 off. Used is worked out from your card limits and the latest SMS when you entered limits, otherwise from this month's card spend.",
         "Card dues (or, without dues, this month's card spend) more than your savings: 30 off.",
         "Spent more than came in this month: 20 off.",
+        "Other bills due before your next month starts more than your savings left after card dues: 15 off.",
         "90% or more of spending on cards: 10 off.",
         "75 and up is Balanced, 50 to 74 Watch, under 50 Stretched.",
     )
@@ -55,6 +56,8 @@ object PocketCredit {
         cardDuePaise: Long? = null,
         moneyInPaise: Long? = null,
         spentPaise: Long? = null,
+        /** #112: bills other than cards that are due, unpaid, before the next month (salary) starts. */
+        billsDueBeforeSalaryPaise: Long? = null,
     ): Result {
         val pocket = spends.filter { !it.isCard }.sumOf { it.amountPaise }
         val credit = spends.filter { it.isCard }.sumOf { it.amountPaise }
@@ -82,6 +85,13 @@ object PocketCredit {
         if (moneyInPaise != null && spentPaise != null && moneyInPaise > 0 && spentPaise > moneyInPaise) {
             score -= 20
             reasons += "You spent more than came in this month."
+        }
+        if (savingsPaise != null && billsDueBeforeSalaryPaise != null && billsDueBeforeSalaryPaise > 0) {
+            val left = savingsPaise - (cardDuePaise ?: 0L)
+            if (billsDueBeforeSalaryPaise > left) {
+                score -= 15
+                reasons += "Bills due before your next month starts are more than your savings left after card dues."
+            }
         }
         val total = pocket + credit
         if (total > 0) {

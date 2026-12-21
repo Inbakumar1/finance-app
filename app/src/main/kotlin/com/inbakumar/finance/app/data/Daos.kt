@@ -382,6 +382,36 @@ interface TransactionDao {
     )
     suspend fun moneyBetweenNow(kinds: List<String>, fromMillis: Long, toMillis: Long): SpendTotal
 
+    /**
+     * Money in for a month with #110's rule: a salary up to [earlyMillis] before the month starts
+     * counts in it, and one in the last [earlyMillis] of the month counts in the next. The same
+     * rule as FinMonth.moneyInMonth. With earlyMillis 0 this is moneyBetween.
+     */
+    @Query(
+        "SELECT COUNT(*) AS count, SUM(amountPaise) AS totalPaise FROM transactions " +
+            "WHERE excluded = 0 AND kind IN (:kinds) AND (" +
+            "(timeMillis >= :fromMillis AND timeMillis < :toMillis AND NOT (:earlyMillis > 0 AND timeMillis >= :toMillis - :earlyMillis AND " + SALARY_SQL + ")) " +
+            "OR (:earlyMillis > 0 AND timeMillis >= :fromMillis - :earlyMillis AND timeMillis < :fromMillis AND " + SALARY_SQL + "))",
+    )
+    fun moneyInBetween(kinds: List<String>, fromMillis: Long, toMillis: Long, earlyMillis: Long): Flow<SpendTotal>
+
+    @Query(
+        "SELECT COUNT(*) AS count, SUM(amountPaise) AS totalPaise FROM transactions " +
+            "WHERE excluded = 0 AND kind IN (:kinds) AND (" +
+            "(timeMillis >= :fromMillis AND timeMillis < :toMillis AND NOT (:earlyMillis > 0 AND timeMillis >= :toMillis - :earlyMillis AND " + SALARY_SQL + ")) " +
+            "OR (:earlyMillis > 0 AND timeMillis >= :fromMillis - :earlyMillis AND timeMillis < :fromMillis AND " + SALARY_SQL + "))",
+    )
+    suspend fun moneyInBetweenNow(kinds: List<String>, fromMillis: Long, toMillis: Long, earlyMillis: Long): SpendTotal
+
+    /** The rows [moneyInBetween] counts, newest first, for the money-in screen. */
+    @Query(
+        "SELECT * FROM transactions " +
+            "WHERE excluded = 0 AND kind IN (:kinds) AND (" +
+            "(timeMillis >= :fromMillis AND timeMillis < :toMillis AND NOT (:earlyMillis > 0 AND timeMillis >= :toMillis - :earlyMillis AND " + SALARY_SQL + ")) " +
+            "OR (:earlyMillis > 0 AND timeMillis >= :fromMillis - :earlyMillis AND timeMillis < :fromMillis AND " + SALARY_SQL + "))" + " ORDER BY timeMillis DESC",
+    )
+    fun moneyInRowsShifted(kinds: List<String>, fromMillis: Long, toMillis: Long, earlyMillis: Long): Flow<List<TransactionEntity>>
+
     @Query(
         "SELECT COUNT(*) AS count, SUM(amountPaise) AS totalPaise FROM transactions " +
             "WHERE excluded = 0 AND kind IN (:spendKinds) AND timeMillis >= :fromMillis AND timeMillis < :toMillis" + COUNTED_ONLY,
@@ -746,3 +776,6 @@ interface RuleDao {
     @Query("DELETE FROM payee_rules WHERE payeeKey = :key")
     suspend fun deletePayeeRule(key: String)
 }
+
+/** #110: a money-in row that is a salary, by its category or shop name. */
+const val SALARY_SQL = "(LOWER(COALESCE(category, '')) LIKE '%salary%' OR LOWER(COALESCE(merchant, '')) LIKE '%salary%')"

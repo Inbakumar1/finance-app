@@ -69,7 +69,13 @@ private fun SwitchRow(icon: ImageVector, tint: Color, title: String, detail: Str
 
 /** Month start day, average length and cash: how every total in the app is counted. */
 @Composable
-private fun CountingSection(state: SettingsState, onMonthStart: (Int) -> Unit, onAverage: (Int) -> Unit, onCash: (Boolean) -> Unit) {
+private fun CountingSection(
+    state: SettingsState,
+    onMonthStart: (Int) -> Unit,
+    onAverage: (Int) -> Unit,
+    onCash: (Boolean) -> Unit,
+    onSalaryEarly: (Int) -> Unit = {},
+) {
     var dayOpen by remember { mutableStateOf(false) }
     Group {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -87,6 +93,27 @@ private fun CountingSection(state: SettingsState, onMonthStart: (Int) -> Unit, o
                 androidx.compose.material3.DropdownMenu(expanded = dayOpen, onDismissRequest = { dayOpen = false }) {
                     (1..28).forEach { d ->
                         androidx.compose.material3.DropdownMenuItem(text = { Text(ordinal(d)) }, onClick = { onMonthStart(d); dayOpen = false })
+                    }
+                }
+            }
+        }
+        // #110: a salary paid a day or two early still pays for the coming month.
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(Icons.Rounded.CalendarMonth, aagaaru.good)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Salary can come early")
+                Text(
+                    if (state.salaryEarlyDays == 0) "Off. A salary counts in the month its date falls in."
+                    else "A salary up to ${state.salaryEarlyDays} day${if (state.salaryEarlyDays > 1) "s" else ""} before your month starts counts in that month. Other money in doesn't move.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.inbakumar.finance.core.period.FinMonth.EARLY_CHOICES.forEach { n ->
+                        FilterChip(
+                            selected = state.salaryEarlyDays == n, onClick = { onSalaryEarly(n) },
+                            label = { Text(if (n == 0) "Off" else "$n day${if (n > 1) "s" else ""}") },
+                        )
                     }
                 }
             }
@@ -125,6 +152,7 @@ fun SettingsScreen(
     onAppLock: (Boolean) -> Unit = {},
     onWidgetShowsAmounts: (Boolean) -> Unit = {},
     onUndoEmailImport: () -> Unit = {},
+    onSalaryEarly: (Int) -> Unit = {},
     onTheme: (String) -> Unit = {},
     onFade: (Boolean) -> Unit = {},
     backup: BackupActions = BackupActions(),
@@ -172,7 +200,7 @@ fun SettingsScreen(
             }
         }
         item { SectionLabel(stringResource(R.string.label_counting)) }
-        item { CountingSection(state, onMonthStart, onAverage, onCash) }
+        item { CountingSection(state, onMonthStart, onAverage, onCash, onSalaryEarly) }
         if (state.ownPayees.isNotEmpty()) {
             item { SectionLabel(stringResource(R.string.label_family_accounts)) }
             item {
