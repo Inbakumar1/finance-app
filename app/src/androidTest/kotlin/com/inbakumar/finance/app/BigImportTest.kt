@@ -102,10 +102,20 @@ class BigImportTest {
         if (has("Aagaaru is locked")) compose.onNodeWithText("Continue without a lock").performClick()
         waitFor("No transactions yet")
         // On a small screen the import button sits below the setup card, so scroll to it before tapping.
-        compose.waitUntil(15_000) {
-            runCatching { compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Import backup file")) }.isSuccess
+        // A slow emulator can still be settling Home's cards when the tap lands, so tap again if the
+        // import page hasn't opened (up to three tries) before failing.
+        for (attempt in 1..3) {
+            if (has("Choose backup file")) break
+            compose.waitUntil(15_000) {
+                runCatching { compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Import backup file")) }.isSuccess
+            }
+            compose.waitForIdle()
+            compose.onNodeWithText("Import backup file").performClick()
+            val opened = runCatching {
+                compose.waitUntil(8_000) { has("Choose backup file") }
+            }.isSuccess
+            if (opened || attempt == 3) break
         }
-        compose.onNodeWithText("Import backup file").performClick()
         waitFor("Choose backup file")
 
         val started = System.currentTimeMillis()
