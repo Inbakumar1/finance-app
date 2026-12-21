@@ -50,8 +50,10 @@ fun BestCardScreen(
     onShop: (String) -> Unit,
     modifier: Modifier = Modifier,
     onPickRules: () -> Unit = {},
+    onLink: (cardId: String, last4: String?, statementDay: Int?) -> Unit = { _, _, _ -> },
 ) {
     var amountText by rememberSaveable { mutableStateOf(state.amountRupees.toString()) }
+    var linking by rememberSaveable { mutableStateOf<String?>(null) }
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { LargeTitle("Best card to use") }
         item {
@@ -112,17 +114,41 @@ fun BestCardScreen(
                 }
             }
         }
+        if (state.picks.isNotEmpty()) {
+            item { SectionLabel("Your cards this cycle") }
+            item {
+                val cards = state.picks.map { it.card }.sortedBy { it.name }
+                Group {
+                    cards.forEachIndexed { i, card ->
+                        CardCycleRow(card, state.links[card.id], state.progress[card.id]) { linking = card.id }
+                        if (i < cards.lastIndex) HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
+            }
+        }
         item {
             Text(
                 "Estimates from each bank's public reward pages, read ${state.rulesDate.ifEmpty { "18 Dec 2026" }}. " +
-                    "Monthly caps aren't counted, and cards marked \"not confirmed\" wait on your exact card variant. " +
-                    "Check your statement for the real figure.",
+                    "Linked cards count this cycle's spends, so caps and milestones are in; unlinked cards assume no cap is used. " +
+                    "Cards marked \"not confirmed\" wait on your exact card variant. Check your statement for the real figure.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
             )
         }
         item { Spacer(Modifier.height(32.dp)) }
+    }
+    linking?.let { id ->
+        val card = state.picks.firstOrNull { it.card.id == id }?.card
+        if (card != null) {
+            LinkCardDialog(
+                cardName = card.name,
+                current = state.links[id],
+                digits = state.accountDigits,
+                onSave = { last4, day -> linking = null; onLink(id, last4, day) },
+                onDismiss = { linking = null },
+            )
+        }
     }
 }
 
@@ -148,6 +174,12 @@ private fun PickRow(index: Int, pick: CardPick, amountRupees: Long, topPaise: Lo
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (pick.capped) {
+                Text("This cycle's cap is used up, so this payment earns less", style = MaterialTheme.typography.bodySmall, color = aagaaru.warn)
+            }
+            if (pick.milestoneUnits > 0) {
+                Text("This payment reaches a milestone bonus", style = MaterialTheme.typography.bodySmall, color = aagaaru.good)
+            }
             if (pick.unsure) {
                 Text("Card variant or point value not confirmed", style = MaterialTheme.typography.bodySmall, color = aagaaru.warn)
             }

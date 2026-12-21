@@ -143,6 +143,13 @@ interface TransactionDao {
     )
     fun classTotals(spendKinds: List<String>, fromMillis: Long, toMillis: Long): Flow<List<ClassTotal>>
 
+    @Query(
+        "SELECT " + REGULARITY_SQL + " AS regularity, SUM(amountPaise) AS totalPaise, COUNT(*) AS count FROM transactions " +
+            "WHERE excluded = 0 AND kind IN (:spendKinds) AND timeMillis >= :fromMillis AND timeMillis < :toMillis" + COUNTED_ONLY +
+            "GROUP BY 1",
+    )
+    suspend fun classTotalsNow(spendKinds: List<String>, fromMillis: Long, toMillis: Long): List<ClassTotal>
+
     @Query("UPDATE transactions SET regularityOwn = :regularity WHERE id = :id")
     suspend fun setRegularityOwn(id: Long, regularity: String?)
 
@@ -167,6 +174,34 @@ interface TransactionDao {
 
     @Query("UPDATE transactions SET kind = 'TRANSFER' WHERE id = :id")
     suspend fun markTransfer(id: Long)
+
+    @Query("UPDATE transactions SET kind = :kind WHERE id = :id")
+    suspend fun setKind(id: Long, kind: String)
+
+    /** Spends on one card or account (by its last digits) from [sinceMillis] on, for Best card's cycle. */
+    @Query(
+        "SELECT * FROM transactions WHERE excluded = 0 AND kind IN (:spendKinds) AND accountLast4 IS NOT NULL " +
+            "AND SUBSTR(accountLast4, -LENGTH(:last4)) = :last4 AND timeMillis >= :sinceMillis ORDER BY timeMillis",
+    )
+    suspend fun onAccountSince(spendKinds: List<String>, last4: String, sinceMillis: Long): List<TransactionEntity>
+
+    /** Entries from [sinceMillis] on, for the Questions card (#76). */
+    @Query("SELECT * FROM transactions WHERE excluded = 0 AND timeMillis >= :sinceMillis")
+    suspend fun since(sinceMillis: Long): List<TransactionEntity>
+
+    /** Each counted spend's category and amount from [sinceMillis] on, for what a usual spend is. */
+    @Query(
+        "SELECT TRIM(category) AS category, amountPaise FROM transactions WHERE excluded = 0 AND kind IN (:spendKinds) " +
+            "AND category IS NOT NULL AND TRIM(category) != '' AND timeMillis >= :sinceMillis",
+    )
+    suspend fun categoryAmounts(spendKinds: List<String>, sinceMillis: Long): List<CategoryAmount>
+
+    /** Spends at one shop that have no real category yet. */
+    @Query(
+        "SELECT id FROM transactions WHERE LOWER(TRIM(merchant)) = :shopKey AND kind IN (:spendKinds) AND (category IS NULL " +
+            "OR LOWER(TRIM(category)) IN ('', 'uncategorised', 'uncategorized', 'misc', 'miscellaneous', 'others', 'other'))",
+    )
+    suspend fun uncategorisedAtShop(shopKey: String, spendKinds: List<String>): List<Long>
 
     /** The last digits of every card and account Don's entries name: his own accounts. */
     @Query("SELECT DISTINCT accountLast4 FROM transactions WHERE accountLast4 IS NOT NULL AND LENGTH(accountLast4) >= 3")

@@ -1,6 +1,10 @@
 package com.inbakumar.finance.core
 
 import com.inbakumar.finance.core.rewards.BestCard
+import com.inbakumar.finance.core.rewards.CardCycle
+import com.inbakumar.finance.core.rewards.Channel
+import com.inbakumar.finance.core.rewards.Spend
+import java.time.LocalDate
 import com.inbakumar.finance.core.rewards.RewardRuleLoader
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -42,5 +46,39 @@ class BestCardTest {
         assertEquals("dining", BestCard.placeForShop("swiggy")?.id)
         assertNull(BestCard.placeForShop("Republic stores"))
         assertNull(BestCard.placeForShop("x"))
+    }
+
+    // ---- 0.8.0: this cycle's spends, caps and milestones (sheet rows 10 to 12) ----
+
+    @Test fun usedUpCapEarnsNothingMore() {
+        val online = place("online")
+        val alone = BestCard.rank(book, online, 100_000).first { it.card.id == "card_a" }
+        assertEquals(4_000L, alone.valuePaise)
+        val cycle = mapOf("card_a" to listOf(Spend("s1", 2_500_000, Channel.ONLINE)))
+        val linked = BestCard.rank(book, online, 100_000, cycleSpends = cycle).first { it.card.id == "card_a" }
+        assertEquals(0L, linked.valuePaise)
+        assertTrue(linked.capped && linked.cycleCounted)
+    }
+
+    @Test fun paymentThatReachesAMilestoneCountsItsBonus() {
+        val cycle = mapOf("card_c" to listOf(Spend("s1", 2_450_000, Channel.OFFLINE)))
+        val pick = BestCard.rank(book, place("offline"), 100_000, cycleSpends = cycle).first { it.card.id == "card_c" }
+        assertEquals(1_000.0, pick.milestoneUnits, 0.001)
+        // 2 points per 100 on 1,000 plus the 1,000 bonus points, at 0.25 each.
+        assertEquals(25_500L, pick.valuePaise)
+    }
+
+    @Test fun statementCycleStartsTheDayAfterTheStatement() {
+        assertEquals(LocalDate.of(2026, 12, 13), CardCycle.start(LocalDate.of(2026, 12, 20), 12))
+        assertEquals(LocalDate.of(2026, 11, 13), CardCycle.start(LocalDate.of(2026, 12, 12), 12))
+        assertEquals(LocalDate.of(2026, 3, 1), CardCycle.start(LocalDate.of(2026, 3, 5), 31))
+        assertEquals(LocalDate.of(2026, 12, 1), CardCycle.start(LocalDate.of(2026, 12, 20), null))
+    }
+
+    @Test fun progressShowsMilestonesAndFeeWaiver() {
+        val card = book.cards.first { it.id == "card_c" }
+        val p = CardCycle.progress(card, LocalDate.of(2026, 12, 1), listOf(Spend("s", 1_000_000, Channel.OFFLINE)), 12_000_000)
+        assertEquals(10_000L, p.milestones.single().doneRupees)
+        assertEquals(25_000, p.milestones.single().needRupees)
     }
 }

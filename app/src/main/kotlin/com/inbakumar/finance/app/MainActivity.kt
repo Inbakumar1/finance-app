@@ -468,6 +468,8 @@ private fun MainContent(
     val snackbar = remember { SnackbarHostState() }
     var openTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
+    var pickingForQuestion by remember { mutableStateOf<com.inbakumar.finance.core.questions.Question?>(null) }
+    val questions by vm.questions.collectAsStateWithLifecycle()
     // The + button hides while a list scrolls down and comes back on scrolling up, so it never
     // sits over a chart or the last row.
     val fabVisible = remember { mutableStateOf(true) }
@@ -647,6 +649,15 @@ private fun MainContent(
                     showSetup = !settings.setupDismissed,
                     onSetup = { go(Route.SETUP) },
                     onClassify = { go(Route.CATEGORIES) },
+                    questions = questions,
+                    onAnswer = { q, code ->
+                        when (code) {
+                            com.inbakumar.finance.core.questions.QuestionFinder.EDIT ->
+                                scope.launch { editingTransaction = vm.transactionById(q.entryId) }
+                            com.inbakumar.finance.core.questions.QuestionFinder.PICK -> pickingForQuestion = q
+                            else -> vm.answerQuestion(q, code)
+                        }
+                    },
                 )
                 Route.EXPENSES -> ExpensesScreen(
                     state = expenses,
@@ -737,6 +748,7 @@ private fun MainContent(
                     onShop = vm::setBestCardShop,
                     modifier = m,
                     onPickRules = onPickCardRules,
+                    onLink = vm::linkCard,
                 )
                 Route.SUBSCRIPTIONS -> SubscriptionsScreen(subscriptions, zone, modifier = m)
                 Route.SETTINGS -> SettingsScreen(
@@ -843,6 +855,23 @@ private fun MainContent(
             regularity = transactions.regularity[t.id] ?: com.inbakumar.finance.core.classify.Regularity.from(t.regularityOwn),
             onRegularity = { r, wholeShop -> vm.setRegularity(t, r, wholeShop); openTransaction = null },
             onOwnPayee = { vm.markOwnPayee(t); openTransaction = null },
+        )
+    }
+    pickingForQuestion?.let { q ->
+        com.inbakumar.finance.app.ui.CategoryPickerSheet(
+            categories = categoryNames,
+            current = "",
+            onPick = { c ->
+                vm.answerQuestion(q, com.inbakumar.finance.core.questions.QuestionFinder.CATEGORY_PREFIX + c)
+                pickingForQuestion = null
+            },
+            onManage = { pickingForQuestion = null; go(Route.CATEGORIES) },
+            onNew = { edit ->
+                vm.addCategoryWithLook(edit)
+                vm.answerQuestion(q, com.inbakumar.finance.core.questions.QuestionFinder.CATEGORY_PREFIX + edit.name.trim())
+                pickingForQuestion = null
+            },
+            onDismiss = { pickingForQuestion = null },
         )
     }
     if (showFilters) {

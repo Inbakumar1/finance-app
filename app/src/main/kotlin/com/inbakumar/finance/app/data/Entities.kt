@@ -331,6 +331,9 @@ const val SMS_IGNORED = "IGNORED"
 /** What one SMS read added up to, for the Bank SMS screen. */
 data class SmsCounts(val added: Int, val duplicates: Int, val notUnderstood: Int, val ignored: Int, val lastReadMillis: Long?)
 
+/** One spend's category and amount. */
+data class CategoryAmount(val category: String, val amountPaise: Long)
+
 /** Merchant to its most used category, from past spends. */
 data class MerchantCategory(val merchant: String, val category: String, val uses: Int)
 

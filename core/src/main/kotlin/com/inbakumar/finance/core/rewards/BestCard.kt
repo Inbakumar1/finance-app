@@ -19,6 +19,12 @@ data class CardPick(
     val valuePaise: Long,
     val excluded: Boolean,
     val milestoneOnly: Boolean,
+    /** True when this cycle's spends were counted (the card is linked), so caps and milestones are in. */
+    val cycleCounted: Boolean = false,
+    /** True when a cap already used up this cycle cut what this payment earns. */
+    val capped: Boolean = false,
+    /** Units this payment brings by reaching a milestone, already in [units]. */
+    val milestoneUnits: Double = 0.0,
 ) {
     /** True when the variant or the point value still needs Don to confirm, so the figure may be off. */
     val unsure: Boolean get() = !card.variantConfirmed || !card.unitValueConfirmed
@@ -26,7 +32,8 @@ data class CardPick(
 
 /**
  * Ranks Don's cards for one payment. Figures are estimates from the public reward rules
- * (see the rule book's sources and dates) and leave out monthly caps: they assume none is used up yet.
+ * (see the rule book's sources and dates). A card linked to its account counts this cycle's spends,
+ * so caps and milestones are in; an unlinked card assumes no cap is used up yet.
  */
 object BestCard {
     val places: List<Place> = listOf(
@@ -69,6 +76,21 @@ object BestCard {
         "flipkart" to "online", "nykaa" to "online", "meesho" to "online",
     )
 
+    /**
+     * One past card spend as the reward rules see it: the shop's words pick the place, and
+     * Don's category name marks fuel and rent, which many cards leave out. A guess, like all of these.
+     */
+    fun spendOf(id: String, amountPaise: Long, merchant: String?, category: String?): Spend {
+        val place = merchant?.let { placeForShop(it) }
+        val c = category?.lowercase().orEmpty()
+        val cat = when {
+            "fuel" in c || "petrol" in c -> "FUEL"
+            "rent" in c -> "RENT"
+            else -> place?.category ?: "OTHER"
+        }
+        return Spend(id, amountPaise, place?.channel ?: Channel.OFFLINE, cat, place?.merchantGroup)
+    }
+
     /** The place a typed shop name most likely means, or null when no word matches. */
     fun placeForShop(text: String): Place? {
         val t = text.lowercase().trim()
@@ -79,21 +101,50 @@ object BestCard {
         return places.first { it.id == id }
     }
 
-    fun rank(book: RewardRuleBook, place: Place, amountPaise: Long, profileFlags: Set<String> = emptySet()): List<CardPick> {
+    /**
+     * Ranks the cards for one payment. With [cycleSpends] for a card (its spends so far this
+     * statement cycle, from its linked account), the figure is what this payment adds on top of
+     * them: caps already used and milestones it reaches are counted (sheet rows 10 and 11).
+     */
+    fun rank(
+        book: RewardRuleBook,
+        place: Place,
+        amountPaise: Long,
+        profileFlags: Set<String> = emptySet(),
+        cycleSpends: Map<String, List<Spend>> = emptyMap(),
+    ): List<CardPick> {
         val engine = RewardEngine(profileFlags)
         val spend = Spend("one", amountPaise, place.channel, place.category, place.merchantGroup)
         return book.cards.map { card ->
-            // Caps tied to the rest of the month's spending can't be judged from one payment.
-            val cycle = engine.estimateCycle(card.copy(caps = card.caps.filter { it.relativeToRule == null }), listOf(spend))
-            val est = cycle.perSpend.first()
-            val units = est.units
+            val cycle = cycleSpends[card.id] ?: return@map alone(engine, card, spend)
+            val before = engine.estimateCycle(card, cycle)
+            val after = engine.estimateCycle(card, cycle + spend)
+            val units = (after.totalUnits - before.totalUnits).coerceAtLeast(0.0)
+            val est = after.perSpend.last()
+            val fresh = engine.estimateCycle(card.copy(caps = card.caps.filter { it.relativeToRule == null }), listOf(spend)).perSpend.first()
             CardPick(
                 card = card,
                 units = units,
                 valuePaise = Math.round(units * card.unitValueRupees * 100),
                 excluded = est.excluded,
                 milestoneOnly = card.earn.isEmpty() && card.milestones.isNotEmpty(),
+                cycleCounted = true,
+                capped = est.units + 1e-9 < fresh.units,
+                milestoneUnits = (after.milestoneUnits - before.milestoneUnits).coerceAtLeast(0.0),
             )
         }.sortedWith(compareByDescending<CardPick> { it.valuePaise }.thenBy { it.unsure }.thenBy { it.card.name })
+    }
+
+    private fun alone(engine: RewardEngine, card: CardRules, spend: Spend): CardPick {
+        // Caps tied to the rest of the month's spending can't be judged from one payment.
+        val cycle = engine.estimateCycle(card.copy(caps = card.caps.filter { it.relativeToRule == null }), listOf(spend))
+        val est = cycle.perSpend.first()
+        return CardPick(
+            card = card,
+            units = est.units,
+            valuePaise = Math.round(est.units * card.unitValueRupees * 100),
+            excluded = est.excluded,
+            milestoneOnly = card.earn.isEmpty() && card.milestones.isNotEmpty(),
+        )
     }
 }

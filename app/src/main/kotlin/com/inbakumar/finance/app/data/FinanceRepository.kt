@@ -22,6 +22,14 @@ import com.inbakumar.finance.core.sms.CategoryGuesser
 import com.inbakumar.finance.core.sms.SmsMessage
 import com.inbakumar.finance.core.sms.SmsParser
 import com.inbakumar.finance.core.sms.SmsResult
+import com.inbakumar.finance.core.questions.QEntry
+import com.inbakumar.finance.core.rewards.BestCard
+import com.inbakumar.finance.core.rewards.CardCycle
+import com.inbakumar.finance.core.rewards.CardProgress
+import com.inbakumar.finance.core.rewards.RewardRuleBook
+import com.inbakumar.finance.core.rewards.Spend
+import com.inbakumar.finance.core.questions.Question
+import com.inbakumar.finance.core.questions.QuestionFinder
 import com.inbakumar.finance.core.ilakya.DailySummary
 import com.inbakumar.finance.core.ilakya.EMAIL_FILE
 import com.inbakumar.finance.core.ilakya.IlakyaFiles
@@ -450,6 +458,12 @@ class FinanceRepository(
         }
     }
 
+    /** Spends in [fromMillis, toMillis) by Regular, Exceptional and Unclassified, for the combination chart. */
+    suspend fun classTotals(fromMillis: Long, toMillis: Long): List<ClassTotal> =
+        withContext(Dispatchers.IO) { database().transactions().classTotalsNow(SPEND_KINDS, fromMillis, toMillis) }
+
+    suspend fun transaction(id: Long): TransactionEntity? = withContext(Dispatchers.IO) { database().transactions().get(id) }
+
     /** What a row was before Don's first change to it, or null when he hasn't changed it. */
     suspend fun originalOf(row: TransactionEntity): String? = database().edits().find(spendKey(row))?.original
 
@@ -817,6 +831,92 @@ class FinanceRepository(
         }
 
     suspend fun dismissSms(smsId: Long) = database().sms().dismiss(smsId)
+
+    // ---- Best card: linked cards, statement cycles and progress (sheet rows 10 to 12) ----
+
+    /** The last digits of the cards and accounts Don's entries name, newest first. */
+    suspend fun accountDigits(): List<String> = withContext(Dispatchers.IO) {
+        database().transactions().ownLast4().map { it.takeLast(4) }.distinct().sorted()
+    }
+
+    suspend fun cardLinks(): List<CardLinkEntity> = withContext(Dispatchers.IO) { database().extras().cardLinksNow() }
+
+    /** Links a card in Don's rules file to his account digits and statement day; null digits unlink it. */
+    suspend fun setCardLink(cardId: String, last4: String?, statementDay: Int?, nowMillis: Long = System.currentTimeMillis()) {
+        require(last4 == null || last4.length in 3..4 && last4.all(Char::isDigit)) { "Pick the card's last digits." }
+        require(statementDay == null || statementDay in 1..31) { "The statement day is 1 to 31." }
+        database().extras().putCardLink(CardLinkEntity(cardId, last4, statementDay, nowMillis))
+    }
+
+    /** Linked cards' spends this cycle (for ranking) and their progress (milestones, fee waiver). */
+    suspend fun cardCycles(
+        book: RewardRuleBook,
+        today: LocalDate = LocalDate.now(zone),
+    ): Pair<Map<String, List<Spend>>, Map<String, CardProgress>> = withContext(Dispatchers.IO) {
+        val links = database().extras().cardLinksNow().filter { it.last4 != null }.associateBy { it.cardId }
+        val spends = HashMap<String, List<Spend>>()
+        val progress = HashMap<String, CardProgress>()
+        val t = database().transactions()
+        for (card in book.cards) {
+            val link = links[card.id] ?: continue
+            val start = CardCycle.start(today, link.statementDay)
+            val startMillis = start.atStartOfDay(zone).toInstant().toEpochMilli()
+            val cycle = t.onAccountSince(SPEND_KINDS, link.last4!!, startMillis)
+                .map { BestCard.spendOf(it.id.toString(), it.amountPaise, it.merchant, it.category) }
+            val yearStart = today.minusYears(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val year = t.onAccountSince(SPEND_KINDS, link.last4, yearStart).sumOf { it.amountPaise }
+            spends[card.id] = cycle
+            progress[card.id] = CardCycle.progress(card, start, cycle, year)
+        }
+        spends to progress
+    }
+
+    // ---- Questions card (#76) ----
+
+    /** What to ask Don now: at most a handful, never one he answered. */
+    suspend fun questions(nowMillis: Long = System.currentTimeMillis()): List<Question> = withContext(Dispatchers.IO) {
+        val database = database()
+        val t = database.transactions()
+        // Recent entries, and any dated in the future (a typing slip).
+        val recent = t.since(nowMillis - QuestionFinder.RECENT_DAYS * 86_400_000L)
+        if (recent.isEmpty()) return@withContext emptyList()
+        val answered = database.extras().answers().map { it.questionKey }.toSet()
+        val usual = QuestionFinder.usualCategories(t.merchantCategories(SPEND_KINDS).map { Triple(it.merchant, it.category, it.uses) })
+        val typical = QuestionFinder.medians(
+            t.categoryAmounts(SPEND_KINDS, nowMillis - 365L * 86_400_000L).map { it.category to it.amountPaise },
+        )
+        val suggestions = t.merchantCategories(SPEND_KINDS).groupBy { it.category }
+            .mapValues { (_, v) -> v.sumOf { it.uses } }.entries.sortedByDescending { it.value }.map { it.key }
+            .filter { it.lowercase() !in setOf("misc", "others", "other", "uncategorised") }
+        QuestionFinder.find(
+            recent.map { QEntry(it.id, it.timeMillis, it.amountPaise, it.kind, it.merchant, it.category, it.origin, it.accountLast4) },
+            answered, usual, typical, suggestions, nowMillis, zone,
+        )
+    }
+
+    /**
+     * Acts on Don's answer to one question and remembers it, so it isn't asked again. Only the
+     * entry the question names changes; for a new shop, its other spends with no category too.
+     */
+    suspend fun answerQuestion(q: Question, code: String, nowMillis: Long = System.currentTimeMillis()) {
+        val database = database()
+        when {
+            code == QuestionFinder.TRANSFER -> database.transactions().markTransfer(q.entryId)
+            code == QuestionFinder.CARD_BILL -> database.transactions().setKind(q.entryId, TxnKind.CARD_PAYMENT.name)
+            code == QuestionFinder.SAME -> deleteSpend(q.entryId)
+            code == QuestionFinder.EXCEPTIONAL -> setRegularity(q.entryId, REGULARITY_EXCEPTIONAL, false, nowMillis)
+            code == QuestionFinder.USE_USUAL -> q.usualCategory?.let { setTransactionCategory(q.entryId, it, nowMillis) }
+            code.startsWith(QuestionFinder.CATEGORY_PREFIX) -> {
+                val category = code.removePrefix(QuestionFinder.CATEGORY_PREFIX)
+                setTransactionCategory(q.entryId, category, nowMillis)
+                q.merchant?.let { shop ->
+                    database.transactions().uncategorisedAtShop(shop.trim().lowercase(), SPEND_KINDS)
+                        .forEach { setTransactionCategory(it, category, nowMillis) }
+                }
+            }
+        }
+        database.extras().answer(QuestionAnswerEntity(q.key, code, nowMillis))
+    }
 
     /** Keeps the newest balance and available card limit a bank SMS gave for an account (sheet row 23). */
     private suspend fun keepBalance(database: FinanceDatabase, r: SmsResult.Money, atMillis: Long) {

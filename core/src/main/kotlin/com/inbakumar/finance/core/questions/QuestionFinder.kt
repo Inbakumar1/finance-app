@@ -1,0 +1,220 @@
+package com.inbakumar.finance.core.questions
+
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** One transaction as the question finder sees it. [kind] and [origin] use the app's names. */
+data class QEntry(
+    val id: Long,
+    val timeMillis: Long,
+    val amountPaise: Long,
+    val kind: String,
+    val merchant: String?,
+    val category: String?,
+    val origin: String,
+    val last4: String?,
+)
+
+enum class QuestionKind { FUTURE_DATE, SAME_SPEND_TWICE, SPEND_OR_TRANSFER, UNUSUAL_CATEGORY, BIG_SPEND, SHOP_CATEGORY }
+
+/** One tap answer. [code] is what the app acts on; [label] is the button's words. */
+data class QAnswer(val code: String, val label: String)
+
+/**
+ * A question the app asks when it isn't sure (#76). [key] names it, so an answered question is never
+ * asked again. [reason] says in a line why it asks. Nothing changes until Don taps an answer.
+ */
+data class Question(
+    val key: String,
+    val kind: QuestionKind,
+    val entryId: Long,
+    val title: String,
+    val reason: String,
+    val answers: List<QAnswer>,
+    val otherId: Long? = null,
+    /** For a shop question: the shop, as typed, so the answer can become a rule for it. */
+    val merchant: String? = null,
+    /** For an unusual-category question: the category this shop usually has. */
+    val usualCategory: String? = null,
+)
+
+/**
+ * Finds what to ask Don about recent entries: a spend or transfer the SMS couldn't tell apart, a new
+ * shop with no category, the same spend entered twice, a spend far bigger than usual, a date in the
+ * future, or a shop put in a different category from its usual one. All local, all from his own data.
+ */
+object QuestionFinder {
+    const val SPEND = "SPEND"
+    const val TRANSFER = "TRANSFER"
+    const val CARD_BILL = "CARD_BILL"
+    const val KEEP = "KEEP"
+    const val EDIT = "EDIT"
+    const val SAME = "SAME"
+    const val DIFFERENT = "DIFFERENT"
+    const val EXCEPTIONAL = "EXCEPTIONAL"
+    const val USE_USUAL = "USE_USUAL"
+    /** Prefix of a shop question's category answer: "CATEGORY:Food". */
+    const val CATEGORY_PREFIX = "CATEGORY:"
+    const val PICK = "PICK"
+
+    /** At most this many questions show at a time, so the card never nags. */
+    const val MAX_SHOWN = 5
+    /** Only entries from the last this many days are asked about. */
+    const val RECENT_DAYS = 45L
+
+    private const val DAY = 86_400_000L
+    private val spendKinds = setOf("EXPENSE")
+    private val noCategory = setOf("", "uncategorised", "uncategorized", "misc", "miscellaneous", "others", "other")
+
+    /**
+     * @param usual each shop (trimmed, lower case) to its usual category and that category's share of
+     *   the shop's spends, only for shops with at least 3 spends.
+     * @param typical each category to its median spend, for categories with at least 5 spends.
+     * @param suggestions categories to offer for a new shop, most used first.
+     */
+    fun find(
+        entries: List<QEntry>,
+        answered: Set<String>,
+        usual: Map<String, Pair<String, Double>>,
+        typical: Map<String, Long>,
+        suggestions: List<String>,
+        nowMillis: Long,
+        zone: ZoneId,
+        limit: Int = MAX_SHOWN,
+    ): List<Question> {
+        val recent = entries.filter { it.timeMillis >= nowMillis - RECENT_DAYS * DAY }
+        val out = ArrayList<Question>()
+        val date = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+        fun day(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).format(date)
+        fun add(q: Question) { if (q.key !in answered && out.none { it.key == q.key }) out += q }
+
+        // A date in the future: most likely a typing slip.
+        recent.plus(entries.filter { it.timeMillis > nowMillis }).distinctBy { it.id }
+            .filter { it.timeMillis > nowMillis + DAY }
+            .forEach { e ->
+                add(
+                    Question(
+                        "future:${e.id}", QuestionKind.FUTURE_DATE, e.id,
+                        "${rupees(e.amountPaise)}${at(e)} is dated ${day(e.timeMillis)}",
+                        "That date hasn't come yet.",
+                        listOf(QAnswer(EDIT, "Fix the date"), QAnswer(KEEP, "It's right")),
+                    ),
+                )
+            }
+
+        // The same spend entered by hand and read from the bank.
+        val own = recent.filter { it.origin == "manual" && it.kind in spendKinds }
+        val bank = recent.filter { it.origin != "manual" && it.kind in spendKinds }
+        for (m in own) {
+            val twin = bank.firstOrNull { b -> b.amountPaise == m.amountPaise && kotlin.math.abs(b.timeMillis - m.timeMillis) <= DAY }
+                ?: continue
+            add(
+                Question(
+                    "twice:${m.id}:${twin.id}", QuestionKind.SAME_SPEND_TWICE, m.id,
+                    "${rupees(m.amountPaise)} is in twice",
+                    "You added ${rupees(m.amountPaise)}${at(m)} on ${day(m.timeMillis)}, and the bank shows " +
+                        "${rupees(twin.amountPaise)}${at(twin)} on ${day(twin.timeMillis)}.",
+                    listOf(QAnswer(SAME, "Same spend: remove mine"), QAnswer(DIFFERENT, "Two spends")),
+                    otherId = twin.id,
+                )
+            )
+        }
+
+        // Money out with no shop named: the SMS can't say whether it was a spend or a transfer.
+        recent.filter { it.kind in spendKinds && it.origin == "sms" && it.merchant.isNullOrBlank() }.forEach { e ->
+            add(
+                Question(
+                    "kind:${e.id}", QuestionKind.SPEND_OR_TRANSFER, e.id,
+                    "Was ${rupees(e.amountPaise)} on ${day(e.timeMillis)} a spend or a transfer?",
+                    "The bank SMS names no shop" + (e.last4?.let { ", only that it left ••$it." } ?: "."),
+                    listOf(QAnswer(SPEND, "Spend"), QAnswer(TRANSFER, "Transfer"), QAnswer(CARD_BILL, "Card bill")),
+                ),
+            )
+        }
+
+        // A shop filed under a different category from where it nearly always goes.
+        recent.filter { it.kind in spendKinds && !it.merchant.isNullOrBlank() && !isEmpty(it.category) }.forEach { e ->
+            val (cat, share) = usual[e.merchant!!.trim().lowercase()] ?: return@forEach
+            if (share < 0.8 || cat.equals(e.category!!.trim(), ignoreCase = true)) return@forEach
+            add(
+                Question(
+                    "unusual:${e.id}", QuestionKind.UNUSUAL_CATEGORY, e.id,
+                    "${e.merchant.trim()} is usually $cat",
+                    "This ${rupees(e.amountPaise)} on ${day(e.timeMillis)} is in ${e.category.trim()}.",
+                    listOf(QAnswer(USE_USUAL, "Move to $cat"), QAnswer(KEEP, "Keep ${e.category.trim()}")),
+                    usualCategory = cat,
+                ),
+            )
+        }
+
+        // A spend several times bigger than this category's usual one.
+        recent.filter { it.kind in spendKinds && !isEmpty(it.category) }.forEach { e ->
+            val median = typical[e.category!!.trim()] ?: return@forEach
+            if (median <= 0 || e.amountPaise < BIG_MIN_PAISE || e.amountPaise < median * BIG_TIMES) return@forEach
+            val times = (e.amountPaise / median).coerceAtLeast(BIG_TIMES.toLong())
+            add(
+                Question(
+                    "big:${e.id}", QuestionKind.BIG_SPEND, e.id,
+                    "Is ${rupees(e.amountPaise)}${at(e)} right?",
+                    "It's about $times times your usual ${e.category.trim()} spend of ${rupees(median)}.",
+                    listOf(QAnswer(KEEP, "It's right"), QAnswer(EXCEPTIONAL, "Right, a one-off"), QAnswer(EDIT, "Fix it")),
+                ),
+            )
+        }
+
+        // A shop seen for the first time, with no category yet: one question per shop.
+        recent.filter { it.kind in spendKinds && !it.merchant.isNullOrBlank() && isEmpty(it.category) }
+            .filter { usual[it.merchant!!.trim().lowercase()] == null }
+            .distinctBy { it.merchant!!.trim().lowercase() }
+            .forEach { e ->
+                val shop = e.merchant!!.trim()
+                add(
+                    Question(
+                        "shop:" + shop.lowercase(), QuestionKind.SHOP_CATEGORY, e.id,
+                        "Which category is $shop?",
+                        "New shop: ${rupees(e.amountPaise)} on ${day(e.timeMillis)}. Your answer is used for its later spends too.",
+                        suggestions.take(3).map { QAnswer(CATEGORY_PREFIX + it, it) } + QAnswer(PICK, "Other…"),
+                        merchant = shop,
+                    ),
+                )
+            }
+
+        return out.sortedBy { it.kind.ordinal }.take(limit)
+    }
+
+    /** A spend at least this many times its category's median, and at least ₹2,000, gets a question. */
+    const val BIG_TIMES = 5
+    const val BIG_MIN_PAISE = 200_000L
+
+    /** Median of each group's amounts, for groups with at least [minCount] amounts. */
+    fun medians(amounts: List<Pair<String, Long>>, minCount: Int = 5): Map<String, Long> =
+        amounts.groupBy({ it.first.trim() }, { it.second }).filterValues { it.size >= minCount }.mapValues { (_, v) ->
+            val s = v.sorted()
+            if (s.size % 2 == 1) s[s.size / 2] else (s[s.size / 2 - 1] + s[s.size / 2]) / 2
+        }
+
+    /** Each shop's most used category and its share, for shops with at least [minUses] categorised spends. */
+    fun usualCategories(rows: List<Triple<String, String, Int>>, minUses: Int = 3): Map<String, Pair<String, Double>> =
+        rows.filter { !isEmpty(it.second) }.groupBy { it.first.trim().lowercase() }.mapNotNull { (shop, list) ->
+            val total = list.sumOf { it.third }
+            if (total < minUses) return@mapNotNull null
+            val top = list.groupBy { it.second.trim() }.mapValues { (_, v) -> v.sumOf { it.third } }.maxBy { it.value }
+            shop to (top.key to top.value.toDouble() / total)
+        }.toMap()
+
+    private fun isEmpty(category: String?) = category == null || category.trim().lowercase() in noCategory ||
+        category.trim().lowercase().startsWith("misc")
+
+    private fun at(e: QEntry) = e.merchant?.takeIf { it.isNotBlank() }?.let { " at ${it.trim()}" } ?: ""
+
+    private fun rupees(paise: Long): String {
+        val r = paise / 100
+        val s = r.toString()
+        if (s.length <= 3) return "₹$s"
+        val last3 = s.takeLast(3)
+        val rest = s.dropLast(3).reversed().chunked(2).joinToString(",").reversed()
+        return "₹$rest,$last3"
+    }
+}

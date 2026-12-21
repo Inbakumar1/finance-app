@@ -168,6 +168,8 @@ data class HomeState(
     val periodLabel: String? = null,
     /** Refunds that came in this month, shown against spending on the Regular/Exceptional card. */
     val refundsPaise: Long = 0,
+    /** This month in a few lines: budget, projection, top category, one-offs, last month (item 21). */
+    val insights: List<com.inbakumar.finance.core.insights.InsightLine> = emptyList(),
 )
 
 /** One problem the health banner shows, with the screen that fixes it. */
@@ -185,7 +187,23 @@ data class ExpensesState(
     val shares: List<CategoryShare> = emptyList(),
     val trend: List<MonthTotal> = emptyList(),
     val averagePaise: Long = 0,
+    /** Each month of the last year by class, with that month's budget (item 18). Oldest first. */
+    val splits: List<MonthSplit> = emptyList(),
 )
+
+/** One month on the combination chart: Regular, Exceptional and Unclassified, and the budget then. */
+/** Months on the combination chart: this one and the 11 before it. */
+const val SPLIT_MONTHS = 12
+
+data class MonthSplit(
+    val month: YearMonth,
+    val regularPaise: Long,
+    val exceptionalPaise: Long,
+    val unclassifiedPaise: Long,
+    val budgetPaise: Long?,
+) {
+    val totalPaise: Long get() = regularPaise + exceptionalPaise + unclassifiedPaise
+}
 
 data class CategoryDetailState(
     val category: String? = null,
@@ -279,6 +297,12 @@ data class BestCardState(
     val error: String? = null,
     /** True when Don hasn't added his card rules file on this phone yet. */
     val needsRules: Boolean = false,
+    /** Each card's link to an account and its statement day (sheet rows 10 and 11). */
+    val links: Map<String, com.inbakumar.finance.app.data.CardLinkEntity> = emptyMap(),
+    /** Linked cards' milestones this cycle and fee waiver this year (sheet row 12). */
+    val progress: Map<String, com.inbakumar.finance.core.rewards.CardProgress> = emptyMap(),
+    /** Card and account digits Don's entries name, to link a card to. */
+    val accountDigits: List<String> = emptyList(),
 )
 
 data class SubscriptionsState(
@@ -605,12 +629,24 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                             totalPaise = p.month.totalPaise ?: 0,
                             unclassifiedCount = classes.firstOrNull { it.regularity == REGULARITY_UNCLASSIFIED }?.count ?: 0,
                         )
-                        homeState(month, p, m, trend).copy(
+                        val base = homeState(month, p, m, trend).copy(
                             monthlyBudgetPaise = monthlyBudgetFor(monthly, month),
                             split = split,
                             health = healthIssues(p.count),
                             periodLabel = com.inbakumar.finance.core.period.FinMonth.rangeLabel(month, Period.startDay),
                             refundsPaise = refunds,
+                        )
+                        base.copy(
+                            insights = com.inbakumar.finance.core.insights.MonthInsights.build(
+                                spentPaise = base.monthSpendPaise,
+                                monthlyBudgetPaise = base.monthlyBudgetPaise,
+                                averagePaise = base.averagePaise,
+                                lastMonthPaise = trend.firstOrNull { it.month == month.minusMonths(1) }?.totalPaise,
+                                topCategory = p.byCategory.maxByOrNull { it.totalPaise }?.let { it.category to it.totalPaise },
+                                exceptionalPaise = split.exceptionalPaise,
+                                today = LocalDate.now(repository.zone),
+                                startDay = Period.startDay,
+                            ),
                         )
                         }
                 }
@@ -676,12 +712,23 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                 combine(
                     db.transactions().spendByCategory(SPEND_KINDS, from, to),
                     db.transactions().spendBetween(SPEND_KINDS, from, to),
-                ) { byCategory, total -> byCategory to total }.mapLatest { (byCategory, total) ->
+                    db.budgets().monthlyChanges(),
+                ) { byCategory, total, monthly -> Triple(byCategory, total, monthly) }.mapLatest { (byCategory, total, monthly) ->
                     val map = byCategory.associate { it.category to it.totalPaise }
                     val sum = total.totalPaise ?: 0
                     val fetched = repository.monthlyTotals(month, trendFetch())
                     val trend = fetched.takeLast(TREND_MONTHS)
+                    val splits = (SPLIT_MONTHS - 1 downTo 0).map { back ->
+                        val m = repository.thisMonth().minusMonths(back.toLong())
+                        val (f, t) = monthBounds(m)
+                        val byClass = repository.classTotals(f, t).associate { it.regularity to it.totalPaise }
+                        MonthSplit(
+                            m, byClass[REGULARITY_REGULAR] ?: 0, byClass[REGULARITY_EXCEPTIONAL] ?: 0,
+                            byClass[REGULARITY_UNCLASSIFIED] ?: 0, monthlyBudgetFor(monthly, m),
+                        )
+                    }.dropWhile { it.totalPaise == 0L }
                     ExpensesState(
+                        splits = splits,
                         loading = false,
                         month = month,
                         totalPaise = sum,
@@ -827,6 +874,31 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         .mapLatest { CategoriesState(it) }
         .orOnError(CategoriesState(), "Categories screen")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CategoriesState())
+
+    /** The Questions card (#76): what the app isn't sure about, newest data first, a handful at a time. */
+    val questions: StateFlow<List<com.inbakumar.finance.core.questions.Question>> = dbFlow
+        .flatMapLatest { db ->
+            if (db == null) flowOf(emptyList()) else combine(
+                db.transactions().listBetween(System.currentTimeMillis() - 46L * 86_400_000L, Long.MAX_VALUE),
+                db.extras().answersFlow(),
+                db.categories().all(),
+            ) { _, _, _ -> Unit }.mapLatest { repository.questions() }
+        }
+        .orOnError(emptyList(), "Questions")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Don's tap on a question's answer. Fix-it answers open the editor instead and are not recorded. */
+    fun answerQuestion(q: com.inbakumar.finance.core.questions.Question, code: String) = dataWork(
+        when (code) {
+            com.inbakumar.finance.core.questions.QuestionFinder.TRANSFER -> "Marked as a transfer"
+            com.inbakumar.finance.core.questions.QuestionFinder.CARD_BILL -> "Marked as a card bill payment"
+            com.inbakumar.finance.core.questions.QuestionFinder.SAME -> "Your copy removed"
+            else -> "Thanks, noted"
+        },
+    ) { repository.answerQuestion(q, code) }
+
+    /** One entry by id, for the editor a question opens. */
+    suspend fun transactionById(id: Long): TransactionEntity? = repository.transaction(id)
 
     val accounts: StateFlow<AccountsState> = dbFlow
         .flatMapLatest { db ->
@@ -1004,13 +1076,21 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             runCatching {
                 val book = ruleBook ?: repository.cardRules()?.also { ruleBook = it }
-                book?.let { it to BestCard.rank(it, next.place, next.amountRupees * 100) }
+                book?.let {
+                    val (cycles, progress) = repository.cardCycles(it)
+                    Ranked(it, BestCard.rank(it, next.place, next.amountRupees * 100, cycleSpends = cycles), progress)
+                }
             }.onSuccess { ranked ->
                 if (_bestCard.value != next) return@onSuccess
+                val links = runCatching { repository.cardLinks().associateBy { it.cardId } }.getOrDefault(emptyMap())
+                val digits = runCatching { repository.accountDigits() }.getOrDefault(emptyList())
                 _bestCard.value = if (ranked == null) {
                     next.copy(picks = emptyList(), needsRules = true)
                 } else {
-                    next.copy(picks = ranked.second, rulesDate = ranked.first.draftDate, error = null, needsRules = false)
+                    next.copy(
+                        picks = ranked.picks, rulesDate = ranked.book.draftDate, error = null, needsRules = false,
+                        links = links, progress = ranked.progress, accountDigits = digits,
+                    )
                 }
             }.onFailure {
                 if (it is CancellationException) throw it
@@ -1020,7 +1100,28 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private data class Ranked(
+        val book: com.inbakumar.finance.core.rewards.RewardRuleBook,
+        val picks: List<CardPick>,
+        val progress: Map<String, com.inbakumar.finance.core.rewards.CardProgress>,
+    )
+
     fun openBestCard() { if (_bestCard.value.picks.isEmpty()) rankCards(_bestCard.value) }
+
+    /** Links a card to its account digits and statement day (or unlinks it), then ranks again. */
+    fun linkCard(cardId: String, last4: String?, statementDay: Int?) {
+        viewModelScope.launch {
+            runCatching { repository.setCardLink(cardId, last4, statementDay) }
+                .onSuccess {
+                    _notice.value = if (last4 == null) "Card unlinked" else "Card linked to ••$last4"
+                    rankCards(_bestCard.value.copy())
+                }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    _notice.value = it.message?.takeIf { m -> m.length < 120 } ?: "That didn't save."
+                }
+        }
+    }
 
     /** Don picked his card rules file: keep it on the phone and rank his cards with it. */
     fun cardRulesPicked(uri: Uri) {

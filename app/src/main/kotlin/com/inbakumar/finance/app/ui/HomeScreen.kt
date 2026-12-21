@@ -74,6 +74,8 @@ fun HomeScreen(
     showSetup: Boolean = false,
     onSetup: () -> Unit = {},
     onClassify: () -> Unit = {},
+    questions: List<com.inbakumar.finance.core.questions.Question> = emptyList(),
+    onAnswer: (com.inbakumar.finance.core.questions.Question, String) -> Unit = { _, _ -> },
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
@@ -88,9 +90,11 @@ fun HomeScreen(
             state.loading -> item { Group { GroupRow("Opening your data…", "", divider = false) } }
             state.transactionCount == 0 -> item { EmptyHome(onImport, onSetup) }
             else -> {
+                if (questions.isNotEmpty()) item { QuestionsCard(questions, onAnswer) }
                 if (state.moneyInPaise > 0 || state.monthSpendPaise > 0) item { MeterCard(state) }
                 item { ExpensesCard(state, onViewCharts) }
                 state.split?.let { split -> if (split.totalPaise > 0) item { SplitCard(split, onClassify, state.refundsPaise) } }
+                if (state.insights.isNotEmpty()) item { InsightsCard(state.insights) }
                 item { BudgetsCard(state, onManageBudgets) }
                 item { LatestCard(state, zone, onViewTransactions, onOpenTransaction) }
                 item { TilesRow(state, onCash, onAccounts) }

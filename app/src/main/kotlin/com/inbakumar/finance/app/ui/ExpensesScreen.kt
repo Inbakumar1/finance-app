@@ -77,7 +77,13 @@ fun ExpensesScreen(
                 else -> item { ListCard(state, onCategory) }
             }
         }
-        if (state.trend.isNotEmpty()) {
+        if (state.splits.isNotEmpty()) {
+            // Item 18: every month by class, with the budget and the average; tap a month to open it.
+            item { SectionLabel("Monthly expenses · tap a month") }
+            item {
+                Group { CombinationChart(state.splits, state.averagePaise, state.month, onMonth, Modifier.padding(8.dp)) }
+            }
+        } else if (state.trend.isNotEmpty()) {
             item { SectionLabel("Monthly expenses") }
             item {
                 Group {
