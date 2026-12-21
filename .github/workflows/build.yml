@@ -165,8 +165,8 @@ jobs:
             grep -A20 "<failure" "$f" | head -60
           done
 
-  # The build Don has (0.6.0) upgraded to this release build on a test phone: installs over it with the
-  # same key, opens and upgrades the database, and every made-up row 0.6.0 wrote is still there.
+  # The build Don has (0.7.0) upgraded to this release build on a test phone: installs over it with the
+  # same key, opens and upgrades the database, and every made-up row 0.7.0 wrote is still there.
   upgrade-test:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -188,13 +188,13 @@ jobs:
           test -n "$KEYSTORE_B64" || { echo "The upgrade check needs the signing key secrets"; exit 1; }
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/finance.p12"
           echo "SIGNING_KEYSTORE_FILE=$RUNNER_TEMP/finance.p12" >> "$GITHUB_ENV"
-      # 0.6.0's code (the cleaned commit of the 0.6.0 release; only comments and test values differ),
+      # 0.7.0's code (the commit the 0.7.0 release was built from),
       # and this commit's release build for x86 test phones.
-      - name: Build 0.6.0 and the new release build
+      - name: Build 0.7.0 and the new release build
         env:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
-          git worktree add old 19a8b4e4836a1543f7f208ed858f2d82647d2009
+          git worktree add old b141aacdb1c616403e1b0eaf3740cbdcb25b70f8
           (cd old && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon -q)
           ./gradlew :app:assembleReleaseCheck :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon -q
           ls -l app/build/outputs/apk/releaseCheck/

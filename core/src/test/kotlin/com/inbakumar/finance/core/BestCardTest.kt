@@ -81,4 +81,9 @@ class BestCardTest {
         assertEquals(10_000L, p.milestones.single().doneRupees)
         assertEquals(25_000, p.milestones.single().needRupees)
     }
+
+    @Test fun pvrAndInoxAreTheirOwnPlace() {
+        assertEquals("pvr_inox", BestCard.placeForShop("PVR INOX Forum")?.id)
+        assertEquals("movies", BestCard.placeForShop("BookMyShow")?.id)
+    }
 }

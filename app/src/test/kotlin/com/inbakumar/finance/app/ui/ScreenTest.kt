@@ -320,7 +320,7 @@ class ScreenTest {
     }
 }
 
-private class RegisterHostActivity : ExternalResource() {
+internal class RegisterHostActivity : ExternalResource() {
     override fun before() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val info = ActivityInfo().apply {
