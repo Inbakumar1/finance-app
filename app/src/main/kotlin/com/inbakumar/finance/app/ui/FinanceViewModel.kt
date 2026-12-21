@@ -1048,6 +1048,41 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     /** Past notes with #tags, for suggestions while typing a note. */
     private val tagNotes = MutableStateFlow<List<String>>(emptyList())
     val pastTagNotes: StateFlow<List<String>> = tagNotes.asStateFlow()
+    // ---- #106 and #107: suggestions from Don's own earlier choices ----
+
+    private val history = MutableStateFlow<List<com.inbakumar.finance.app.data.HistoryRow>>(emptyList())
+    private val _pastEntries = MutableStateFlow<List<com.inbakumar.finance.core.suggest.PastEntries.Entry>>(emptyList())
+    val pastEntries: StateFlow<List<com.inbakumar.finance.core.suggest.PastEntries.Entry>> = _pastEntries.asStateFlow()
+
+    /** Reads a year of categorised spends for the suggestions; cheap enough to repeat on each open. */
+    fun loadHistory() {
+        viewModelScope.launch {
+            runCatching { repository.history() }
+                .onSuccess { rows ->
+                    history.value = rows
+                    _pastEntries.value = rows.mapNotNull { r ->
+                        r.merchant?.trim()?.ifEmpty { null }?.let {
+                            com.inbakumar.finance.core.suggest.PastEntries.Entry(it, r.category, r.bank, r.accountLast4, r.amountPaise, r.timeMillis)
+                        }
+                    }
+                }
+                .onFailure { if (it is CancellationException) throw it; crashLog.record("Suggestions not loaded", it) }
+        }
+    }
+
+    /** The categories to offer first for a spend, each with its reason (#106). */
+    fun categorySuggestions(merchant: String?, amountPaise: Long, timeMillis: Long): List<com.inbakumar.finance.core.suggest.CategorySuggester.Suggestion> {
+        val now = System.currentTimeMillis()
+        val zone = repository.zone
+        fun hourOf(t: Long) = java.time.Instant.ofEpochMilli(t).atZone(zone).hour
+        val past = history.value.map { r ->
+            com.inbakumar.finance.core.suggest.CategorySuggester.Past(
+                r.merchant?.trim()?.lowercase(), r.category.orEmpty(), r.amountPaise, hourOf(r.timeMillis), ((now - r.timeMillis) / 86_400_000L).toInt(),
+            )
+        }
+        return com.inbakumar.finance.core.suggest.CategorySuggester.suggest(past, merchant, amountPaise, hourOf(timeMillis))
+    }
+
     fun loadTagNotes() {
         viewModelScope.launch {
             runCatching { repository.notesWithTags() }.onSuccess { tagNotes.value = it }

@@ -365,6 +365,10 @@ fun TransactionSheet(
     regularity: com.inbakumar.finance.core.classify.Regularity? = null,
     onRegularity: ((com.inbakumar.finance.core.classify.Regularity?, Boolean) -> Unit)? = null,
     onOwnPayee: (() -> Unit)? = null,
+    /** #106: the categories that fit this spend best, each with its reason. */
+    suggestions: List<com.inbakumar.finance.core.suggest.CategorySuggester.Suggestion> = emptyList(),
+    /** #104 and #105: opens the full picker with search and New. */
+    onMoreCategories: (() -> Unit)? = null,
 ) {
     val current = categoryName(t.category)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -386,7 +390,29 @@ fun TransactionSheet(
                 TextButton(onClick = onOwnPayee) { Text("This is my own or family account: count as a transfer") }
             }
             Text("Category", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+            if (onMoreCategories != null) {
+                // The current category, the best suggestions with their reasons, then the full picker.
+                val shown = (listOf(current to null as String?) + suggestions.filter { it.category != current }.take(3).map { it.category to it.reason })
+                shown.forEach { (c, reason) ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onCategory(c) }.heightIn(min = Space.minTouch).padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CategoryBadge(c, 30.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(c)
+                            if (reason != null) {
+                                Text(reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        if (c == current) Icon(Icons.Rounded.Check, contentDescription = "Current category", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                TextButton(onClick = onMoreCategories, modifier = Modifier.heightIn(min = Space.minTouch)) {
+                    Text("Search all categories or add one")
+                }
+            } else LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
                 items((listOf(current) + categories.filter { it != current }).distinct()) { c ->
                     Row(
                         Modifier.fillMaxWidth().clickable { onCategory(c) }.heightIn(min = Space.minTouch).padding(vertical = 6.dp),

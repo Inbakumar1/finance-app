@@ -485,6 +485,7 @@ private fun MainContent(
     val subscriptions by vm.subscriptions.collectAsStateWithLifecycle()
     val settings by vm.settingsWithRules.collectAsStateWithLifecycle()
     val pastTagNotes by vm.pastTagNotes.collectAsStateWithLifecycle()
+    val pastEntries by vm.pastEntries.collectAsStateWithLifecycle()
     val categoryUses by vm.categoryUses.collectAsStateWithLifecycle()
     val comparison by vm.comparison.collectAsStateWithLifecycle()
     val smsReadingNow by vm.smsReadingNow.collectAsStateWithLifecycle()
@@ -592,6 +593,7 @@ private fun MainContent(
     val snackbar = remember { SnackbarHostState() }
     var openTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
+    var pickingCategoryFor by remember { mutableStateOf<TransactionEntity?>(null) }
     var pickingForQuestion by remember { mutableStateOf<com.inbakumar.finance.core.questions.Question?>(null) }
     val questions by vm.questions.collectAsStateWithLifecycle()
     // The + button hides while a list scrolls down and comes back on scrolling up, so it never
@@ -617,7 +619,7 @@ private fun MainContent(
         when (route) {
             Route.BEST_CARD -> vm.openBestCard()
             Route.SUBSCRIPTIONS -> vm.loadSubscriptions()
-            Route.ADD -> vm.loadTagNotes()
+            Route.ADD -> { vm.loadTagNotes(); vm.loadHistory() }
             Route.COMPARE -> vm.loadComparison()
             Route.SUMMARY, Route.MY_AI -> vm.loadSummaries()
             else -> {}
@@ -944,6 +946,8 @@ private fun MainContent(
                     onManageCategories = { go(Route.CATEGORIES) },
                     onAddCategory = vm::addCategoryWithLook,
                     modifier = m,
+                    pastEntries = pastEntries,
+                    suggest = vm::categorySuggestions,
                 ) }
                 Route.PLAN -> Column(m.fillMaxSize()) {
                     PlanSwitch(planBills) { planBills = it }
@@ -1050,10 +1054,14 @@ private fun MainContent(
 
 
     openTransaction?.let { t ->
+        LaunchedEffect(t.id) { vm.loadHistory() }
+        val suggestions = remember(t.id, pastEntries) { vm.categorySuggestions(t.merchant, t.amountPaise, t.timeMillis) }
         TransactionSheet(
             t = t,
             zone = zone,
             categories = categoryNames,
+            suggestions = suggestions,
+            onMoreCategories = { pickingCategoryFor = t; openTransaction = null },
             onCategory = { c -> vm.setCategory(t.id, c); openTransaction = null },
             onDelete = { vm.deleteSpend(t.id); openTransaction = null },
             onDismiss = { openTransaction = null },
@@ -1061,6 +1069,22 @@ private fun MainContent(
             regularity = transactions.regularity[t.id] ?: com.inbakumar.finance.core.classify.Regularity.from(t.regularityOwn),
             onRegularity = { r, wholeShop -> vm.setRegularity(t, r, wholeShop); openTransaction = null },
             onOwnPayee = { vm.markOwnPayee(t); openTransaction = null },
+        )
+    }
+    // #104, #105: the full picker for one spend, with search, New and suggestions first.
+    pickingCategoryFor?.let { t ->
+        com.inbakumar.finance.app.ui.CategoryPickerSheet(
+            categories = categoryNames,
+            current = com.inbakumar.finance.app.ui.categoryName(t.category),
+            onPick = { c -> vm.setCategory(t.id, c); pickingCategoryFor = null },
+            onManage = { pickingCategoryFor = null; go(Route.CATEGORIES) },
+            onNew = { edit ->
+                vm.addCategoryWithLook(edit)
+                vm.setCategory(t.id, edit.name.trim())
+                pickingCategoryFor = null
+            },
+            onDismiss = { pickingCategoryFor = null },
+            suggested = remember(t.id, pastEntries) { vm.categorySuggestions(t.merchant, t.amountPaise, t.timeMillis) },
         )
     }
     pickingForQuestion?.let { q ->

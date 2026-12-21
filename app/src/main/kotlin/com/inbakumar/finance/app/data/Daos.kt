@@ -192,6 +192,14 @@ interface TransactionDao {
     @Query("UPDATE transactions SET kind = :kind WHERE id = :id")
     suspend fun setKind(id: Long, kind: String)
 
+    /** Earlier spends with a category, newest first, for category suggestions and Add's fill-in (#106, #107). */
+    @Query(
+        "SELECT merchant, category, amountPaise, timeMillis, bank, accountLast4 FROM transactions " +
+            "WHERE excluded = 0 AND kind IN (:spendKinds) AND timeMillis >= :fromMillis " +
+            "AND category IS NOT NULL AND TRIM(category) != '' ORDER BY timeMillis DESC LIMIT :limit",
+    )
+    suspend fun history(spendKinds: List<String>, fromMillis: Long, limit: Int): List<HistoryRow>
+
     /** Every entry's id, shop and note, for the one-time shop name clean-up (#97). */
     @Query("SELECT id, merchant, note FROM transactions WHERE merchant IS NOT NULL")
     suspend fun shopFields(): List<ShopField>
@@ -501,6 +509,16 @@ interface TransactionEditDao {
     @Query("DELETE FROM transaction_edits WHERE spendKey = :key")
     suspend fun delete(key: String)
 }
+
+/** One earlier spend, for suggestions (#106, #107). */
+data class HistoryRow(
+    val merchant: String?,
+    val category: String?,
+    val amountPaise: Long,
+    val timeMillis: Long,
+    val bank: String?,
+    val accountLast4: String?,
+)
 
 /** One entry's shop and note, for the shop name clean-up. */
 data class ShopField(val id: Long, val merchant: String?, val note: String?)

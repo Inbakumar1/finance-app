@@ -106,6 +106,10 @@ fun AddTransactionScreen(
     modifier: Modifier = Modifier,
     /** Filled from a line another app shared (#86); the user still checks it and saves. */
     prefill: com.inbakumar.finance.core.input.QuickEntry.Draft? = null,
+    /** #107: earlier entries, so a matching description fills in the rest. */
+    pastEntries: List<com.inbakumar.finance.core.suggest.PastEntries.Entry> = emptyList(),
+    /** #106: categories to offer first for a description, amount and time. */
+    suggest: (String, Long, Long) -> List<com.inbakumar.finance.core.suggest.CategorySuggester.Suggestion> = { _, _, _ -> emptyList() },
 ) {
     var typeIndex by rememberSaveable { mutableStateOf(if (prefill?.moneyIn == true) 1 else 0) }
     var accountIndex by rememberSaveable { mutableStateOf(0) }
@@ -122,6 +126,8 @@ fun AddTransactionScreen(
     var accountOpen by remember { mutableStateOf(false) }
     var pickingCategory by remember { mutableStateOf(false) }
     var keypad by remember { mutableStateOf(false) }
+    /** #107: the amount came from an earlier entry and waits for Don to check it. */
+    var filledAmount by remember { mutableStateOf(false) }
     var pickingDate by remember { mutableStateOf(false) }
     var pickingTime by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -199,10 +205,45 @@ fun AddTransactionScreen(
                 FieldRow("Description") {
                     OutlinedTextField(
                         value = merchant,
-                        onValueChange = { merchant = it.take(60) },
+                        onValueChange = { merchant = it.take(60); filledAmount = false },
                         placeholder = { Text("Shop, brand or product") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                // #107: earlier entries that match; a tap fills category, account and the last amount.
+                val matches = remember(merchant, pastEntries) { com.inbakumar.finance.core.suggest.PastEntries.matching(pastEntries, merchant) }
+                if (matches.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        matches.forEach { e ->
+                            androidx.compose.material3.SuggestionChip(
+                                onClick = {
+                                    merchant = e.name
+                                    e.category?.let { c -> categories.firstOrNull { it.equals(c, ignoreCase = true) }?.let { category = it } }
+                                    val at = accounts.indexOfFirst { a ->
+                                        a.bank.equals(e.bank?.trim(), ignoreCase = true) && a.last4 == e.last4
+                                    }
+                                    if (at >= 0) accountIndex = at
+                                    if (amountText.isBlank() && e.amountPaise > 0) {
+                                        amountText = java.math.BigDecimal.valueOf(e.amountPaise).movePointLeft(2).stripTrailingZeros().toPlainString()
+                                        filledAmount = true
+                                    }
+                                },
+                                label = { Text(listOfNotNull(e.name, e.category).joinToString(" · "), maxLines = 1) },
+                                modifier = Modifier.heightIn(min = Space.minTouch),
+                            )
+                        }
+                    }
+                }
+                if (filledAmount) {
+                    Text(
+                        "Amount filled from last time. Check it before you save.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = aagaaru.outflow,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                     )
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -298,12 +339,13 @@ fun AddTransactionScreen(
             onManage = { pickingCategory = false; onManageCategories() },
             onNew = { edit -> onAddCategory(edit); category = edit.name.trim(); pickingCategory = false },
             onDismiss = { pickingCategory = false },
+            suggested = remember(merchant, total, atMillis) { suggest(merchant, total ?: 0L, atMillis) },
         )
     }
     if (keypad) {
         AmountKeypadSheet(
             initial = amountText,
-            onDone = { amountText = it; keypad = false },
+            onDone = { amountText = it; keypad = false; filledAmount = false },
             onDismiss = { keypad = false },
         )
     }
@@ -380,10 +422,14 @@ fun CategoryPickerSheet(
     onManage: () -> Unit,
     onNew: (CategoryEdit) -> Unit,
     onDismiss: () -> Unit,
+    /** #106: categories that fit this spend, shown first with the reason for the first one. */
+    suggested: List<com.inbakumar.finance.core.suggest.CategorySuggester.Suggestion> = emptyList(),
 ) {
     var query by remember { mutableStateOf("") }
     var naming by remember { mutableStateOf(false) }
-    val shown = categories.filter { it.contains(query.trim(), ignoreCase = true) }
+    val ordered = if (suggested.isEmpty()) categories
+    else com.inbakumar.finance.core.suggest.CategorySuggester.ordered(categories, suggested)
+    val shown = ordered.filter { it.contains(query.trim(), ignoreCase = true) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
             Text("Pick category", style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
@@ -397,6 +443,14 @@ fun CategoryPickerSheet(
                     modifier = Modifier.weight(1f).padding(vertical = 8.dp),
                 )
                 IconButton(onClick = onManage) { Icon(Icons.Rounded.Settings, contentDescription = "Edit categories") }
+            }
+            if (suggested.isNotEmpty() && query.isBlank()) {
+                Text(
+                    "Suggested first: " + suggested.first().reason,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
             }
             LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
                 items(shown) { c ->

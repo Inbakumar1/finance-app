@@ -955,6 +955,12 @@ class FinanceRepository(
         return closed
     }
 
+    /** A year of categorised spends, newest first, for #106 and #107. */
+    suspend fun history(): List<HistoryRow> = withContext(Dispatchers.IO) {
+        val from = System.currentTimeMillis() - 400L * 86_400_000L
+        database().transactions().history(SPEND_KINDS, from, 5_000)
+    }
+
     /** Money in and money out for each 7-day week from [fromMillis] to [toMillis], for the meter's strip (#98). */
     suspend fun weeklyInOut(fromMillis: Long, toMillis: Long): List<Pair<Long, Long>> = withContext(Dispatchers.IO) {
         val t = database().transactions()
