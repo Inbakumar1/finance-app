@@ -327,6 +327,7 @@ private fun ExpensesCard(state: HomeState, onViewCharts: () -> Unit, onExpensesM
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                 onOpen = { i -> onExpensesMonth(state.trend[i].month) },
                 openLabel = "Analyse month",
+                months = state.trend.map { it.month },
             )
         }
         }

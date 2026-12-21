@@ -106,4 +106,13 @@
     <string name="home_hello">வணக்கம், %1$s</string>
     <string name="settings_language">மொழி</string>
     <string name="settings_language_detail">English அல்லது தமிழ். இந்தத் தேர்வை Android, Aagaaru-க்கு மட்டும் வைத்துக்கொள்ளும்.</string>
+
+    <string name="sms_disclosure_title">வங்கி SMS-களை Aagaaru படிக்கலாமா?</string>
+    <string name="sms_disclosure_read">என்ன படிக்கப்படும்: இந்தப் போனில் வங்கிகள், கார்டு நிறுவனங்களிடமிருந்து பணம் பற்றி வரும் SMS-கள் (செலவுகள், வரவுகள், இருப்புகள், கார்டு அறிக்கைகள்). இவற்றைக் கண்டறிய Aagaaru அனுப்புநரையும் உரையையும் பார்க்கும்.</string>
+    <string name="sms_disclosure_use">ஏன்: ஒவ்வொரு செலவையும் வரவையும் கட்டணத்தையும் நீங்கள் தட்டச்சு செய்யாமலே சேர்க்க.</string>
+    <string name="sms_disclosure_keep">என்ன வைக்கப்படும்: தொகை, தேதி, கடை, கார்டு அல்லது கணக்கின் கடைசி 4 இலக்கங்கள், இந்தப் போனில் மறையாக்கப்பட்ட தரவுத்தளத்தில். தனிப்பட்ட செய்திகள், OTP-கள், சலுகைகள் தவிர்க்கப்படும், வைக்கப்படாது.</string>
+    <string name="sms_disclosure_share">யாருடன் பகிரப்படும்: யாருடனும் இல்லை. Aagaaru-க்கு இணைய அனுமதி இல்லை; நீங்களே ஒரு கோப்பைப் பகிர்ந்தால் மட்டுமே எதுவும் போனை விட்டு வெளியேறும்.</string>
+    <string name="sms_disclosure_control">இதை எப்போது வேண்டுமானாலும் Android செயலி அமைப்புகளில் அணைக்கலாம்; அமைப்புகள் > உங்கள் தரவு என்பதில் அனைத்தையும் நீக்கலாம்.</string>
+    <string name="sms_disclosure_allow">அனுமதி</string>
+    <string name="sms_disclosure_not_now">இப்போது வேண்டாம்</string>
 </resources>

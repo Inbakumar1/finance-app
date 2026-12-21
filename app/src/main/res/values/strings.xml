@@ -113,4 +113,14 @@
     <string name="home_hello">Hello, %1$s</string>
     <string name="settings_language">Language</string>
     <string name="settings_language_detail">English or தமிழ். Android keeps this choice for Aagaaru only.</string>
+
+    <!-- SMS disclosure before Android's permission prompt (L2) -->
+    <string name="sms_disclosure_title">Let Aagaaru read bank SMS?</string>
+    <string name="sms_disclosure_read">What is read: SMS on this phone from banks and card companies about money (spends, credits, balances, card statements). Aagaaru looks at the sender and the text to find these.</string>
+    <string name="sms_disclosure_use">Why: to add each spend, money in and bill for you, so you don\'t type them.</string>
+    <string name="sms_disclosure_keep">What is kept: the amount, date, shop and the last 4 digits of the card or account, in an encrypted database on this phone. Personal messages, OTPs and offers are skipped and not kept.</string>
+    <string name="sms_disclosure_share">Shared with: nobody. Aagaaru has no internet permission, so nothing leaves the phone unless you share a file yourself.</string>
+    <string name="sms_disclosure_control">You can turn this off any time in Android\'s app settings, and delete everything in Settings > Your data.</string>
+    <string name="sms_disclosure_allow">Allow</string>
+    <string name="sms_disclosure_not_now">Not now</string>
 </resources>

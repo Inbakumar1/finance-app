@@ -398,6 +398,9 @@ class MainActivity : FragmentActivity() {
         // Back from Settings: SMS reading may have been turned on or off there.
         lockState.onPickerClosed()
         vm.smsPermissionChanged()
+        // #118: catch up on bank SMS each time Aagaaru comes back, in case the phone held back
+        // the background read. Only once the data is open (after the lock).
+        vm.readSmsOnReturn()
     }
 
     override fun onStop() {
@@ -507,7 +510,11 @@ private fun MainContent(
     val stack = stackText.split(',').mapNotNull { n -> Route.entries.firstOrNull { it.name == n } }.ifEmpty { listOf(Route.HOME) }
     val route = stack.last()
     fun go(to: Route) { stackText = (stack + to).joinToString(",") { it.name } }
-    fun goFromMenu(to: Route) { stackText = if (to == Route.HOME) Route.HOME.name else "HOME," + to.name }
+    fun goFromMenu(to: Route) {
+        // #103: Expenses opened from the menu or a tab always starts on this month.
+        if (to == Route.EXPENSES) vm.expensesThisMonth()
+        stackText = if (to == Route.HOME) Route.HOME.name else "HOME," + to.name
+    }
     fun back() { if (stack.size > 1) stackText = stack.dropLast(1).joinToString(",") { it.name } }
     /** Opens one month's spends on Spends, with any search or filter cleared (#89). */
     fun openMonthSpends(month: java.time.YearMonth) {
@@ -524,15 +531,29 @@ private fun MainContent(
     if (smsNote) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { smsNote = false },
-            title = { Text("Read bank SMS?") },
+            // L2: the prominent disclosure Google Play asks for before a sensitive permission.
+            title = { Text(androidx.compose.ui.res.stringResource(R.string.sms_disclosure_title)) },
             text = {
-                Text(
-                    "Aagaaru reads SMS on this phone to find bank and card messages about money, and adds each spend for you. " +
-                        "Personal messages, OTPs and offers are skipped and not kept. Nothing leaves the phone: Aagaaru has no internet permission.",
-                )
+                androidx.compose.foundation.layout.Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        R.string.sms_disclosure_read, R.string.sms_disclosure_use, R.string.sms_disclosure_keep,
+                        R.string.sms_disclosure_share, R.string.sms_disclosure_control,
+                    ).forEach { Text(androidx.compose.ui.res.stringResource(it)) }
+                }
             },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { smsNote = false; onAskSms() }) { Text("Continue") } },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { smsNote = false }) { Text("Not now") } },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { smsNote = false; onAskSms() }) {
+                    Text(androidx.compose.ui.res.stringResource(R.string.sms_disclosure_allow))
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { smsNote = false }) {
+                    Text(androidx.compose.ui.res.stringResource(R.string.sms_disclosure_not_now))
+                }
+            },
         )
     }
     var prefill by remember { mutableStateOf<com.inbakumar.finance.core.input.QuickEntry.Draft?>(null) }
@@ -662,9 +683,14 @@ private fun MainContent(
                 TopAppBar(
                     title = {
                         if (route == Route.HOME) {
+                            // N23: on a narrow screen the logo steps aside, so the name never wraps.
+                            val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 360
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                BrandTile(28.dp)
-                                Text("Aagaaru", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 10.dp))
+                                if (wide) BrandTile(28.dp)
+                                Text(
+                                    "Aagaaru", style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false,
+                                    modifier = Modifier.padding(start = if (wide) 10.dp else 0.dp),
+                                )
                             }
                         }
                     },
@@ -724,7 +750,7 @@ private fun MainContent(
                     state = home,
                     ownerName = settings.ownerName,
                     zone = zone,
-                    onViewCharts = { go(Route.EXPENSES) },
+                    onViewCharts = { vm.expensesThisMonth(); go(Route.EXPENSES) },
                     onManageBudgets = { go(Route.BUDGETS) },
                     onViewTransactions = { go(Route.TRANSACTIONS) },
                     onOpenTransaction = { id -> openTransaction = home.latest.firstOrNull { it.id == id } },

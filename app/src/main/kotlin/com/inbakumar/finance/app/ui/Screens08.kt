@@ -125,6 +125,22 @@ fun CombinationChart(
     modifier: Modifier = Modifier,
     /** Opens that month's spends; shown as "See spends" beside the touched month's figures (#83, #89). */
     onOpenMonth: ((YearMonth) -> Unit)? = null,
+    /** Months shown at once; arrows move the view a month at a time (#102). */
+    window: Int = 12,
+) {
+    ChartPager(splits.size, window, { monthYearShort(splits[it].month) }, modifier) { from, to ->
+        CombinationChartBody(splits.subList(from, to), averagePaise, selected, onMonth, Modifier, onOpenMonth)
+    }
+}
+
+@Composable
+private fun CombinationChartBody(
+    splits: List<MonthSplit>,
+    averagePaise: Long,
+    selected: YearMonth,
+    onMonth: (YearMonth) -> Unit,
+    modifier: Modifier,
+    onOpenMonth: ((YearMonth) -> Unit)?,
 ) {
     if (splits.isEmpty()) return
     var picked by remember(splits) { mutableStateOf<Int?>(null) }

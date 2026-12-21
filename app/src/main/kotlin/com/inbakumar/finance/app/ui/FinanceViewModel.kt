@@ -204,7 +204,7 @@ data class ExpensesState(
 
 /** One month on the combination chart: Regular, Exceptional and Unclassified, and the budget then. */
 /** Months on the combination chart: this one and the 11 before it. */
-const val SPLIT_MONTHS = 12
+const val SPLIT_MONTHS = 24
 
 data class MonthSplit(
     val month: YearMonth,
@@ -765,7 +765,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             monthSpendCount = p.month.count,
             averagePaise = average,
             percentOfAverage = Insights.percentOf(spent, average),
-            trend = trend.takeLast(TREND_MONTHS),
+            trend = trend.takeLast(CHART_MONTHS).forChart(),
             budgetTotalPaise = budgetTotal,
             safePerDayPaise = if (budgetTotal > 0) Insights.safePerDay(budgetTotal, spent, today, Period.startDay) else 0,
             budgets = lines,
@@ -783,6 +783,9 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
 
     private val expensesMonth = MutableStateFlow(repository.thisMonth())
 
+    /** #103: Expenses starts on this month when opened from the menu, a tab or Home. */
+    fun expensesThisMonth() { expensesMonth.value = repository.thisMonth() }
+
     fun setExpensesMonth(month: YearMonth) {
         expensesMonth.value = month.coerceAtMost(repository.thisMonth())
     }
@@ -799,7 +802,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                     val map = byCategory.associate { it.category to it.totalPaise }
                     val sum = total.totalPaise ?: 0
                     val fetched = repository.monthlyTotals(month, trendFetch())
-                    val trend = fetched.takeLast(TREND_MONTHS)
+                    val trend = fetched.takeLast(CHART_MONTHS).forChart()
                     val splits = (SPLIT_MONTHS - 1 downTo 0).map { back ->
                         val m = repository.thisMonth().minusMonths(back.toLong())
                         val (f, t) = monthBounds(m)
@@ -841,7 +844,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                         db.transactions().spendByCategory(SPEND_KINDS, from, to),
                     ) { rows, byCategory -> rows to byCategory }.mapLatest { (rows, byCategory) ->
                         val fetched = repository.categoryTotals(category, month, trendFetch())
-                        val trend = fetched.takeLast(TREND_MONTHS)
+                        val trend = fetched.takeLast(CHART_MONTHS).forChart()
                         val strip = byCategory.filter { it.totalPaise > 0 }.sortedByDescending { it.totalPaise }.map { it.category }
                         CategoryDetailState(
                             category = category,
@@ -851,7 +854,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                             totalPaise = rows.sumOf { it.amountPaise },
                             trend = trend,
                             averagePaise = Insights.averageOfLast(fetched, month, Period.averageMonths),
-                            allTimePaise = trend.sumOf { it.totalPaise },
+                            allTimePaise = trend.takeLast(TREND_MONTHS).sumOf { it.totalPaise },
                         )
                     }
                 }
@@ -1144,7 +1147,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             if (db == null) flowOf(MoneyInState(month = month)) else {
                 val (from, to) = monthBounds(month)
                 db.transactions().moneyInRows(MONEY_IN_KINDS, from, to).mapLatest { rows ->
-                    val trend = (5 downTo 0).map { back ->
+                    val trend = (CHART_MONTHS - 1 downTo 0).map { back ->
                         val m = month.minusMonths(back.toLong())
                         val (f, t) = monthBounds(m)
                         MonthTotal(m, db.transactions().moneyBetweenNow(MONEY_IN_KINDS, f, t).totalPaise ?: 0L)
@@ -1154,7 +1157,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                         groups = rows.groupBy { moneyInGroup(it) }.map { (g, list) -> g to list.sumOf { it.amountPaise } }
                             .sortedByDescending { it.second },
                         totalPaise = rows.sumOf { it.amountPaise },
-                        trend = trend,
+                        trend = trend.forChart(),
                     )
                 }
             }
@@ -1163,7 +1166,14 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MoneyInState())
 
     /** Months to read for a trend chart and its average (Settings > Average duration). */
-    private fun trendFetch(): Int = maxOf(TREND_MONTHS, Period.averageMonths + 1)
+    private fun trendFetch(): Int = maxOf(CHART_MONTHS, Period.averageMonths + 1)
+
+    /** #102: a chart's months from the first one with any money, but never fewer than six. */
+    private fun List<MonthTotal>.forChart(): List<MonthTotal> {
+        val first = indexOfFirst { it.totalPaise > 0 }
+        val start = if (first < 0) size - TREND_MONTHS else minOf(first, size - TREND_MONTHS)
+        return drop(start.coerceAtLeast(0))
+    }
 
 
     // ---- Bank SMS ----
@@ -1191,6 +1201,11 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         val turnedOn = now && !smsAllowed.value
         smsAllowed.value = now
         if (turnedOn) readSms(quiet = false)
+    }
+
+    /** #118: a quiet SMS read when Aagaaru comes back to the screen, once the data is open. */
+    fun readSmsOnReturn() {
+        if (started && database.value != null) readSms(quiet = true)
     }
 
     /** Reads new bank SMS. [quiet] skips the message when nothing new came in. */
@@ -1853,6 +1868,8 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         const val HOME_LATEST = 3
         const val HOME_BILLS = 3
         const val TREND_MONTHS = 6
+        /** How far back the charts' arrows reach (#102). */
+        const val CHART_MONTHS = 24
         /** Search reaches back through all of Don's history; this only keeps a very broad search quick. */
         const val SEARCH_LIMIT = 5_000
     }

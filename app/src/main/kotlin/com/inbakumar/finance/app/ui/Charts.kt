@@ -10,6 +10,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,6 +74,74 @@ fun TrendChart(
     /** Opens the month at this index; with it, touching a point shows its figures and an Open button. */
     onOpen: ((Int) -> Unit)? = null,
     openLabel: String = "Open month",
+    /** Months shown at once; with more, arrows move the view one month earlier or later (#102). */
+    window: Int = 6,
+    /** The months behind [totals], for the "Jul 2026 – Dec 2026" line over the arrows. */
+    months: List<java.time.YearMonth> = emptyList(),
+) {
+    val all = List(totals.size) { labels.getOrElse(it) { "" } }
+    val title = { i: Int -> months.getOrNull(i)?.let { monthYearShort(it) } ?: all[i] }
+    ChartPager(totals.size, window, title, modifier) { from, to ->
+        TrendChartBody(
+            totals.subList(from, to), all.subList(from, to), averagePaise, color,
+            Modifier, height, onOpen?.let { open -> { i: Int -> open(from + i) } }, openLabel,
+        )
+    }
+}
+
+/** "Dec 2026". */
+fun monthYearShort(m: java.time.YearMonth): String =
+    m.month.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH) + " " + m.year
+
+/**
+ * #102: when a chart has more months than fit, a row of arrows above it moves the view one month
+ * earlier or later. It opens on the newest months.
+ */
+@Composable
+fun ChartPager(
+    count: Int,
+    window: Int,
+    labelOf: (Int) -> String,
+    modifier: Modifier = Modifier,
+    content: @Composable (from: Int, to: Int) -> Unit,
+) {
+    if (count <= window || window <= 0) {
+        Column(modifier.fillMaxWidth()) { content(0, count) }
+        return
+    }
+    var end by remember(count) { mutableIntStateOf(count) }
+    val to = end.coerceIn(window, count)
+    val from = to - window
+    Column(modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { end = (to - 1).coerceAtLeast(window) }, enabled = from > 0) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Earlier month")
+            }
+            Text(
+                labelOf(from) + " – " + labelOf(to - 1),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = { end = (to + 1).coerceAtMost(count) }, enabled = to < count) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Later month")
+            }
+        }
+        content(from, to)
+    }
+}
+
+@Composable
+private fun TrendChartBody(
+    totals: List<Long>,
+    labels: List<String>,
+    averagePaise: Long,
+    color: Color,
+    modifier: Modifier,
+    height: Dp,
+    onOpen: ((Int) -> Unit)?,
+    openLabel: String,
 ) {
     var picked by remember(totals) { mutableStateOf<Int?>(null) }
     val intro = rememberIntro(totals.size)

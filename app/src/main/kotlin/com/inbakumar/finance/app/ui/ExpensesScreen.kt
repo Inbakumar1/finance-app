@@ -98,6 +98,7 @@ fun ExpensesScreen(
                         height = 190.dp,
                         onOpen = { i -> onOpenMonth(state.trend[i].month) },
                         openLabel = "See spends",
+                        months = state.trend.map { it.month },
                     )
                 }
             }
@@ -279,7 +280,7 @@ fun CategoryDetailScreen(
             item {
                 Group {
                     Text(
-                        "Last ${state.trend.size} months: ${rupeesWhole(state.allTimePaise)}",
+                        "Last ${minOf(state.trend.size, 6)} months: ${rupeesWhole(state.allTimePaise)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 16.dp, top = 12.dp),
@@ -292,6 +293,7 @@ fun CategoryDetailScreen(
                         modifier = Modifier.padding(8.dp),
                         onOpen = { i -> onMonth(state.trend[i].month) },
                         openLabel = "Show month",
+                        months = state.trend.map { it.month },
                     )
                 }
             }

@@ -302,6 +302,7 @@ fun MoneyInScreen(
                         modifier = Modifier.padding(8.dp),
                         onOpen = { i -> onMonth(state.trend[i].month) },
                         openLabel = "Show month",
+                        months = state.trend.map { it.month },
                     )
                 }
             }
