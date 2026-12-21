@@ -52,10 +52,19 @@ class QuestionFinderTest {
         assertEquals("Fuel", qs[1].usualCategory)
     }
 
-    @Test fun oldEntriesAreLeftAloneAndAtMostFiveShow() {
+    @Test fun oldEntriesAreLeftAloneAndAtMostThreeShow() {
         assertTrue(find(listOf(e(1, 90, 50_000, null, null))).isEmpty())
         val many = (1L..9L).map { e(it, it, 50_000 + it, null, null) }
-        assertEquals(5, QuestionFinder.find(many, emptySet(), emptyMap(), emptyMap(), emptyList(), now, zone).size)
+        assertEquals(3, QuestionFinder.find(many, emptySet(), emptyMap(), emptyMap(), emptyList(), now, zone).size)
+    }
+
+    @Test fun onlyThisMonthIsAskedAbout() {
+        val many = (1L..9L).map { e(it, it, 50_000 + it, null, null) }
+        // A start 4 days back leaves only the entries from the last 4 days.
+        val since = now - 4 * 86_400_000L - 1
+        val qs = QuestionFinder.find(many, emptySet(), emptyMap(), emptyMap(), emptyList(), now, zone, limit = 20, sinceMillis = since)
+        assertTrue(qs.isNotEmpty())
+        assertTrue(qs.all { it.entryId <= 4 })
     }
 
     @Test fun mediansAndUsualCategories() {

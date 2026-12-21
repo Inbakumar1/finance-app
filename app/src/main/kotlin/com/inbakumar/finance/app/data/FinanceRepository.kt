@@ -877,8 +877,10 @@ class FinanceRepository(
     suspend fun questions(nowMillis: Long = System.currentTimeMillis()): List<Question> = withContext(Dispatchers.IO) {
         val database = database()
         val t = database.transactions()
-        // Recent entries, and any dated in the future (a typing slip).
-        val recent = t.since(nowMillis - QuestionFinder.RECENT_DAYS * 86_400_000L)
+        // Only this spending month's entries (#82), and any dated in the future (a typing slip).
+        val month = FinMonth.of(nowMillis, zone, Period.startDay)
+        val monthStart = FinMonth.start(month, Period.startDay).atStartOfDay(zone).toInstant().toEpochMilli()
+        val recent = t.since(monthStart)
         if (recent.isEmpty()) return@withContext emptyList()
         val answered = database.extras().answers().map { it.questionKey }.toSet()
         val usual = QuestionFinder.usualCategories(t.merchantCategories(SPEND_KINDS).map { Triple(it.merchant, it.category, it.uses) })
@@ -890,7 +892,7 @@ class FinanceRepository(
             .filter { it.lowercase() !in setOf("misc", "others", "other", "uncategorised") }
         QuestionFinder.find(
             recent.map { QEntry(it.id, it.timeMillis, it.amountPaise, it.kind, it.merchant, it.category, it.origin, it.accountLast4) },
-            answered, usual, typical, suggestions, nowMillis, zone,
+            answered, usual, typical, suggestions, nowMillis, zone, sinceMillis = monthStart,
         )
     }
 

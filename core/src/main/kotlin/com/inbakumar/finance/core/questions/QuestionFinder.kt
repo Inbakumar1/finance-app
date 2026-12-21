@@ -59,9 +59,9 @@ object QuestionFinder {
     const val CATEGORY_PREFIX = "CATEGORY:"
     const val PICK = "PICK"
 
-    /** At most this many questions show at a time, so the card never nags. */
-    const val MAX_SHOWN = 5
-    /** Only entries from the last this many days are asked about. */
+    /** At most this many questions show at a time, so the card never nags (#82: 3, was 5). */
+    const val MAX_SHOWN = 3
+    /** Fallback window when no start is given; the app asks only about this spending month (#82). */
     const val RECENT_DAYS = 45L
 
     private const val DAY = 86_400_000L
@@ -83,8 +83,9 @@ object QuestionFinder {
         nowMillis: Long,
         zone: ZoneId,
         limit: Int = MAX_SHOWN,
+        sinceMillis: Long = nowMillis - RECENT_DAYS * DAY,
     ): List<Question> {
-        val recent = entries.filter { it.timeMillis >= nowMillis - RECENT_DAYS * DAY }
+        val recent = entries.filter { it.timeMillis >= sinceMillis }
         val out = ArrayList<Question>()
         val date = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
         fun day(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).format(date)

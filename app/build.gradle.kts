@@ -7,12 +7,12 @@ plugins {
 
 android {
     namespace = "com.inbakumar.finance.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.inbakumar.finance"
         minSdk = 29
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 9
         versionName = "0.8.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

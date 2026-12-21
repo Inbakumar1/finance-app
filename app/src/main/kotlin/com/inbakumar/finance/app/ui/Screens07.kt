@@ -174,13 +174,20 @@ private fun SplitLine(label: String, paise: Long, color: Color) {
     }
 }
 
-/** A small "Regular" or "Exceptional" tag on a transaction row. Unclassified shows nothing. */
+/**
+ * A small tag on a spend row: "Regular", "Exceptional", or "Review" for a spend not sorted yet (#32),
+ * so the unsorted ones stand out. Rows that aren't spends pass null and show nothing.
+ */
 @Composable
 fun RegularityTag(r: Regularity?) {
-    if (r == null || r == Regularity.UNCLASSIFIED) return
-    val color = if (r == Regularity.REGULAR) MaterialTheme.colorScheme.primary else aagaaru.outflow
+    if (r == null) return
+    val color = when (r) {
+        Regularity.REGULAR -> MaterialTheme.colorScheme.primary
+        Regularity.EXCEPTIONAL -> aagaaru.outflow
+        Regularity.UNCLASSIFIED -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
     Text(
-        r.label,
+        if (r == Regularity.UNCLASSIFIED) "Review" else r.label,
         style = MaterialTheme.typography.labelSmall,
         color = color,
         modifier = Modifier.background(color.copy(alpha = 0.12f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp),

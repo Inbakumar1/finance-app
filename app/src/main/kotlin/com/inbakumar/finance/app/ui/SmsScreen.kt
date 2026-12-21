@@ -78,7 +78,7 @@ fun SmsScreen(
                             LegendRow(colors[0], "Added", state.added.toString())
                             LegendRow(colors[1], "Already held", state.duplicates.toString())
                             LegendRow(colors[2], "Not understood", state.notUnderstood.size.toString())
-                            LegendRow(colors[3], "Not money (OTP, offers)", state.ignored.toString())
+                            LegendRow(colors[3], "Not money (offers, alerts)", state.ignored.toString())
                         }
                     }
                 }
@@ -123,7 +123,7 @@ fun SmsScreen(
         item {
             Text(
                 "SMS are read on this phone only, and their text never leaves it: Aagaaru has no internet permission. " +
-                    "Only bank SMS are looked at; OTPs and personal messages are skipped and not kept.",
+                    "Only bank money messages are used; everything else, including personal messages, is skipped and not kept.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
