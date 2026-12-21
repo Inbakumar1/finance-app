@@ -965,6 +965,39 @@ class FinanceRepository(
         }.toList()
     }
 
+    /**
+     * Deletes everything Aagaaru keeps on this phone (audit E17): the database and its key, the
+     * set-aside copy, the sealed files, settings and the crash note, and stops its background work.
+     * Backups Don saved in his own folder and files in the shared Drive folder are his and stay.
+     * The app closes afterwards and starts empty.
+     */
+    suspend fun deleteAllData() = withContext(Dispatchers.IO) {
+        smsLock.withLock {
+            openLock.withLock {
+                db?.close()
+                db = null
+            }
+            androidx.work.WorkManager.getInstance(context).cancelAllWork()
+            val dbFile = context.getDatabasePath(FinanceDatabase.FILE_NAME)
+            for (suffix in listOf("", "-wal", "-shm", "-journal")) {
+                java.io.File(dbFile.path + suffix).delete()
+                java.io.File(dbFile.path + suffix + ".setaside").delete()
+            }
+            listOf(context.filesDir, context.noBackupFilesDir).forEach { dir ->
+                dir.listFiles()?.forEach { if (it.isFile) it.delete() }
+            }
+            context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+            for (name in listOf("aagaaru_settings", "widget", "diagnostics")) {
+                context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+            }
+            DatabaseKey.forgetAll()
+            // Clears every other settings file too, whatever its name.
+            java.io.File(context.applicationInfo.dataDir, "shared_prefs").listFiles()?.forEach { f ->
+                context.getSharedPreferences(f.nameWithoutExtension, Context.MODE_PRIVATE).edit().clear().commit()
+            }
+        }
+    }
+
     /** Checks bills against payments now, for the Bills screen and after an import. */
     suspend fun checkBillsPaid(nowMillis: Long = System.currentTimeMillis()): Int = withContext(Dispatchers.IO) {
         val database = database()

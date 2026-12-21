@@ -38,7 +38,9 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class AppSmokeTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    /** The on-phone welcome (#101) is skipped here; WalkThroughTest pictures it. */
+    @get:Rule(order = 0) val skipWelcome = SkipWelcome()
+    @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
 
     private fun waitFor(text: String) {
         try {

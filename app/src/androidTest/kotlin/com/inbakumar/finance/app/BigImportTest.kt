@@ -54,7 +54,8 @@ class BigImportTest {
     // SMS reading on, as on Don's phone once he allows it; the emulator's inbox has no bank SMS.
     @get:Rule(order = 0) val sms: GrantPermissionRule =
         GrantPermissionRule.grant(android.Manifest.permission.READ_SMS, android.Manifest.permission.RECEIVE_SMS)
-    @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule(order = 1) val skipWelcome = SkipWelcome()
+    @get:Rule(order = 2) val compose = createAndroidComposeRule<MainActivity>()
     private lateinit var backup: File
     private var transactions = 0
 

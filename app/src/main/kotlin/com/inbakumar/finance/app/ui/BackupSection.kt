@@ -149,7 +149,7 @@ fun BackupSection(state: SettingsState, zone: ZoneId, actions: BackupActions) {
 }
 
 @Composable
-private fun PasswordDialog(
+internal fun PasswordDialog(
     title: String,
     note: String,
     confirm: Boolean,

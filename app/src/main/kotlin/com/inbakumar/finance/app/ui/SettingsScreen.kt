@@ -23,6 +23,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Functions
@@ -126,7 +130,12 @@ fun SettingsScreen(
     onRemoveOwnPayee: (String) -> Unit = {},
     onRemoveShopRule: (String) -> Unit = {},
     onSetup: () -> Unit = {},
+    onDeleteAll: () -> Unit = {},
+    /** Shows the on-phone welcome (#101) again. */
+    onWelcome: () -> Unit = {},
 ) {
+    var confirmDelete by remember { mutableStateOf(false) }
+    if (confirmDelete) DeleteAllDialog(onConfirm = { confirmDelete = false; onDeleteAll() }, onDismiss = { confirmDelete = false })
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { LargeTitle("Settings") }
         item { SectionLabel("Privacy") }
@@ -235,8 +244,9 @@ fun SettingsScreen(
                     Text(
                         "Pick a folder in Google Drive. Each morning around 4:15 AM Aagaaru writes a summary file there that your own AI assistant can read: " +
                             "this month's money in and out, budgets, bills and subscriptions due this week, and bank reminders " +
-                            "like points expiring. It never writes card or account numbers, balances or security codes. Aagaaru also reads " +
-                            "a bank email file your assistant leaves there and adds what each email says to the matching spend.",
+                            "like points expiring. It never writes card or account numbers, balances or security codes. Google Drive uploads " +
+                            "this file to Google's cloud, where your assistant reads it. Aagaaru also reads the email file your daily " +
+                            "email task leaves there and adds what each email says to the matching spend.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -284,6 +294,60 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("app-version"),
             )
         }
+        // E17: everything Aagaaru keeps, and how to remove it all.
+        item { SectionLabel("Your data") }
+        item {
+            Text(
+                "Aagaaru keeps your entries on this phone until you delete them, and keeps no copy anywhere else. " +
+                    "Backups keep your newest five in the folder you picked. The daily summary and the email file " +
+                    "live in your own Google Drive folder.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+        }
+        item {
+            Group {
+                GroupRow("Name and first steps", state.ownerName.ifEmpty { "Not set" }, onClick = onWelcome)
+                Row(
+                    Modifier.fillMaxWidth().clickable { confirmDelete = true }.heightIn(min = 52.dp).padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.DeleteForever, contentDescription = null, tint = aagaaru.outflow)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Delete all my data", color = aagaaru.outflow)
+                }
+            }
+        }
         item { Spacer(Modifier.height(32.dp)) }
     }
+}
+
+/** Asks Don to type DELETE, so all his data is never removed by a slip of the thumb. */
+@Composable
+private fun DeleteAllDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    var typed by remember { mutableStateOf("") }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete all your data?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "This removes every entry, budget, bill, rule and setting from this phone, and the key that locks them. " +
+                        "It can't be undone. Your backup files and the files in your Drive folder stay; delete those yourself if you want. " +
+                        "Aagaaru closes and opens again empty.",
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = typed, onValueChange = { typed = it.take(10) }, singleLine = true,
+                    label = { Text("Type DELETE to confirm") },
+                )
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onConfirm, enabled = typed.trim() == "DELETE") {
+                Text("Delete everything", color = aagaaru.outflow)
+            }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

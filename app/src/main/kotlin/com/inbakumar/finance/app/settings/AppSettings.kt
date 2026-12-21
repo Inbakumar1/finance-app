@@ -125,6 +125,16 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean(KEY_CASH, false)
         set(value) { prefs.edit().putBoolean(KEY_CASH, value).apply() }
 
+    /** The on-phone welcome (#101) was finished or skipped. */
+    var welcomeDone: Boolean
+        get() = prefs.getBoolean("welcome_done", false)
+        set(value) { prefs.edit().putBoolean("welcome_done", value).apply() }
+
+    /** What Aagaaru calls its owner on Home. Kept on this phone only; empty means no name. */
+    var ownerName: String
+        get() = prefs.getString("owner_name", "") ?: ""
+        set(value) { prefs.edit().putString("owner_name", value).apply() }
+
     /** Don closed the first-run setup checklist. */
     var setupDismissed: Boolean
         get() = prefs.getBoolean(KEY_SETUP_DONE, false)

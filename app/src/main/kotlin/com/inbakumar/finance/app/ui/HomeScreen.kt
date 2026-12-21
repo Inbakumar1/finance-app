@@ -85,12 +85,21 @@ fun HomeScreen(
     onInsight: ((com.inbakumar.finance.core.insights.InsightLine) -> Unit)? = null,
     /** Opens the money-in screen from the meter (S35, #89). */
     onMoneyIn: (() -> Unit)? = null,
+    /** The name from the welcome (#101); empty shows no greeting. */
+    ownerName: String = "",
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { Spacer(Modifier.height(4.dp)) }
+        if (ownerName.isNotEmpty()) item {
+            Text(
+                "Hello, $ownerName",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+        }
         if (state.health.isNotEmpty() && !state.loading) item { HealthBanner(state.health, onFixHealth) }
         if (!smsCanRead && !state.loading && state.error == null) item { SmsTurnOnCard(onTurnOnSms, onSmsSettings) }
         if (showSetup && setupTotal > 0 && setupDone < setupTotal && !state.loading) item { SetupCard(setupDone, setupTotal, onSetup) }

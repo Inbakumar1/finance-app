@@ -12,6 +12,9 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
@@ -46,7 +49,7 @@ class WalkThroughTest {
 
     @Before fun setUp() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        AppSettings(context).apply { allowScreenshots = true; appLockOn = false }
+        AppSettings(context).apply { allowScreenshots = true; appLockOn = false; welcomeDone = false; ownerName = "" }
         val backup = File(context.cacheDir, "walkthrough.csv")
         SyntheticCsvBackup.write(backup, LocalDate.now(ZoneId.of("Asia/Kolkata")))
         runBlocking { (context.applicationContext as FinanceApp).repository.importBackupCsv(Uri.fromFile(backup)) }
@@ -77,7 +80,11 @@ class WalkThroughTest {
 
     @Test
     fun picturesOfEveryScreen() {
-        compose.waitUntil(120_000) { has("Aagaaru") && !has("Opening your data") && !has("Welcome to Aagaaru") }
+        compose.waitUntil(30_000) { has("Set up Aagaaru") }
+        shot("welcome")
+        compose.onNode(hasSetTextAction()).performTextInput("Don")
+        compose.onNodeWithText("Start using Aagaaru").performScrollTo().performClick()
+        compose.waitUntil(120_000) { has("Hello, Don") && !has("Opening your data") && !has("Welcome to Aagaaru") }
         shot("home")
         listOf(
             "Expenses", "Spends", "Money in", "Budgets", "Bills", "Accounts", "Best card to use", "Subscriptions",

@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.inbakumar.finance.app.ui.WelcomeScreen
 import com.inbakumar.finance.app.ui.AddTransactionScreen
 import com.inbakumar.finance.app.ui.EditTransactionSheet
 import com.inbakumar.finance.app.ui.LocalFadeNonSpend
@@ -347,7 +348,15 @@ class MainActivity : FragmentActivity() {
                         onContinueUnlocked = { lockState.onUnlocked() },
                     )
                 } else {
-                    MainContent(
+                    LaunchedEffect(Unit) { vm.start() }
+                    if (!settingsState.welcomeDone) {
+                        WelcomeScreen(
+                            state = settingsState,
+                            onAppLock = vm::setAppLock,
+                            onSetBackupPassword = vm::setBackupPassword,
+                            onDone = vm::finishWelcome,
+                        )
+                    } else MainContent(
                         zone, onChooseFile = ::chooseBackupFile, onAskSms = ::askSmsPermission, onSmsSettings = ::openAppSettings,
                         onPickFolder = ::chooseIlakyaFolder, onStopSharing = ::stopSharingWithIlakya,
                         backup = backupActions(),
@@ -708,6 +717,7 @@ private fun MainContent(
             when (route) {
                 Route.HOME -> HomeScreen(
                     state = home,
+                    ownerName = settings.ownerName,
                     zone = zone,
                     onViewCharts = { go(Route.EXPENSES) },
                     onManageBudgets = { go(Route.BUDGETS) },
@@ -880,6 +890,16 @@ private fun MainContent(
                     onRemoveOwnPayee = vm::removeOwnPayee,
                     onRemoveShopRule = vm::removeShopRule,
                     onSetup = { go(Route.SETUP) },
+                    onWelcome = vm::showWelcomeAgain,
+                    onDeleteAll = {
+                        vm.deleteAllData {
+                            // Opens Aagaaru again, empty, in a fresh process.
+                            val restart = android.content.Intent(context, MainActivity::class.java)
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                            context.startActivity(restart)
+                            Runtime.getRuntime().exit(0)
+                        }
+                    },
                 )
                 Route.ADD -> androidx.compose.runtime.key(prefill) { AddTransactionScreen(
                     prefill = prefill,

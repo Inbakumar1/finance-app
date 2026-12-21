@@ -88,6 +88,9 @@ internal object DatabaseKey {
         return cipher.doFinal(blob, IV_BYTES, blob.size - IV_BYTES)
     }
 
+    /** Removes the Keystore key itself, for "Delete all my data" (audit E17). */
+    fun forgetAll() = runCatching { deleteWrappingKey() }
+
     private fun deleteWrappingKey() {
         KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS)
     }

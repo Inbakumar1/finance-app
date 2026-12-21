@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- No INTERNET permission yet: Phase 1 keeps every rupee on the phone. -->
+    <!-- E20: WorkManager adds this for network conditions, which Aagaaru never uses. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Bank SMS are read on the phone to add spends. With no internet permission, no SMS can leave it. -->
     <uses-permission android:name="android.permission.READ_SMS" />

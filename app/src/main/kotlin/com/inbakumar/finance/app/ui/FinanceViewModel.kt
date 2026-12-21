@@ -359,6 +359,9 @@ data class SettingsState(
     val theme: String = AppSettings.THEME_SYSTEM,
     val fadeNonSpend: Boolean = false,
     val appLockOn: Boolean = true,
+    /** The on-phone welcome (#101) still waits to be shown. */
+    val welcomeDone: Boolean = true,
+    val ownerName: String = "",
     val backupFolderName: String? = null,
     val backupPasswordSet: Boolean = false,
     val lastBackupMillis: Long = 0,
@@ -1351,6 +1354,8 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             theme = appSettings.theme,
             fadeNonSpend = appSettings.fadeNonSpend,
             appLockOn = appSettings.appLockOn,
+            welcomeDone = appSettings.welcomeDone,
+            ownerName = appSettings.ownerName,
             backupFolderName = appSettings.backupFolder?.let { SharedFolder.name(app, it) ?: "Picked folder" },
             backupPasswordSet = com.inbakumar.finance.app.datasafety.BackupFile.password(app) != null,
             lastBackupMillis = appSettings.lastBackupMillis,
@@ -1406,6 +1411,20 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     fun setFadeNonSpend(fade: Boolean) {
         appSettings.fadeNonSpend = fade
         _settings.value = _settings.value.copy(fadeNonSpend = fade)
+    }
+
+    /** Ends the on-phone welcome (#101). No account and no sign-in: the name stays on this phone. */
+    fun finishWelcome(name: String) {
+        val clean = name.trim().replace(Regex("\\s+"), " ").take(30)
+        appSettings.ownerName = clean
+        appSettings.welcomeDone = true
+        _settings.value = _settings.value.copy(ownerName = clean, welcomeDone = true)
+    }
+
+    /** Settings > Show the welcome again. */
+    fun showWelcomeAgain() {
+        appSettings.welcomeDone = false
+        _settings.value = _settings.value.copy(welcomeDone = false)
     }
 
     fun setAppLock(on: Boolean) {
@@ -1756,7 +1775,28 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         return out
     }
 
-    init {
+    /** Deletes all of Aagaaru's data on this phone (audit E17), then calls [then] to restart the app. */
+    fun deleteAllData(then: () -> Unit) {
+        viewModelScope.launch {
+            runCatching { repository.deleteAllData() }
+                .onSuccess { then() }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    _settings.value = _settings.value.copy(backupMessage = "Not everything could be deleted. Try again.")
+                }
+        }
+    }
+
+    private var started = false
+
+    /**
+     * Opens Aagaaru's data on screen. Called when the app is unlocked (or the lock is off), so
+     * nothing is read into the screens before the fingerprint or PIN (audit E14). Background work
+     * (bank SMS, backups, the daily summary) still runs while locked, as before.
+     */
+    fun start() {
+        if (started) return
+        started = true
         viewModelScope.launch {
             runCatching { repository.database() }
                 .onSuccess {
