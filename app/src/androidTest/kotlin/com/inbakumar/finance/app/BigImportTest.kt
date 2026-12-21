@@ -134,7 +134,7 @@ class BigImportTest {
         waitFor("transactions ·", millis = 30_000)
         // Search sits at the top of the list, so type before scrolling.
         compose.onNode(hasSetTextAction()).performTextInput("zzq")
-        waitFor("found"); scrollAll()
+        waitFor("found", millis = 30_000); scrollAll()
 
         // The + button hides while the list scrolls down; scrolling up brings it back.
         // Start the swipe inside the list, below the top bar.

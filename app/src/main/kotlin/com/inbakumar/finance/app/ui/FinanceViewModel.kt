@@ -780,6 +780,9 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     private val txMonth = MutableStateFlow(repository.thisMonth())
     private val txQuery = MutableStateFlow("")
 
+    /** What is typed in Search, straight away, so typing never waits for the search to finish. */
+    val queryText: StateFlow<String> = txQuery
+
     /** The spending month today falls in, by Don's month start day. */
     fun currentMonth(): YearMonth = repository.thisMonth()
 

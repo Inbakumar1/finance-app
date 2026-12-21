@@ -410,6 +410,7 @@ private fun MainContent(
     val expenses by vm.expenses.collectAsStateWithLifecycle()
     val categoryDetail by vm.categoryDetail.collectAsStateWithLifecycle()
     val transactions by vm.transactions.collectAsStateWithLifecycle()
+    val queryText by vm.queryText.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val notice by vm.notice.collectAsStateWithLifecycle()
@@ -685,6 +686,7 @@ private fun MainContent(
                     onFilters = { showFilters = true },
                     onClearFilters = { vm.setSearchFilters(SearchFilters()) },
                     thisMonth = vm.currentMonth(),
+                    queryText = queryText,
                 )
                 Route.BUDGETS -> BudgetsScreen(
                     state = budgets,

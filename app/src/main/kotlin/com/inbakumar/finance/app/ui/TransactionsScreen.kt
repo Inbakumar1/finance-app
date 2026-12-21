@@ -195,6 +195,7 @@ fun TransactionsScreen(
     onFilters: () -> Unit = {},
     onClearFilters: () -> Unit = {},
     thisMonth: YearMonth = YearMonth.now(zone),
+    queryText: String = state.query,
 ) {
     val searching = state.query.trim().length >= 2 || state.filters.active
     var kindsOpen by remember { mutableStateOf(false) }
@@ -205,12 +206,12 @@ fun TransactionsScreen(
         item { LargeTitle("Transactions") }
         item {
             OutlinedTextField(
-                value = state.query,
+                value = queryText,
                 onValueChange = onQuery,
                 placeholder = { Text("Search transactions") },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
-                    if (state.query.isNotEmpty()) {
+                    if (queryText.isNotEmpty()) {
                         IconButton(onClick = { onQuery("") }) { Icon(Icons.Rounded.Close, contentDescription = "Clear search") }
                     }
                 },
