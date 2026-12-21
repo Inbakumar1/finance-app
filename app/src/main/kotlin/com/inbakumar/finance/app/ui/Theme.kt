@@ -135,7 +135,7 @@ object Space {
     val xl = 24.dp
     val margin = 16.dp
     val cardCorner = 16.dp
-    val minTouch = 44.dp
+    val minTouch = 48.dp
 }
 
 private val LocalAagaaru = staticCompositionLocalOf { LightTokens }

@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tamil (A15). Plain everyday Tamil; brand, bank and app names stay as they are. -->
+<resources>
+    <string name="summary_title">சுருக்கம்</string>
+    <string name="summary_loading">கணக்கிடுகிறது…</string>
+    <string name="summary_empty">இந்தக் காலத்தில் இன்னும் பதிவுகள் இல்லை.</string>
+    <string name="summary_where">பணம் எங்கே போனது</string>
+    <string name="summary_reading">இது என்ன சொல்கிறது</string>
+    <string name="summary_ask_ai">என் AI-யிடம் கேள்</string>
+    <string name="summary_set_up_ai">என் AI-ஐ அமை</string>
+    <string name="summary_pdf">PDF அறிக்கை</string>
+    <string name="summary_note">உங்கள் சொந்தப் பதிவுகளிலிருந்து இந்தப் போனிலேயே கணக்கிடப்பட்டது. நீங்கள் அனுப்பினால் மட்டுமே எதுவும் போனை விட்டு வெளியேறும்.</string>
+
+    <string name="money_in_title">வரவு</string>
+    <string name="money_in_six_months">ஆறு மாதங்கள்</string>
+    <string name="money_in_entries">இந்த மாத வரவுகள்</string>
+    <string name="money_in_none">இந்த மாதம் இன்னும் வரவு இல்லை.</string>
+    <string name="money_in_rule">உங்கள் சொந்தக் கணக்குகளுக்கு இடையிலான பரிமாற்றங்களும் கார்டு பில் செலுத்தல்களும் இங்கே கணக்கில் சேராது. மாற்ற ஒரு பதிவைத் தொடவும்.</string>
+
+    <string name="my_ai_title">என் AI</string>
+    <string name="my_ai_switch">என் சொந்த AI உதவியாளரைப் பயன்படுத்து</string>
+    <string name="my_ai_switch_detail">நீங்கள் இயக்கும் வரை அணைந்தே இருக்கும். அனுப்பும் முன் ஒவ்வொரு சொல்லையும் பார்ப்பீர்கள்.</string>
+    <string name="my_ai_which">எந்த உதவியாளர்</string>
+    <string name="my_ai_preview">அனுப்பப்படுவது</string>
+    <string name="my_ai_question">உங்கள் கேள்வி</string>
+    <string name="my_ai_preview_note">கார்டு, கணக்கு, போன் எண்கள், குறியீடுகள், மின்னஞ்சல் முகவரிகள் நீக்கப்படும். AI செயலியில் நீங்கள் மீண்டும் Send அழுத்துவீர்கள்.</string>
+    <string name="my_ai_send">%1$s-இல் திற</string>
+    <string name="my_ai_automation">தானியக்கம்</string>
+    <string name="my_ai_automation_switch">பிற செயலிகள் ஒரு செலவைத் தொடங்கலாம்</string>
+    <string name="my_ai_automation_detail">ஒரு AI அல்லது தானியக்கச் செயலி \"250 food at cafe\" போன்ற உரையை Aagaaru-க்குப் பகிரலாம். Aagaaru செலவு சேர்க்கும் திரையை நிரப்பித் திறக்கும்; நீங்களே சேமிப்பீர்கள்.</string>
+    <string name="my_ai_privacy">Aagaaru-க்கு இணைய அனுமதி இல்லை, அதனால் அது தானாக எதையும் அனுப்ப முடியாது. நீங்கள் தேர்ந்தெடுக்கும் செயலிக்கு Android உரையைக் கொடுக்கும்.</string>
+
+    <string name="widget_title">இந்த மாதச் செலவு</string>
+    <string name="widget_open">Aagaaru-ஐத் திற</string>
+    <string name="widget_hidden">தொகைகள் மறைக்கப்பட்டுள்ளன</string>
+    <string name="widget_description">இந்த மாதச் செலவும் பட்ஜெட்டில் மீதமும்</string>
+
+    <string name="help_title">உதவி</string>
+    <string name="help_questions">பொதுவான கேள்விகள்</string>
+    <string name="help_problem">பிழை அறிக்கை</string>
+    <string name="help_no_problem">கடந்த முறை செயலி சரியாக மூடப்பட்டது. அறிவிக்க எதுவும் இல்லை.</string>
+    <string name="help_has_problem">கடந்த முறை செயலி எதிர்பாராமல் மூடப்பட்டது. அறிக்கையில் தொகை, பெயர், கணக்கு எண் எதுவும் இல்லை.</string>
+    <string name="help_copy">அறிக்கையை நகலெடு</string>
+    <string name="help_copied">நகலெடுக்கப்பட்டது</string>
+    <string name="help_feedback">கருத்து</string>
+    <string name="help_feedback_detail">செயலியின் பதிப்பும் போன் மாடலும் நிரப்பப்பட்டு உங்கள் மின்னஞ்சல் அல்லது அரட்டைச் செயலி திறக்கும். கார்டு அல்லது கணக்கு எண் இல்லாமல் நீங்கள் கண்டதைச் சேர்க்கவும்.</string>
+    <string name="help_send_feedback">கருத்து அனுப்பு</string>
+    <string name="faq_sms_q">Aagaaru என் செலவுகளை எப்படிக் கண்டுபிடிக்கிறது?</string>
+    <string name="faq_sms_a">இந்தப் போனில் வரும் வங்கி SMS-களைப் படித்து ஒவ்வொரு செலவையும் சேர்க்கிறது. தனிப்பட்ட செய்திகளும் வங்கிப் பணச் செய்தி அல்லாதவையும் தவிர்க்கப்படும், வைக்கப்படாது.</string>
+    <string name="faq_missed_q">ஒரு செலவு விடுபட்டுள்ளது. என்ன செய்வது?</string>
+    <string name="faq_missed_a">மேலும் > வங்கி SMS திறக்கவும். Aagaaru படிக்க முடியாத செய்திகள் அங்கே இருக்கும். + பொத்தானாலும் செலவைச் சேர்க்கலாம்.</string>
+    <string name="faq_internet_q">என் தரவு இணையத்துக்குப் போகுமா?</string>
+    <string name="faq_internet_a">இல்லை. Aagaaru-க்கு இணைய அனுமதி இல்லை. உங்கள் தரவு இந்தப் போனில் மறையாக்கப்பட்ட தரவுத்தளத்தில் இருக்கும்; நீங்களே ஒரு கோப்பைப் பகிர்ந்தால் மட்டுமே வெளியே போகும்.</string>
+    <string name="faq_backup_q">காப்புப் பிரதியை எப்படி வைப்பது?</string>
+    <string name="faq_backup_a">அமைப்புகளில் காப்புக் கடவுச்சொல்லை அமைத்து ஒரு கோப்புறையைத் தேர்ந்தெடுக்கவும். Aagaaru ஒவ்வொரு வாரமும் மறையாக்கப்பட்ட காப்புப் பிரதியை அங்கே எழுதும். புதிய போனில் \"காப்பை இறக்கு\" மூலம் மீட்கலாம்.</string>
+    <string name="faq_ai_q">ChatGPT அல்லது Claude-ஐ Aagaaru உடன் எப்படிப் பயன்படுத்துவது?</string>
+    <string name="faq_ai_a">மெனுவில் என் AI-ஐ இயக்கி உங்கள் உதவியாளரைத் தேர்ந்தெடுக்கவும். முதலில் சுருக்கத்தைப் பார்ப்பீர்கள், பிறகு Android உங்கள் AI செயலியில் அதைத் திறக்கும்.</string>
+    <string name="faq_regular_q">வழக்கமானவை, விதிவிலக்கானவை என்றால் என்ன?</string>
+    <string name="faq_regular_a">மளிகை, கட்டணங்கள் போன்ற வழக்கமான செலவுகள் ஒவ்வொரு மாதமும் வரும். பயணம், போன் வாங்குதல் போன்ற விதிவிலக்கானவை வராது. வகை வாரியாகவோ செலவு வாரியாகவோ அமைக்கலாம்.</string>
+    <string name="faq_screenshot_q">ஏன் திரைப்பிடிப்பு எடுக்க முடியவில்லை?</string>
+    <string name="faq_screenshot_a">உங்கள் தொகைகளைப் பாதுகாக்க திரைப்பிடிப்பு அணைக்கப்பட்டுள்ளது. அமைப்புகள் > தனியுரிமை > திரைப்பிடிப்பை அனுமதி என்பதில் இயக்கலாம்.</string>
+    <string name="faq_pay_q">Aagaaru ஒரு கட்டணத்தைச் செலுத்துமா?</string>
+    <string name="faq_pay_a">இல்லை. Aagaaru ஆலோசனை மட்டுமே தரும். அது ஒருபோதும் பணம் செலுத்தவோ நகர்த்தவோ செய்யாது.</string>
+
+    <string name="nav_home">முகப்பு</string>
+    <string name="nav_expenses">செலவுகள்</string>
+    <string name="nav_spends">பதிவுகள்</string>
+    <string name="nav_money_in">வரவு</string>
+    <string name="nav_budgets">பட்ஜெட்</string>
+    <string name="nav_bills">கட்டணங்கள்</string>
+    <string name="nav_accounts">கணக்குகள்</string>
+    <string name="nav_best_card">சிறந்த கார்டு</string>
+    <string name="nav_subscriptions">சந்தாக்கள்</string>
+    <string name="nav_summary">சுருக்கம்</string>
+    <string name="nav_report">மாத அறிக்கை</string>
+    <string name="nav_categories">வகைகள்</string>
+    <string name="nav_review">இரட்டைப் பதிவுகள்</string>
+    <string name="nav_compare">வேறு செயலியுடன் ஒப்பிடு</string>
+    <string name="nav_sms">வங்கி SMS</string>
+    <string name="nav_my_ai">என் AI</string>
+    <string name="nav_import">காப்பை இறக்கு</string>
+    <string name="nav_setup">அமைப்புப் பட்டியல்</string>
+    <string name="nav_settings">அமைப்புகள்</string>
+    <string name="nav_help">உதவி</string>
+    <string name="nav_all_accounts">எல்லாக் கணக்குகளும்</string>
+    <string name="tab_plan">திட்டம்</string>
+    <string name="tab_cards">கார்டுகள்</string>
+    <string name="tab_more">மேலும்</string>
+    <string name="on">இயக்கத்தில்</string>
+    <string name="off">அணைப்பில்</string>
+
+    <string name="welcome_title">Aagaaru-ஐ அமைக்கவும்</string>
+    <string name="welcome_intro">கணக்கு இல்லை, உள்நுழைவு இல்லை. Aagaaru-க்கு இணைய அனுமதி இல்லை, அதனால் கீழே உள்ள அனைத்தும் இந்தப் போனிலேயே இருக்கும்.</string>
+    <string name="welcome_name_title">Aagaaru உங்களை எப்படி அழைக்க வேண்டும்?</string>
+    <string name="welcome_name_note">முகப்பில் காட்டப்படும். வேண்டாமென்றால் காலியாக விடலாம்.</string>
+    <string name="welcome_name_label">உங்கள் பெயர்</string>
+    <string name="welcome_lock_title">செயலியைப் பூட்டு</string>
+    <string name="welcome_lock_note">Aagaaru திறக்கும் ஒவ்வொரு முறையும் கைரேகை அல்லது போன் PIN கேட்கும்; உங்கள் போனை கையில் வைத்திருப்பவர் உங்கள் பணக் கணக்கைப் படிக்க முடியாது.</string>
+    <string name="welcome_backup_title">காப்புக் கடவுச்சொல்</string>
+    <string name="welcome_backup_note">உங்கள் காப்புப் பிரதிகளைப் பூட்டும். இது இல்லாமல் உங்களாலும் வேறு யாராலும் காப்பைத் திறக்க முடியாது; உங்கள் கடவுச்சொல் மேலாளரில் வைத்துக்கொள்ளுங்கள்.</string>
+    <string name="welcome_backup_saved">இந்தப் போனில் சேமிக்கப்பட்டது.</string>
+    <string name="welcome_backup_set">காப்புக் கடவுச்சொல்லை அமை</string>
+    <string name="welcome_start">Aagaaru-ஐத் தொடங்கு</string>
+    <string name="welcome_skip">இப்போது வேண்டாம்</string>
+    <string name="welcome_later">இவை அனைத்தையும் பின்னர் அமைப்புகளில் மாற்றலாம்.</string>
+    <string name="home_hello">வணக்கம், %1$s</string>
+    <string name="settings_language">மொழி</string>
+    <string name="settings_language_detail">English அல்லது தமிழ். இந்தத் தேர்வை Android, Aagaaru-க்கு மட்டும் வைத்துக்கொள்ளும்.</string>
+</resources>

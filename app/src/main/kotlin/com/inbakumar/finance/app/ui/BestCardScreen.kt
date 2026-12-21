@@ -2,6 +2,7 @@ package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -243,7 +244,7 @@ private fun MyCardsGroup(
                 val hits = onSearch(typed).filter { it.id !in mine.catalogue }
                 hits.forEach { c ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { onAdd(c.id); typed = "" }.padding(vertical = 10.dp),
+                        Modifier.heightIn(min = Space.minTouch).fillMaxWidth().clickable { onAdd(c.id); typed = "" }.padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         androidx.compose.material3.Icon(Icons.Rounded.CreditCard, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -255,7 +256,7 @@ private fun MyCardsGroup(
                     }
                 }
                 Row(
-                    Modifier.fillMaxWidth().clickable { other = true }.padding(vertical = 10.dp),
+                    Modifier.heightIn(min = Space.minTouch).fillMaxWidth().clickable { other = true }.padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("Other: add \"${typed.trim()}\" by hand", color = MaterialTheme.colorScheme.primary)

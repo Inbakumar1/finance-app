@@ -3,6 +3,7 @@ package com.inbakumar.finance.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -92,7 +93,7 @@ fun InsightsCard(lines: List<InsightLine>, onLine: ((InsightLine) -> Unit)? = nu
                 }
                 // Each line opens what it talks about (#89).
                 Row(
-                    Modifier.fillMaxWidth().clickable(enabled = onLine != null) { onLine?.invoke(line) },
+                    Modifier.heightIn(min = Space.minTouch).fillMaxWidth().clickable(enabled = onLine != null) { onLine?.invoke(line) },
                     verticalAlignment = Alignment.Top,
                 ) {
                     Box(Modifier.padding(top = 6.dp).size(8.dp).background(color, RoundedCornerShape(4.dp)))

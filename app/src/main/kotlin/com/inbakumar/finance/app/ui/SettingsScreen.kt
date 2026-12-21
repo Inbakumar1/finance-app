@@ -294,6 +294,29 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("app-version"),
             )
         }
+        // A15: Android 13 and later keep a language per app; Aagaaru offers English and Tamil.
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            item {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val tamil = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "ta"
+                Group {
+                    GroupRow(
+                        androidx.compose.ui.res.stringResource(com.inbakumar.finance.app.R.string.settings_language),
+                        if (tamil) "தமிழ்" else "English",
+                        subtitle = androidx.compose.ui.res.stringResource(com.inbakumar.finance.app.R.string.settings_language_detail),
+                        divider = false,
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent("android.settings.APP_LOCALE_SETTINGS")
+                                        .setData(android.net.Uri.fromParts("package", context.packageName, null)),
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+        }
         // E17: everything Aagaaru keeps, and how to remove it all.
         item { SectionLabel("Your data") }
         item {

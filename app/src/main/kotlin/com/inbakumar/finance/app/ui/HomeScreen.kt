@@ -2,6 +2,7 @@ package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.horizontalScroll
@@ -95,7 +96,7 @@ fun HomeScreen(
         item { Spacer(Modifier.height(4.dp)) }
         if (ownerName.isNotEmpty()) item {
             Text(
-                "Hello, $ownerName",
+                androidx.compose.ui.res.stringResource(com.inbakumar.finance.app.R.string.home_hello, ownerName),
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
@@ -262,7 +263,7 @@ private fun SafeCard(state: HomeState, safe: com.inbakumar.finance.core.insights
                     val due = java.time.LocalDate.ofEpochDay(b.nextDueEpochDay)
                     Column(
                         Modifier.background(MaterialTheme.colorScheme.surfaceVariant, androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                            .clickable(onClick = onViewBills).padding(horizontal = 12.dp, vertical = 8.dp)
+                            .heightIn(min = Space.minTouch).clickable(onClick = onViewBills).padding(horizontal = 12.dp, vertical = 8.dp)
                             .semantics(mergeDescendants = true) {},
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -548,7 +549,7 @@ private fun FooterLinks(state: HomeState, zone: ZoneId, onImport: () -> Unit, on
                 "${state.pendingDuplicates} possible duplicates to review",
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clickable(onClick = onReview).padding(vertical = 8.dp),
+                modifier = Modifier.heightIn(min = Space.minTouch).clickable(onClick = onReview).padding(vertical = 8.dp).wrapContentHeight(),
             )
         }
         state.lastImport?.let {
@@ -561,7 +562,7 @@ private fun FooterLinks(state: HomeState, zone: ZoneId, onImport: () -> Unit, on
         Text(
             "Import a newer backup file",
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.clickable(onClick = onImport).padding(vertical = 8.dp),
+            modifier = Modifier.heightIn(min = Space.minTouch).clickable(onClick = onImport).padding(vertical = 8.dp).wrapContentHeight(),
         )
     }
 }

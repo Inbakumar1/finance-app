@@ -17,14 +17,16 @@ Aagaaru (ஆகாறு) means "the way money comes in". The name comes from Th
 ## What it does
 
 - **Automatic spends** from bank and card SMS, as they arrive. Teach it any message it can't read.
-- **Home** with this month's spend, a money in vs out meter, insights and questions only when something looks off.
+- **Home** with this month's spend, a money in vs out meter, safe to spend until month end with a bill calendar, insights and questions only when something looks off (double charges and fees too).
+- **Bills that close themselves** when a payment SMS or a payment email matches them.
 - **Interactive charts**: touch or slide across any month to see its figures and open its spends.
 - **Summary** of this month, last month, this year and last year, plus a **PDF report** to share.
 - **Regular vs exceptional** spending, budgets, bills and subscriptions.
 - **Pocket vs credit**: how much came from savings and how much from cards, with a simple score.
 - **Best card to use**: pick your cards by name from a list built from the banks' public pages, or add your own.
 - **Import** a backup or any bank CSV, with a column check before anything is added.
-- **Home screen widget**, dark mode, app lock, hidden amounts, large-text support.
+- **Home screen widget**, dark mode, app lock, hidden amounts, large-text support, English and Tamil (தமிழ்).
+- **No account and no sign-in**: a short welcome on the phone, and Delete all my data in Settings.
 
 ## Privacy in one paragraph
 

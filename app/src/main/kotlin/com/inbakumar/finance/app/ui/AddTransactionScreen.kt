@@ -404,7 +404,7 @@ fun CategoryPickerSheet(
                 }
                 item {
                     Column(
-                        Modifier.clickable { naming = true }.padding(vertical = 10.dp),
+                        Modifier.heightIn(min = Space.minTouch).clickable { naming = true }.padding(vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(

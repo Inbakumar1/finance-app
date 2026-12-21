@@ -26,6 +26,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.inbakumar.finance.app.R
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -53,46 +55,45 @@ fun WelcomeScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         BrandTile(56.dp)
-        Text("Set up Aagaaru", style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.welcome_title), style = MaterialTheme.typography.headlineSmall)
         Text(
-            "No account and no sign-in. Aagaaru has no internet permission, so everything below stays on this phone.",
+            stringResource(R.string.welcome_intro),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        WelcomeStep(1, "What should Aagaaru call you?", "Shown on Home. Leave it empty if you like.") {
+        WelcomeStep(1, stringResource(R.string.welcome_name_title), stringResource(R.string.welcome_name_note)) {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it.take(30) },
-                label = { Text("Your name") },
+                label = { Text(stringResource(R.string.welcome_name_label)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
                 modifier = Modifier.fillMaxWidth(),
             )
         }
 
-        WelcomeStep(2, "Lock the app", "Fingerprint or phone PIN each time Aagaaru opens, so someone holding your phone can't read your money.") {
+        WelcomeStep(2, stringResource(R.string.welcome_lock_title), stringResource(R.string.welcome_lock_note)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (state.appLockOn) "On" else "Off", modifier = Modifier.weight(1f))
+                Text(stringResource(if (state.appLockOn) R.string.on else R.string.off), modifier = Modifier.weight(1f))
                 Switch(checked = state.appLockOn, onCheckedChange = onAppLock)
             }
         }
 
         WelcomeStep(
-            3, "Backup password",
-            "Locks your backups. Without it a backup can't be opened, by you or anyone, so keep it in your password manager.",
+            3, stringResource(R.string.welcome_backup_title), stringResource(R.string.welcome_backup_note),
         ) {
             if (state.backupPasswordSet) {
-                Text("Saved on this phone.", color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.welcome_backup_saved), color = MaterialTheme.colorScheme.primary)
             } else {
-                OutlinedButton(onClick = { askPassword = true }) { Text("Set a backup password") }
+                OutlinedButton(onClick = { askPassword = true }) { Text(stringResource(R.string.welcome_backup_set)) }
             }
         }
 
         Spacer(Modifier.height(4.dp))
-        Button(onClick = { onDone(name) }, modifier = Modifier.fillMaxWidth()) { Text("Start using Aagaaru") }
-        TextButton(onClick = { onDone(state.ownerName) }, modifier = Modifier.fillMaxWidth()) { Text("Skip for now") }
+        Button(onClick = { onDone(name) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.welcome_start)) }
+        TextButton(onClick = { onDone(state.ownerName) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.welcome_skip)) }
         Text(
-            "You can change all of this later in Settings.",
+            stringResource(R.string.welcome_later),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

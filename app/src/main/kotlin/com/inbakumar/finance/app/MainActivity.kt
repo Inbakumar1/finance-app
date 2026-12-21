@@ -424,17 +424,22 @@ private fun CrashReportDialog(report: String, onCopy: () -> Unit, onLater: () ->
 }
 
 /** Where the app can go. Home is always at the bottom of the back stack. */
-private enum class Route(val menuLabel: String?) {
-    HOME("Home"), EXPENSES("Expenses"), TRANSACTIONS("Spends"), MONEY_IN("Money in"), BUDGETS("Budgets"), BILLS("Bills"),
-    ACCOUNTS("Accounts"), BEST_CARD("Best card to use"), SUBSCRIPTIONS("Subscriptions"), SUMMARY("Summary"),
-    REPORT("Monthly report"), CATEGORIES("Categories"), REVIEW("Review duplicates"), COMPARE("Compare with another app"), SMS("Bank SMS"),
-    MY_AI("My AI"), IMPORT("Import backup"), SETUP("Setup checklist"), SETTINGS("Settings"), HELP("Help"),
+private enum class Route(val menuLabel: String?, @androidx.annotation.StringRes val labelRes: Int = 0) {
+    HOME("Home", R.string.nav_home), EXPENSES("Expenses", R.string.nav_expenses), TRANSACTIONS("Spends", R.string.nav_spends),
+    MONEY_IN("Money in", R.string.nav_money_in), BUDGETS("Budgets", R.string.nav_budgets), BILLS("Bills", R.string.nav_bills),
+    ACCOUNTS("Accounts", R.string.nav_accounts), BEST_CARD("Best card to use", R.string.nav_best_card),
+    SUBSCRIPTIONS("Subscriptions", R.string.nav_subscriptions), SUMMARY("Summary", R.string.nav_summary),
+    REPORT("Monthly report", R.string.nav_report), CATEGORIES("Categories", R.string.nav_categories),
+    REVIEW("Review duplicates", R.string.nav_review), COMPARE("Compare with another app", R.string.nav_compare),
+    SMS("Bank SMS", R.string.nav_sms), MY_AI("My AI", R.string.nav_my_ai), IMPORT("Import backup", R.string.nav_import),
+    SETUP("Setup checklist", R.string.nav_setup), SETTINGS("Settings", R.string.nav_settings), HELP("Help", R.string.nav_help),
     CATEGORY(null), ADD(null), PLAN(null), CARDS(null), MORE(null),
 }
 
 /** The five tabs at the bottom (sheet row 26): Home, Spends, Plan (budgets and bills), Cards, More. */
 private val TABS = listOf(
-    Route.HOME to "Home", Route.TRANSACTIONS to "Spends", Route.PLAN to "Plan", Route.CARDS to "Cards", Route.MORE to "More",
+    Route.HOME to R.string.nav_home, Route.TRANSACTIONS to R.string.nav_spends, Route.PLAN to R.string.tab_plan,
+    Route.CARDS to R.string.tab_cards, Route.MORE to R.string.tab_more,
 )
 
 private val defaultCategories = listOf("Food", "Groceries", "Fuel", "Health", "Shopping", "Travel", "Bills", "Misc")
@@ -622,7 +627,7 @@ private fun MainContent(
                     BrandTile(40.dp)
                     Column(Modifier.padding(start = 12.dp)) {
                         Text("Aagaaru", style = MaterialTheme.typography.titleLarge)
-                        Text("All accounts", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(androidx.compose.ui.res.stringResource(R.string.nav_all_accounts), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -634,7 +639,7 @@ private fun MainContent(
                         else -> 0
                     }
                     NavigationDrawerItem(
-                        label = { Text(r.menuLabel!!) },
+                        label = { Text(androidx.compose.ui.res.stringResource(r.labelRes)) },
                         icon = { Icon(menuIcon(r), contentDescription = null) },
                         badge = { if (badge > 0) Text(badge.toString()) },
                         selected = route == r || (r == Route.EXPENSES && route == Route.CATEGORY),
@@ -706,7 +711,7 @@ private fun MainContent(
                                 selected = route == r,
                                 onClick = { goFromMenu(r) },
                                 icon = { Icon(tabIcon(r), contentDescription = null) },
-                                label = { Text(label) },
+                                label = { Text(androidx.compose.ui.res.stringResource(label)) },
                             )
                         }
                     }

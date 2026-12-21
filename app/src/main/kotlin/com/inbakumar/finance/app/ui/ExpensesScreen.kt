@@ -167,7 +167,7 @@ private fun BarsCard(state: ExpensesState, onCategory: (String) -> Unit) {
         state.shares.forEach { s ->
             val color = categoryColor(s.category)
             Column(
-                Modifier.fillMaxWidth().clickable { onCategory(s.category) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier.heightIn(min = Space.minTouch).fillMaxWidth().clickable { onCategory(s.category) }.padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row {
@@ -241,7 +241,7 @@ fun CategoryDetailScreen(
                     Column(
                         Modifier.clip(RoundedCornerShape(12.dp))
                             .background(if (selected) categoryColor(c).copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface)
-                            .clickable { onCategory(c) }.padding(horizontal = 10.dp, vertical = 8.dp),
+                            .heightIn(min = Space.minTouch).clickable { onCategory(c) }.padding(horizontal = 10.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         CategoryBadge(c, 32.dp)

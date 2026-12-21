@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Upgrade check, run by CI on an Android 15 test phone: does the new release build install over the
-# version Don has (0.8.0), open his database and keep every row? (0.9.0 keeps database version 10.) Made-up data only.
-#   1. 0.8.0, built from its release commit with the same key Don's copy has, writes made-up data with its
+# version Don has (0.9.0), open his database and keep every row? (0.10.0 keeps database version 10, on a newer SQLCipher.) Made-up data only.
+#   1. 0.9.0, built from its release commit with the same key Don's copy has, writes made-up data with its
 #      own test and stays installed.
 #   2. The new release build (shrunk, same key) is installed over it and started, as Don would.
 #   3. The new version's own test checks the data, without clearing it first.
@@ -9,17 +9,17 @@ set -u
 PKG=com.inbakumar.finance
 fail() { echo "UPGRADE_CHECK failed: $1"; adb logcat -d -b crash | tail -120; adb logcat -d | grep -E "AagaaruDb|AndroidRuntime" | tail -40; exit 1; }
 
-echo "== 1. 0.8.0 writes made-up data"
+echo "== 1. 0.9.0 writes made-up data"
 (cd old && ./gradlew :app:connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=com.inbakumar.finance.app.reinstall.BackupStep1WriteTest \
   -Pandroid.testInstrumentationRunnerArguments.clearPackageData=false \
-  -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true --no-daemon -q) || fail "0.8.0 could not write its data"
-adb shell dumpsys package $PKG | grep -m1 versionName || fail "0.8.0 is not installed"
+  -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true --no-daemon -q) || fail "0.9.0 could not write its data"
+adb shell dumpsys package $PKG | grep -m1 versionName || fail "0.9.0 is not installed"
 adb uninstall $PKG.test > /dev/null 2>&1 || true
 
 echo "== 2. Install the new release build over it and start it"
 APK=$(ls app/build/outputs/apk/releaseCheck/*.apk | head -1)
-adb install -r "$APK" || fail "the release build did not install over 0.8.0"
+adb install -r "$APK" || fail "the release build did not install over 0.9.0"
 adb shell dumpsys package $PKG | grep -m1 versionName
 adb logcat -c
 adb shell am start -W -n $PKG/$PKG.app.MainActivity || fail "the release build did not start"
@@ -38,5 +38,5 @@ adb shell am force-stop $PKG
 echo "== 3. The new version checks the data"
 ./gradlew :app:connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=com.inbakumar.finance.app.upgrade.UpgradeCheckTest \
-  -Pandroid.testInstrumentationRunnerArguments.clearPackageData=false --no-daemon || fail "data from 0.8.0 was not kept"
+  -Pandroid.testInstrumentationRunnerArguments.clearPackageData=false --no-daemon || fail "data from 0.9.0 was not kept"
 echo "UPGRADE_CHECK passed"

@@ -157,7 +157,7 @@ fun SplitCard(split: RegularitySplit, onClassify: () -> Unit, refundsPaise: Long
                 Text(
                     "${split.unclassifiedCount} spends are unclassified. Set a class for a category in Categories, or open a spend.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.clickable(onClick = onClassify),
+                    modifier = Modifier.heightIn(min = Space.minTouch).clickable(onClick = onClassify),
                 )
             }
         }
@@ -205,7 +205,7 @@ fun RegularityPicker(current: Regularity?, hasShop: Boolean, onPick: (Regularity
         if (current != null && current != Regularity.UNCLASSIFIED) TextButton(onClick = { onPick(null, false) }) { Text("Clear") }
     }
     if (hasShop) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { wholeShop = !wholeShop }) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = Space.minTouch).clickable { wholeShop = !wholeShop }) {
             Switch(checked = wholeShop, onCheckedChange = { wholeShop = it })
             Spacer(Modifier.width(8.dp))
             Text("For every spend at this shop", style = MaterialTheme.typography.bodyMedium)
