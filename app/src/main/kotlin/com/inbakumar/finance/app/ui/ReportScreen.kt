@@ -1,6 +1,8 @@
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import com.inbakumar.finance.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,7 +49,7 @@ fun ReportScreen(
     LaunchedEffect(Unit) { if (hasTransactions) onOpen() }
 
     LazyColumn(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { LargeTitle("Monthly report") }
+        item { LargeTitle(stringResource(R.string.nav_report)) }
         item {
             Text(
                 "What went wrong this month",
@@ -84,7 +86,7 @@ private fun reportItems(scope: androidx.compose.foundation.lazy.LazyListScope, r
     if (r.totalPaise == 0L) return@with
 
     if (r.overruns.isNotEmpty()) {
-        item { SectionLabel("Over budget") }
+        item { SectionLabel(stringResource(R.string.label_over_budget)) }
         item {
             Group {
                 r.overruns.forEachIndexed { i, o ->
@@ -95,7 +97,7 @@ private fun reportItems(scope: androidx.compose.foundation.lazy.LazyListScope, r
         }
     }
     if (r.rises.isNotEmpty()) {
-        item { SectionLabel("Spent more than usual") }
+        item { SectionLabel(stringResource(R.string.label_spent_more)) }
         item {
             Group {
                 r.rises.forEachIndexed { i, c ->
@@ -112,7 +114,7 @@ private fun reportItems(scope: androidx.compose.foundation.lazy.LazyListScope, r
         }
     }
     if (r.oneOffs.isNotEmpty()) {
-        item { SectionLabel("Big one-off spends") }
+        item { SectionLabel(stringResource(R.string.label_big_one_off)) }
         item {
             Group {
                 r.oneOffs.forEachIndexed { i, o ->
@@ -123,7 +125,7 @@ private fun reportItems(scope: androidx.compose.foundation.lazy.LazyListScope, r
         }
     }
     if (r.savings.isNotEmpty()) {
-        item { SectionLabel("Went well") }
+        item { SectionLabel(stringResource(R.string.label_went_well)) }
         item {
             Group {
                 r.savings.forEachIndexed { i, c ->

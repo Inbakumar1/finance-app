@@ -1,6 +1,8 @@
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.background
+import com.inbakumar.finance.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -59,7 +61,7 @@ fun SmsScreen(
         TeachSmsSheet(row, onSave = { i, paise, moneyIn, shop -> onTeach(row, i, paise, moneyIn, shop); teaching = null }, onDismiss = { teaching = null })
     }
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { LargeTitle("Bank SMS") }
+        item { LargeTitle(stringResource(R.string.nav_sms)) }
         if (!state.canRead) {
             item { SmsTurnOnCard(onTurnOn, onOpenSettings) }
         } else {
@@ -107,7 +109,7 @@ fun SmsScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 ) { Text(if (state.reading) "Reading…" else "Read new SMS now") }
             }
-            item { SectionLabel("Not understood") }
+            item { SectionLabel(stringResource(R.string.label_not_understood)) }
             if (state.notUnderstood.isEmpty()) {
                 item { Group { GroupRow("Every bank SMS with an amount was read.", "", divider = false) } }
             } else {

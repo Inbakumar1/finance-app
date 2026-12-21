@@ -1,6 +1,8 @@
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.background
+import com.inbakumar.finance.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.widthIn
@@ -203,8 +205,8 @@ fun trendLabels(months: List<java.time.YearMonth>): List<String> =
 @Composable
 private fun MeterCard(state: HomeState, onMoneyIn: (() -> Unit)?) {
     HomeCard(
-        "Aagaaru meter", trailing = monthName(state),
-        action = if (onMoneyIn != null) "See money in" else null, onAction = { onMoneyIn?.invoke() },
+        stringResource(R.string.home_meter), trailing = monthName(state),
+        action = if (onMoneyIn != null) stringResource(R.string.home_see_money_in) else null, onAction = { onMoneyIn?.invoke() },
     ) {
         AagaaruMeter(state.moneyInPaise, state.monthSpendPaise, Modifier.padding(top = 4.dp), weeks = state.weeks)
         if (state.moneyInPaise == 0L) {
@@ -226,7 +228,7 @@ private fun MeterCard(state: HomeState, onMoneyIn: (() -> Unit)?) {
 @Composable
 private fun SafeCard(state: HomeState, safe: com.inbakumar.finance.core.insights.SafeToSpend.Result, onViewBills: () -> Unit) {
     val over = safe.safePaise < 0
-    HomeCard("Safe to spend", trailing = "${safe.daysLeft} days left", action = "View bills", onAction = onViewBills) {
+    HomeCard(stringResource(R.string.home_safe_to_spend), trailing = "${safe.daysLeft} days left", action = stringResource(R.string.home_view_bills), onAction = onViewBills) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 if (over) "${rupeesWhole(-safe.safePaise)} over" else rupeesWhole(safe.safePaise),
@@ -282,7 +284,7 @@ private fun SafeCard(state: HomeState, safe: com.inbakumar.finance.core.insights
 
 @Composable
 private fun ExpensesCard(state: HomeState, onViewCharts: () -> Unit, onExpensesMonth: (java.time.YearMonth) -> Unit) {
-    HomeCard("Expenses", action = "View charts", onAction = onViewCharts) {
+    HomeCard(stringResource(R.string.nav_expenses), action = stringResource(R.string.home_view_charts), onAction = onViewCharts) {
         // The whole card opens the expenses analysis.
         Column(Modifier.fillMaxWidth().clickable(onClick = onViewCharts)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.Bottom) {
@@ -349,7 +351,7 @@ private fun Bar(fraction: Float, over: Boolean) {
 @Composable
 private fun BudgetsCard(state: HomeState, onManageBudgets: () -> Unit) {
     if (state.budgets.isEmpty() && state.monthlyBudgetPaise == null) {
-        HomeCard("Budgets", action = "Set budgets", onAction = onManageBudgets) {
+        HomeCard(stringResource(R.string.nav_budgets), action = stringResource(R.string.home_set_budgets), onAction = onManageBudgets) {
             Text(
                 "No budgets yet. Aagaaru can set them from your last 6 months in one tap.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -358,7 +360,7 @@ private fun BudgetsCard(state: HomeState, onManageBudgets: () -> Unit) {
         }
         return
     }
-    HomeCard("Budgets", action = "Manage all budgets", onAction = onManageBudgets) {
+    HomeCard(stringResource(R.string.nav_budgets), action = stringResource(R.string.home_manage_budgets), onAction = onManageBudgets) {
         val monthly = state.monthlyBudgetPaise
         if (monthly != null) {
             MonthlyBudgetBlock(monthly, state.monthSpendPaise, LocalDate.now(ZoneId.of("Asia/Kolkata")), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -430,9 +432,9 @@ private fun SafeLine(paise: Long) {
 @Composable
 private fun LatestCard(state: HomeState, zone: ZoneId, onViewTransactions: () -> Unit, onOpen: (Long) -> Unit) {
     HomeCard(
-        "Latest transactions",
+        stringResource(R.string.home_latest),
         trailing = "${state.monthSpendCount} this month",
-        action = "View transactions",
+        action = stringResource(R.string.home_view_transactions),
         onAction = onViewTransactions,
     ) {
         state.latest.forEachIndexed { i, t ->
@@ -474,7 +476,7 @@ private val paidDate = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 @Composable
 private fun BillsCard(state: HomeState, zone: ZoneId, onViewBills: () -> Unit, onPaid: (Long) -> Unit) {
     val trailing = when (state.unpaidBills) { 0 -> "All paid"; 1 -> "1 unpaid bill"; else -> "${state.unpaidBills} unpaid bills" }
-    HomeCard("Bills", trailing = trailing, action = "View all bills", onAction = onViewBills) {
+    HomeCard(stringResource(R.string.nav_bills), trailing = trailing, action = stringResource(R.string.home_view_all_bills), onAction = onViewBills) {
         if (state.bills.isEmpty()) {
             Text(
                 "No bills found yet. Add your own on the Bills screen.",

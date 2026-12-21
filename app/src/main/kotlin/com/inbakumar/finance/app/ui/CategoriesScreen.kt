@@ -1,6 +1,8 @@
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.background
+import com.inbakumar.finance.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -50,7 +52,7 @@ fun CategoriesScreen(
     val counted = state.rows.filter { it.counted }
     val notCounted = state.rows.filter { !it.counted }
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { LargeTitle("Categories") }
+        item { LargeTitle(stringResource(R.string.nav_categories)) }
         item {
             Text(
                 "Switch off \"Counted in reports\" for investments or one-off spends. They stay in your " +
@@ -69,11 +71,11 @@ fun CategoriesScreen(
             item { Group { GroupRow("Categories appear here once bank SMS are read or your backup file is imported.", "", divider = false) } }
         }
         if (counted.isNotEmpty()) {
-            item { SectionLabel("Counted in reports") }
+            item { SectionLabel(stringResource(R.string.label_counted_reports)) }
             item { CategoryGroup(counted, onCounted, onRegularity) { editing = it } }
         }
         if (notCounted.isNotEmpty()) {
-            item { SectionLabel("Not counted") }
+            item { SectionLabel(stringResource(R.string.label_not_counted)) }
             item { CategoryGroup(notCounted, onCounted, onRegularity) { editing = it } }
         }
         item { Spacer(Modifier.height(32.dp)) }

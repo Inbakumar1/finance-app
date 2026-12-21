@@ -3,6 +3,8 @@
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.background
+import com.inbakumar.finance.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,7 +46,7 @@ fun ReviewScreen(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item { LargeTitle("Review duplicates") }
+        item { LargeTitle(stringResource(R.string.nav_review)) }
         // Signature moment: once every pair is decided, say so plainly.
         if (state.pending.isEmpty() && state.decided.isNotEmpty()) {
             item {
@@ -93,7 +95,7 @@ fun ReviewScreen(
             }
         }
         if (state.decided.isNotEmpty()) {
-            item { SectionLabel("Recently decided") }
+            item { SectionLabel(stringResource(R.string.label_recently_decided)) }
             item {
                 Group {
                     state.decided.forEachIndexed { i, item ->

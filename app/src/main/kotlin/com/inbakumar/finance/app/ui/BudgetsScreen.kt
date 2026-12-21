@@ -1,6 +1,8 @@
 package com.inbakumar.finance.app.ui
 
 import android.Manifest
+import com.inbakumar.finance.app.R
+import androidx.compose.ui.res.stringResource
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -64,8 +66,8 @@ fun BudgetsScreen(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item { LargeTitle("Budgets") }
-        item { SectionLabel("Monthly budget") }
+        item { LargeTitle(stringResource(R.string.nav_budgets)) }
+        item { SectionLabel(stringResource(R.string.label_monthly_budget)) }
         item {
             Group {
                 val monthly = state.monthlyBudgetPaise
@@ -112,7 +114,7 @@ fun BudgetsScreen(
         } else {
             val total = state.rows.sumOf { it.budgetPaise }
             val spent = state.rows.sumOf { it.spentPaise }
-            item { SectionLabel("This month") }
+            item { SectionLabel(stringResource(R.string.label_this_month)) }
             item {
                 Group {
                     Column(Modifier.padding(16.dp)) {
@@ -125,7 +127,7 @@ fun BudgetsScreen(
                     }
                 }
             }
-            item { SectionLabel("By category · most over first") }
+            item { SectionLabel(stringResource(R.string.label_by_category_over)) }
             item {
                 Group {
                     state.rows.forEachIndexed { i, row ->

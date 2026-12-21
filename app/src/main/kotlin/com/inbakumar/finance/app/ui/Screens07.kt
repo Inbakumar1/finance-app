@@ -1,6 +1,8 @@
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.background
+import com.inbakumar.finance.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -232,7 +234,7 @@ fun SetupScreen(
 ) {
     var picking by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).testTag("setup")) {
-        LargeTitle("Setup checklist")
+        LargeTitle(stringResource(R.string.nav_setup))
         Text(
             "${steps.count { it.done }} of ${steps.size} done. Each step keeps Aagaaru working without you opening it.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -281,7 +283,7 @@ fun SetupScreen(
                 }
             }
         }
-        SectionLabel("Start without a backup")
+        SectionLabel(stringResource(R.string.label_start_no_backup))
         Group {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -326,7 +328,7 @@ fun CompareScreen(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).testTag("compare")) {
-        LargeTitle("Compare with another app")
+        LargeTitle(stringResource(R.string.nav_compare))
         when {
             state.loading -> Note("Comparing…")
             state.error != null -> Note(state.error)
@@ -406,7 +408,7 @@ private fun CompareDetail(m: MonthComparison, zone: ZoneId, onOpen: (Transaction
     }
     val entries = (m.onlyInAagaaru + m.markedSame + m.notCounted).sortedByDescending { it.amountPaise }.take(30)
     if (entries.isNotEmpty()) {
-        SectionLabel("The entries, biggest first")
+        SectionLabel(stringResource(R.string.label_entries_biggest))
         Group {
             entries.forEachIndexed { i, t -> TransactionRow(t, zone, divider = i < entries.lastIndex, onClick = { onOpen(t) }) }
         }
@@ -421,7 +423,7 @@ data class MoreItem(val label: String, val detail: String?, val icon: androidx.c
 @Composable
 fun MoreScreen(items: List<MoreItem>, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).testTag("more")) {
-        LargeTitle("More")
+        LargeTitle(stringResource(R.string.title_more))
         Group {
             items.forEachIndexed { i, item ->
                 Row(

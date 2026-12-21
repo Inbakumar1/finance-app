@@ -1,6 +1,8 @@
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.background
+import com.inbakumar.finance.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.foundation.layout.Arrangement
@@ -103,7 +105,7 @@ fun AccountsScreen(
     var editing by remember { mutableStateOf<MyAccount?>(null) }
     val lines = remember(state) { accountLines(state) }
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { LargeTitle("Accounts") }
+        item { LargeTitle(stringResource(R.string.nav_accounts)) }
         state.pocket?.let { p -> item { PocketCreditCard(p) } }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {

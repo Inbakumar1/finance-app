@@ -1,6 +1,8 @@
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.background
+import com.inbakumar.finance.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -221,7 +223,7 @@ fun TransactionsScreen(
         state.rows.groupBy { Instant.ofEpochMilli(it.timeMillis).atZone(zone).toLocalDate() }.toList()
     }
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("transactions")) {
-        item { LargeTitle("Spends") }
+        item { LargeTitle(stringResource(R.string.nav_spends)) }
         item {
             OutlinedTextField(
                 value = queryText,

@@ -1,6 +1,8 @@
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.runtime.remember
+import com.inbakumar.finance.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
@@ -137,8 +139,8 @@ fun SettingsScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     if (confirmDelete) DeleteAllDialog(onConfirm = { confirmDelete = false; onDeleteAll() }, onDismiss = { confirmDelete = false })
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { LargeTitle("Settings") }
-        item { SectionLabel("Privacy") }
+        item { LargeTitle(stringResource(R.string.nav_settings)) }
+        item { SectionLabel(stringResource(R.string.label_privacy)) }
         item {
             Group {
                 SwitchRow(
@@ -159,10 +161,10 @@ fun SettingsScreen(
                 )
             }
         }
-        item { SectionLabel("Counting") }
+        item { SectionLabel(stringResource(R.string.label_counting)) }
         item { CountingSection(state, onMonthStart, onAverage, onCash) }
         if (state.ownPayees.isNotEmpty()) {
-            item { SectionLabel("Your own and family accounts") }
+            item { SectionLabel(stringResource(R.string.label_family_accounts)) }
             item {
                 Group {
                     state.ownPayees.forEachIndexed { i, p ->
@@ -179,7 +181,7 @@ fun SettingsScreen(
             }
         }
         if (state.shopRules.isNotEmpty()) {
-            item { SectionLabel("Shop rules") }
+            item { SectionLabel(stringResource(R.string.label_shop_rules)) }
             item {
                 Group {
                     state.shopRules.forEachIndexed { i, r ->
@@ -201,9 +203,9 @@ fun SettingsScreen(
         item {
             Group { GroupRow("Setup checklist", "Open", subtitle = "Background running, SMS, notifications, backup", divider = false, onClick = onSetup) }
         }
-        item { SectionLabel("Backup and export") }
+        item { SectionLabel(stringResource(R.string.label_backup_export)) }
         item { BackupSection(state, zone, backup) }
-        item { SectionLabel("Look") }
+        item { SectionLabel(stringResource(R.string.label_look)) }
         item {
             Group {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -225,7 +227,7 @@ fun SettingsScreen(
                 )
             }
         }
-        item { SectionLabel("Daily summary for your AI") }
+        item { SectionLabel(stringResource(R.string.label_daily_summary)) }
         item {
             Group {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -318,7 +320,7 @@ fun SettingsScreen(
             }
         }
         // E17: everything Aagaaru keeps, and how to remove it all.
-        item { SectionLabel("Your data") }
+        item { SectionLabel(stringResource(R.string.label_your_data)) }
         item {
             Text(
                 "Aagaaru keeps your entries on this phone until you delete them, and keeps no copy anywhere else. " +

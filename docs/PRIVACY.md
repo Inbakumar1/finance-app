@@ -1,6 +1,6 @@
 # Aagaaru privacy notes
 
-Last updated: 21 December 2026, for version 0.10.0.
+Last updated: 21 December 2026, for version 0.11.0.
 
 ## The short version
 
@@ -16,7 +16,7 @@ Aagaaru keeps your money data on your phone. It has no internet permission, so i
 
 - Your entries, categories, budgets, bills and settings, in an encrypted database (SQLCipher) on the phone. Its key is protected by Android's Keystore.
 - Card and account numbers are cut to their last 4 digits.
-- A few small files beside the database (shop names you renamed, SMS wordings you taught, your card list and the widget's figures), sealed with the same Keystore key.
+- A few small files beside the database (shop names you renamed, SMS wordings you taught, your card list, the accounts and cash you set up, and the widget's figures), sealed with the same Keystore key.
 - Everything stays until you delete it. Backups keep your newest five.
 - A short note on why the app last closed, if it crashed. It holds code locations and the phone model only, never amounts, names or numbers.
 
@@ -37,7 +37,7 @@ Once a file or text reaches another app, that app's own privacy terms apply.
 
 - It never connects to the internet, shows ads or tracks you.
 - It never pays, moves or holds money. It only advises.
-- It never sends your SMS anywhere.
+- It never sends your SMS anywhere, and it cannot send SMS at all. "Check balance" only opens your own SMS app with the bank's words filled in; you press Send.
 
 ## Your controls
 
@@ -48,6 +48,20 @@ Once a file or text reaches another app, that app's own privacy terms apply.
 - Settings > Your data > **Delete all my data** removes every entry, rule and setting from the phone, with the key that locks them. Uninstalling does the same.
 - Backups and files in your Drive folder are yours and stay until you delete them.
 
+## How long data is kept
+
+Everything stays on the phone until you delete it, use Delete all my data, or uninstall. Aagaaru keeps no copy anywhere else.
+
 ## Contact
 
 Use Help, then Send feedback, in the app.
+
+## Before this is used as the Play Store privacy policy (1.0.0 track, L5)
+
+Checked against Google Play's rules on 21 December 2026. Still needed:
+
+- A public web page for the policy. Google asks for a link, and the Data safety form can't be finished without one. Publishing it is a decision for the app owner.
+- A contact address for privacy questions that is meant to be public. The in-app feedback route alone is not enough for the store.
+- The developer name as it will show on the store listing.
+
+Already covered: what is read, how it is used, that nothing is shared, how it is kept and protected, how long it is kept, and how to delete it.

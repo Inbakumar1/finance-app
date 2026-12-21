@@ -1,6 +1,8 @@
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.background
+import com.inbakumar.finance.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,7 +59,7 @@ fun ExpensesScreen(
 ) {
     var view by rememberSaveable { mutableIntStateOf(0) }
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        item { LargeTitle("Expenses") }
+        item { LargeTitle(stringResource(R.string.nav_expenses)) }
         item { MonthSwitcher(state.month, onMonth) }
         item {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -81,12 +83,12 @@ fun ExpensesScreen(
         }
         if (state.splits.isNotEmpty()) {
             // Item 18: every month by class, with the budget and the average; tap a month to open it.
-            item { SectionLabel("Monthly expenses · touch a month") }
+            item { SectionLabel(stringResource(R.string.label_monthly_expenses_touch)) }
             item {
                 Group { CombinationChart(state.splits, state.averagePaise, state.month, onMonth, Modifier.padding(8.dp), onOpenMonth = onOpenMonth) }
             }
         } else if (state.trend.isNotEmpty()) {
-            item { SectionLabel("Monthly expenses") }
+            item { SectionLabel(stringResource(R.string.label_monthly_expenses)) }
             item {
                 Group {
                     TrendChart(

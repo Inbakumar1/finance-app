@@ -1,6 +1,8 @@
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.background
+import com.inbakumar.finance.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.platform.testTag
@@ -63,7 +65,7 @@ fun BestCardScreen(
     var amountText by rememberSaveable { mutableStateOf(state.amountRupees.toString()) }
     var linking by rememberSaveable { mutableStateOf<String?>(null) }
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("best-card"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { LargeTitle("Best card to use") }
+        item { LargeTitle(stringResource(R.string.nav_best_card)) }
         item {
             Group {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -88,7 +90,7 @@ fun BestCardScreen(
                 }
             }
         }
-        item { SectionLabel("Where you're paying") }
+        item { SectionLabel(stringResource(R.string.label_where_paying)) }
         item {
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(BestCard.places, key = { it.id }) { p ->
@@ -96,7 +98,7 @@ fun BestCardScreen(
                 }
             }
         }
-        item { SectionLabel("My cards") }
+        item { SectionLabel(stringResource(R.string.label_my_cards)) }
         item { MyCardsGroup(state.myCards, catalogueNames, onSearchCards, onAddCatalogueCard, onAddOwnCard, onRemoveCard) }
         item { SectionLabel("Your cards for ${state.place.label.lowercase(Locale.ENGLISH)}") }
         when {
@@ -125,7 +127,7 @@ fun BestCardScreen(
             }
         }
         if (state.picks.isNotEmpty()) {
-            item { SectionLabel("Your cards this cycle") }
+            item { SectionLabel(stringResource(R.string.label_cards_this_cycle)) }
             item {
                 val cards = state.picks.map { it.card }.sortedBy { it.name }
                 Group {

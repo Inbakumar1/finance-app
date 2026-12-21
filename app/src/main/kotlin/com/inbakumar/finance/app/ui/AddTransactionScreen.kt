@@ -1,6 +1,8 @@
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.background
+import com.inbakumar.finance.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -163,7 +165,7 @@ fun AddTransactionScreen(
 
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding().testTag("add-transaction")) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            LargeTitle("Add transaction")
+            LargeTitle(stringResource(R.string.title_add_transaction))
             Group {
                 // Type
                 FieldRow("Type") {
@@ -295,7 +297,7 @@ fun AddTransactionScreen(
                     }
                 }
             }
-            SectionLabel("Notes")
+            SectionLabel(stringResource(R.string.label_notes))
             Group {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(

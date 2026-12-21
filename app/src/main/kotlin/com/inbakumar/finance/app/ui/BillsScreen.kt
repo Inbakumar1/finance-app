@@ -1,6 +1,8 @@
 package com.inbakumar.finance.app.ui
 
 import java.time.format.TextStyle
+import com.inbakumar.finance.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import android.Manifest
@@ -84,7 +86,7 @@ fun BillsScreen(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item { LargeTitle("Bills") }
+        item { LargeTitle(stringResource(R.string.nav_bills)) }
 
         state.message?.let { msg -> item { Hint(msg, BillRed) } }
 
@@ -118,7 +120,7 @@ fun BillsScreen(
                 }
             }
         } else {
-            item { SectionLabel("Coming up") }
+            item { SectionLabel(stringResource(R.string.label_coming_up)) }
             item {
                 Group {
                     active.forEachIndexed { i, b ->
@@ -130,7 +132,7 @@ fun BillsScreen(
         }
 
         if (recentlyPaid.isNotEmpty()) {
-            item { SectionLabel("Marked paid") }
+            item { SectionLabel(stringResource(R.string.label_marked_paid)) }
             item {
                 Group {
                     recentlyPaid.forEachIndexed { i, b ->
@@ -161,7 +163,7 @@ fun BillsScreen(
         }
 
         if (stopped.isNotEmpty()) {
-            item { SectionLabel("Reminders off") }
+            item { SectionLabel(stringResource(R.string.label_reminders_off)) }
             item {
                 Group {
                     stopped.forEachIndexed { i, b ->

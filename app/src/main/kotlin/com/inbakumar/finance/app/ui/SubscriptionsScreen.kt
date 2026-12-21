@@ -1,6 +1,8 @@
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.background
+import com.inbakumar.finance.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,7 +30,7 @@ import java.time.ZoneId
 @Composable
 fun SubscriptionsScreen(state: SubscriptionsState, zone: ZoneId, modifier: Modifier = Modifier) {
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { LargeTitle("Subscriptions") }
+        item { LargeTitle(stringResource(R.string.nav_subscriptions)) }
         when {
             state.error != null -> item { Group { GroupRow(state.error, "", divider = false) } }
             state.loading -> item { Group { GroupRow("Looking through your spends…", "", divider = false) } }
@@ -64,7 +66,7 @@ fun SubscriptionsScreen(state: SubscriptionsState, zone: ZoneId, modifier: Modif
                         }
                     }
                 }
-                item { SectionLabel("Next charge first") }
+                item { SectionLabel(stringResource(R.string.label_next_charge)) }
                 item {
                     val top = state.rows.maxOf { it.lastAmountPaise }.coerceAtLeast(1)
                     Group {
