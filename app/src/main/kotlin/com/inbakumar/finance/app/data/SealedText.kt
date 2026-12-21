@@ -10,12 +10,21 @@ import java.io.File
 internal object SealedText {
     private val MAGIC = "AGS1".toByteArray(Charsets.US_ASCII)
 
-    /** The file's text, or null when it is missing or can no longer be opened (the Keystore key changed). */
+    /** A sealed file exists but can't be opened just now. Nothing should be written over it. */
+    class SealedUnavailableException(name: String) : java.io.IOException("Could not open $name just now")
+
+    /**
+     * The file's text, or null when it is missing. When the file exists but can't be read or
+     * opened, this throws [SealedUnavailableException] instead of returning null (outside audit X1):
+     * a caller that reads, changes and writes back would otherwise replace the whole file with
+     * only its change.
+     */
     fun read(file: File): String? {
         if (!file.exists()) return null
-        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: throw SealedUnavailableException(file.name)
         if (bytes.size >= MAGIC.size && bytes.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) {
             return DatabaseKey.open(bytes.copyOfRange(MAGIC.size, bytes.size))?.toString(Charsets.UTF_8)
+                ?: throw SealedUnavailableException(file.name)
         }
         return bytes.toString(Charsets.UTF_8)
     }

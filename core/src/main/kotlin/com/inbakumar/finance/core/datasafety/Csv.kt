@@ -4,8 +4,9 @@ package com.inbakumar.finance.core.datasafety
 object Csv {
     fun field(value: String?): String {
         val v = value.orEmpty()
-        // A leading = + - @ would make Excel run the text as a formula; a quote mark keeps it text.
-        val safe = if (v.isNotEmpty() && v[0] in "=+-@" && v.toDoubleOrNull() == null) "'$v" else v
+        // A leading = + - @ (or a tab or carriage return, OWASP's list; outside audit X4) would make
+        // Excel run the text as a formula; a quote mark keeps it text. Plain numbers like -250 stay numbers.
+        val safe = if (v.isNotEmpty() && v[0] in "=+-@\t\r" && v.toDoubleOrNull() == null) "'$v" else v
         return if (safe.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + safe.replace("\"", "\"\"") + "\"" else safe
     }
 

@@ -165,28 +165,56 @@ object BackupFile {
     /** Locks [plain] with the saved password. */
     fun lock(context: Context, plain: ByteArray): ByteArray {
         val pw = password(context) ?: error("Set a backup password first.")
-        return try { BackupCrypto.encrypt(plain, pw) } finally { pw.fill(' ') }
+        return try {
+            val locked = BackupCrypto.encrypt(plain, pw)
+            // X3: a backup that can't be opened with the password isn't a backup; check before saving.
+            check(BackupCrypto.decrypt(locked, pw).contentEquals(plain)) { "The backup didn't open again after locking." }
+            locked
+        } finally { pw.fill(' ') }
     }
 
-    /** Writes [bytes] as a new file in the folder Don picked, and keeps only the newest [keep] backups there. */
+    /**
+     * Writes [bytes] as [name] in the folder Don picked, and keeps only the newest [keep] backups
+     * there. The new backup is written and read back before the old one with today's name is
+     * removed (outside audit X3), so a failed write never leaves him without a backup.
+     */
     fun writeToFolder(context: Context, tree: Uri, name: String, bytes: ByteArray, keep: Int = 5): Uri {
-        val resolver = context.contentResolver
-        val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-        val existing = mutableListOf<Pair<String, String>>() // documentId to name
-        resolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
-            while (c.moveToNext()) existing += c.getString(0) to c.getString(1)
+        val folder = SafFolder(context, tree)
+        val id = com.inbakumar.finance.core.datasafety.SafeReplace.write(folder, name, bytes, keep)
+        return DocumentsContract.buildDocumentUriUsingTree(tree, id)
+    }
+
+    /** The picked folder through Android's document access. */
+    private class SafFolder(context: Context, private val tree: Uri) : com.inbakumar.finance.core.datasafety.BackupFolder {
+        private val resolver = context.contentResolver
+        private val treeId = DocumentsContract.getTreeDocumentId(tree)
+        private fun uri(id: String) = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+
+        override fun list(): List<com.inbakumar.finance.core.datasafety.BackupFolder.Doc> {
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, treeId)
+            val out = ArrayList<com.inbakumar.finance.core.datasafety.BackupFolder.Doc>()
+            resolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+                while (c.moveToNext()) out += com.inbakumar.finance.core.datasafety.BackupFolder.Doc(c.getString(0), c.getString(1) ?: "")
+            }
+            return out
         }
-        // Same name today: replace it.
-        existing.filter { it.second == name }.forEach { (id, _) ->
-            DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, id))
+
+        override fun create(name: String): String {
+            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, treeId)
+            val created = DocumentsContract.createDocument(resolver, parent, "application/octet-stream", name)
+                ?: error("Could not create the backup file in that folder.")
+            return DocumentsContract.getDocumentId(created)
         }
-        val uri = DocumentsContract.createDocument(resolver, parent, "application/octet-stream", name)
-            ?: error("Could not create the backup file in that folder.")
-        resolver.openOutputStream(uri, "w")?.use { it.write(bytes) } ?: error("Could not write the backup file.")
-        existing.filter { it.second != name && it.second.startsWith("Aagaaru-backup-") && it.second.endsWith(".aagaaru") }
-            .sortedByDescending { it.second }.drop(keep - 1)
-            .forEach { (id, _) -> runCatching { DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, id)) } }
-        return uri
+
+        override fun write(id: String, bytes: ByteArray) {
+            resolver.openOutputStream(uri(id), "w")?.use { it.write(bytes) } ?: error("Could not write the backup file.")
+        }
+
+        override fun read(id: String): ByteArray =
+            resolver.openInputStream(uri(id))?.use { it.readBytes() } ?: error("Could not read the backup file back.")
+
+        override fun delete(id: String) {
+            DocumentsContract.deleteDocument(resolver, uri(id))
+        }
     }
 }

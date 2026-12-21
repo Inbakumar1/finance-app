@@ -75,6 +75,9 @@ fun HomeScreen(
     smsNotUnderstood: Int = 0,
     onOpenSms: () -> Unit = {},
     onFixHealth: (String) -> Unit = {},
+    /** X1: the data couldn't be opened. Try again changes nothing; Start empty sets the data aside. */
+    onRetryOpen: () -> Unit = {},
+    onStartEmpty: () -> Unit = {},
     setupDone: Int = 0,
     setupTotal: Int = 0,
     showSetup: Boolean = false,
@@ -107,7 +110,13 @@ fun HomeScreen(
         if (!smsCanRead && !state.loading && state.error == null) item { SmsTurnOnCard(onTurnOnSms, onSmsSettings) }
         if (showSetup && setupTotal > 0 && setupDone < setupTotal && !state.loading) item { SetupCard(setupDone, setupTotal, onSetup) }
         when {
-            state.error != null -> item { Group { GroupRow(state.error, "", divider = false) } }
+            state.error != null -> item {
+                Group {
+                    GroupRow(state.error, "", subtitle = "Your data stays on this phone.")
+                    GroupRow("Try again", "", onClick = onRetryOpen)
+                    GroupRow("Start empty, keep this data aside", "", subtitle = "Only if Try again keeps failing", divider = false, onClick = onStartEmpty)
+                }
+            }
             state.loading -> item { Group { GroupRow("Opening your data…", "", divider = false) } }
             state.transactionCount == 0 -> item { EmptyHome(onImport, onSetup) }
             else -> {

@@ -990,8 +990,10 @@ class FinanceRepository(
             androidx.work.WorkManager.getInstance(context).cancelAllWork()
             val dbFile = context.getDatabasePath(FinanceDatabase.FILE_NAME)
             for (suffix in listOf("", "-wal", "-shm", "-journal")) {
-                java.io.File(dbFile.path + suffix).delete()
-                java.io.File(dbFile.path + suffix + ".setaside").delete()
+                val f = java.io.File(dbFile.path + suffix)
+                f.delete()
+                // Every set-aside copy, from any version, goes too: this is the one place that deletes them.
+                DatabaseKey.setAsideCopies(f).forEach { it.delete() }
             }
             listOf(context.filesDir, context.noBackupFilesDir).forEach { dir ->
                 dir.listFiles()?.forEach { if (it.isFile) it.delete() }
@@ -1008,6 +1010,66 @@ class FinanceRepository(
         }
     }
 
+    /**
+     * Data set aside earlier whose key today's Keystore can still open (outside audit X1). Before
+     * 0.12.0 a key that was only slow to read could count as lost; such data can come back.
+     * Returns the set-aside name ending (like ".setaside-1766300000000"), or null. Changes nothing.
+     */
+    suspend fun recoverableSetAside(): String? = withContext(Dispatchers.IO) {
+        val keyFile = java.io.File(context.noBackupFilesDir, FinanceDatabase.KEY_FILE_NAME)
+        val dbFile = context.getDatabasePath(FinanceDatabase.FILE_NAME)
+        DatabaseKey.setAsideCopies(keyFile).sortedByDescending { it.lastModified() }.firstNotNullOfOrNull { k ->
+            val ending = k.name.removePrefix(keyFile.name)
+            ending.takeIf { java.io.File(dbFile.path + it).exists() && DatabaseKey.canOpen(k) }
+        }
+    }
+
+    /**
+     * Brings back data set aside under [ending]: today's data and key are set aside first (kept,
+     * never deleted), then the earlier ones move back. The app restarts afterwards.
+     */
+    suspend fun bringBackSetAside(ending: String) = withContext(Dispatchers.IO) {
+        smsLock.withLock {
+            openLock.withLock {
+                db?.close()
+                db = null
+                val keyFile = java.io.File(context.noBackupFilesDir, FinanceDatabase.KEY_FILE_NAME)
+                val dbFile = context.getDatabasePath(FinanceDatabase.FILE_NAME)
+                val oldKey = java.io.File(keyFile.path + ending)
+                val oldDb = java.io.File(dbFile.path + ending)
+                check(oldKey.exists() && oldDb.exists()) { "The earlier data is no longer there" }
+                val stamp = System.currentTimeMillis()
+                DatabaseKey.setAside(keyFile, stamp)
+                FinanceDatabase.setAsideDatabase(dbFile, stamp)
+                for (suffix in listOf("-wal", "-shm", "-journal")) {
+                    val f = java.io.File(dbFile.path + suffix + ending)
+                    if (f.exists()) check(f.renameTo(java.io.File(dbFile.path + suffix))) { "Could not move " + f.name }
+                }
+                check(oldDb.renameTo(dbFile)) { "Could not move the earlier database back" }
+                check(oldKey.renameTo(keyFile)) { "Could not move the earlier key back" }
+                settings.dbSetAsideMillis = 0
+            }
+        }
+    }
+
+    /**
+     * For when the data can't be opened and Try again keeps failing: sets today's data and key
+     * aside (kept, never deleted) so Aagaaru can start empty. The app restarts afterwards; Home
+     * then offers the backup, and brings the data back if its key starts working again.
+     */
+    suspend fun startEmptyKeepingData() = withContext(Dispatchers.IO) {
+        smsLock.withLock {
+            openLock.withLock {
+                db?.close()
+                db = null
+                val stamp = System.currentTimeMillis()
+                DatabaseKey.setAside(java.io.File(context.noBackupFilesDir, FinanceDatabase.KEY_FILE_NAME), stamp)
+                FinanceDatabase.setAsideDatabase(context.getDatabasePath(FinanceDatabase.FILE_NAME), stamp)
+                settings.dbSetAsideMillis = stamp
+            }
+        }
+    }
+
     /** Checks bills against payments now, for the Bills screen and after an import. */
     suspend fun checkBillsPaid(nowMillis: Long = System.currentTimeMillis()): Int = withContext(Dispatchers.IO) {
         val database = database()
@@ -1017,10 +1079,14 @@ class FinanceRepository(
     private val shopNamesFile get() = java.io.File(context.filesDir, "shop-names.json")
 
     /** Shops Don renamed (#97): old name, lower case, to his name. Applied to new entries too. */
-    private fun shopNames(): Map<String, String> = runCatching {
-        val o = org.json.JSONObject(SealedText.read(shopNamesFile) ?: return emptyMap())
-        o.keys().asSequence().associateWith { o.getString(it) }
-    }.getOrDefault(emptyMap())
+    private fun shopNames(): Map<String, String> {
+        // A file that can't be opened throws here, so a rename never writes over the others (X1).
+        val text = SealedText.read(shopNamesFile) ?: return emptyMap()
+        return runCatching {
+            val o = org.json.JSONObject(text)
+            o.keys().asSequence().associateWith { o.getString(it) }
+        }.getOrDefault(emptyMap())
+    }
 
     /** Renames [oldName] to [newName] on every entry, now and when new ones arrive. Returns how many changed. */
     suspend fun renameShop(oldName: String, newName: String): Int = withContext(Dispatchers.IO) {
@@ -1082,8 +1148,11 @@ class FinanceRepository(
     private val taughtFile get() = java.io.File(context.filesDir, "taught-sms.json")
 
     /** The SMS wordings the user taught (A5), kept in the app's private folder. */
-    fun taughtRules(): List<com.inbakumar.finance.core.sms.TaughtSms.Rule> =
-        runCatching { com.inbakumar.finance.core.sms.TaughtSms.fromJson(SealedText.read(taughtFile)!!) }.getOrDefault(emptyList())
+    fun taughtRules(): List<com.inbakumar.finance.core.sms.TaughtSms.Rule> {
+        // Throws when the file exists but can't be opened, so teaching never writes over it (X1).
+        val text = SealedText.read(taughtFile) ?: return emptyList()
+        return runCatching { com.inbakumar.finance.core.sms.TaughtSms.fromJson(text) }.getOrDefault(emptyList())
+    }
 
     /**
      * Teach me this SMS (A5): keeps the wording of [row] so the next SMS worded the same way is

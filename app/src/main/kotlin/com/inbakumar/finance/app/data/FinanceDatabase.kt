@@ -53,10 +53,13 @@ abstract class FinanceDatabase : RoomDatabase() {
     companion object {
         const val FILE_NAME = "finance.db"
 
-        /** Moves the database file and its journal files aside, keeping one earlier copy at most. */
-        internal fun setAsideDatabase(dbFile: java.io.File) {
+        /**
+         * Moves the database file and its journal files aside under [stamp]. Earlier set-aside
+         * copies are kept; if a move fails it stops and nothing is deleted (outside audit X2).
+         */
+        internal fun setAsideDatabase(dbFile: java.io.File, stamp: Long) {
             for (suffix in listOf("", "-wal", "-shm", "-journal")) {
-                DatabaseKey.setAside(java.io.File(dbFile.path + suffix))
+                DatabaseKey.setAside(java.io.File(dbFile.path + suffix), stamp)
             }
         }
         const val KEY_FILE_NAME = "db_key_v1.bin"
@@ -66,12 +69,13 @@ abstract class FinanceDatabase : RoomDatabase() {
             val app = context.applicationContext
             System.loadLibrary("sqlcipher")
             val dbFile = app.getDatabasePath(fileName)
-            val passphrase = DatabaseKey.passphrase(app, databaseExists = dbFile.exists(), keyFileName = keyFileName) {
-                // The key can't be read. Before 0.10.0 the database was deleted here; now it is set
-                // aside with its key, Aagaaru starts empty and Home asks Don to restore his latest
-                // backup (audit E1). Nothing is deleted.
-                setAsideDatabase(dbFile)
-                com.inbakumar.finance.app.settings.AppSettings(app).dbSetAsideMillis = System.currentTimeMillis()
+            val stamp = System.currentTimeMillis()
+            val passphrase = DatabaseKey.passphrase(app, databaseExists = dbFile.exists(), keyFileName = keyFileName, nowMillis = stamp) {
+                // The key is really gone (Android says so). The database is set aside with its key,
+                // Aagaaru starts empty and Home offers the backup. Nothing is deleted. A key that is
+                // only slow to read never gets here: open() throws and the screen offers Try again.
+                setAsideDatabase(dbFile, stamp)
+                com.inbakumar.finance.app.settings.AppSettings(app).dbSetAsideMillis = stamp
             }
             return Room.databaseBuilder(app, FinanceDatabase::class.java, fileName)
                 .openHelperFactory(SupportOpenHelperFactory(passphrase))

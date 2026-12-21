@@ -1866,7 +1866,9 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         val now = System.currentTimeMillis()
         val day = 86_400_000L
         val out = ArrayList<HealthIssue>()
-        if (appSettings.dbSetAsideMillis > 0) {
+        if (recoverableEnding != null) {
+            out += HealthIssue("Your earlier data can be opened again. Tap to bring it back; today's data is kept aside.", "bring_back")
+        } else if (appSettings.dbSetAsideMillis > 0) {
             out += HealthIssue(
                 "Your saved data couldn't be opened on this phone, so Aagaaru started empty. The old copy is kept. Restore your latest backup in Settings.",
                 "settings",
@@ -1919,6 +1921,8 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             runCatching { repository.database() }
                 .onSuccess {
+                    // X1: data set aside before 0.12.0 whose key works again can come back (Home offers it).
+                    runCatching { recoverableEnding = repository.recoverableSetAside() }
                     database.value = it
                     runCatching { repository.tidyOnce() }.onFailure { e -> crashLog.record("Name clean-up stopped", e) }
                     runCatching { repository.checkMoneyInOnce() }.onFailure { e -> crashLog.record("Money-in check stopped", e) }
@@ -1931,7 +1935,52 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     checkBudgets(); readSms(quiet = true)
                 }
-                .onFailure { openError.value = "The secure database could not be opened." }
+                .onFailure { e ->
+                    if (e is CancellationException) throw e
+                    crashLog.record("Database open stopped", e)
+                    openError.value = if (e is com.inbakumar.finance.app.data.DatabaseKey.KeyUnavailableException) {
+                        "Your data couldn't be opened just now. Nothing was changed. Try again in a moment."
+                    } else {
+                        "Your data couldn't be opened. Nothing was changed."
+                    }
+                }
+        }
+    }
+
+    /** Data set aside earlier that can be opened again (X1), or null. */
+    @Volatile private var recoverableEnding: String? = null
+
+    /** Try again after the data couldn't be opened (X1): nothing was changed, so this is safe. */
+    fun retryOpen() {
+        openError.value = null
+        started = false
+        start()
+    }
+
+    /** Sets today's unreadable data aside, never deleting it, and restarts empty (X1). */
+    fun startEmptyKeepingData(then: () -> Unit) {
+        viewModelScope.launch {
+            runCatching { repository.startEmptyKeepingData() }
+                .onSuccess { then() }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Start empty stopped", it)
+                    openError.value = "Couldn't set the data aside, so nothing was changed. Try again."
+                }
+        }
+    }
+
+    /** Brings back data set aside earlier (X1); today's data is set aside, not deleted. Restarts the app. */
+    fun bringBackSetAside(then: () -> Unit) {
+        val ending = recoverableEnding ?: return
+        viewModelScope.launch {
+            runCatching { repository.bringBackSetAside(ending) }
+                .onSuccess { then() }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Bring back stopped", it)
+                    _settings.value = _settings.value.copy(backupMessage = "Couldn't bring the earlier data back. Nothing was deleted.")
+                }
         }
     }
 

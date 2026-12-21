@@ -29,7 +29,8 @@ class AppSettings(context: Context) {
      */
     var dbSetAsideMillis: Long
         get() = prefs.getLong("db_set_aside_at", 0)
-        set(value) { prefs.edit().putLong("db_set_aside_at", value).apply() }
+        // commit, not apply: the app restarts right after this is set (X1), and apply could be lost.
+        set(value) { prefs.edit().putLong("db_set_aside_at", value).commit() }
 
     /** Entries the money-in check (#100) already changed; it never changes one twice, so Don's own edit back stands. */
     var moneyInChecked: Set<Long>

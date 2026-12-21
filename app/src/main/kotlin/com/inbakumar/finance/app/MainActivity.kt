@@ -536,6 +536,38 @@ private fun MainContent(
         }.onFailure { vm.notice("No SMS app could open the balance request.") }
     }
 
+    // X1: setting data aside or bringing it back restarts Aagaaru in a fresh process.
+    val restartApp: () -> Unit = {
+        val restart = android.content.Intent(context, MainActivity::class.java)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        context.startActivity(restart)
+        Runtime.getRuntime().exit(0)
+    }
+    var dataAsk by remember { mutableStateOf<String?>(null) } // "empty" or "bring_back"
+    dataAsk?.let { ask ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { dataAsk = null },
+            title = { Text(if (ask == "empty") "Start empty?" else "Bring back your earlier data?") },
+            text = {
+                Text(
+                    if (ask == "empty") {
+                        "Your data that can't be opened is kept aside on this phone, not deleted. Aagaaru starts empty, " +
+                            "and you can restore your latest backup. If the data can be opened later, Home offers to bring it back."
+                    } else {
+                        "Your earlier data opens again, and today's data is kept aside on this phone, not deleted. Aagaaru restarts."
+                    },
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    dataAsk = null
+                    if (ask == "empty") vm.startEmptyKeepingData(restartApp) else vm.bringBackSetAside(restartApp)
+                }) { Text(if (ask == "empty") "Start empty" else "Bring it back") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { dataAsk = null }) { Text("Cancel") } },
+        )
+    }
+
     // Before Android asks for SMS access, say plainly what is read and what isn't (A7).
     var smsNote by remember { mutableStateOf(false) }
     val askSms: () -> Unit = { smsNote = true }
@@ -779,7 +811,11 @@ private fun MainContent(
                     onSmsSettings = onSmsSettings,
                     smsNotUnderstood = sms.notUnderstood.size,
                     onOpenSms = { go(Route.SMS) },
-                    onFixHealth = { where -> go(if (where == "setup") Route.SETUP else Route.SETTINGS) },
+                    onFixHealth = { where ->
+                        if (where == "bring_back") dataAsk = "bring_back" else go(if (where == "setup") Route.SETUP else Route.SETTINGS)
+                    },
+                    onRetryOpen = vm::retryOpen,
+                    onStartEmpty = { dataAsk = "empty" },
                     setupDone = setupSteps.count { it.done },
                     setupTotal = setupSteps.size,
                     showSetup = !settings.setupDismissed,
@@ -937,13 +973,8 @@ private fun MainContent(
                     onSetup = { go(Route.SETUP) },
                     onWelcome = vm::showWelcomeAgain,
                     onDeleteAll = {
-                        vm.deleteAllData {
-                            // Opens Aagaaru again, empty, in a fresh process.
-                            val restart = android.content.Intent(context, MainActivity::class.java)
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                            context.startActivity(restart)
-                            Runtime.getRuntime().exit(0)
-                        }
+                        // Opens Aagaaru again, empty, in a fresh process.
+                        vm.deleteAllData(restartApp)
                     },
                 )
                 Route.ADD -> androidx.compose.runtime.key(prefill) { AddTransactionScreen(

@@ -13,6 +13,16 @@ class CsvTest {
         assertEquals("-250.00", Csv.field("-250.00"))
     }
 
+    @Test fun tabAndCarriageReturnFormulasStayText() {
+        // Outside audit X4: OWASP lists a leading tab and carriage return too.
+        assertEquals("'\t=1+2", Csv.field("\t=1+2"))
+        assertEquals("\"'\r=1+2\"", Csv.field("\r=1+2"))
+        assertEquals("'@SUM(A1)", Csv.field("@SUM(A1)"))
+        assertEquals("'+91 98", Csv.field("+91 98"))
+        assertEquals("0", Csv.field("0"))
+        assertEquals("Café ₹", Csv.field("Café ₹"))
+    }
+
     @Test fun writesHeaderAndRows() {
         val sb = StringBuilder()
         Csv.write(listOf("Date", "Amount"), sequenceOf(listOf("2026-12-19", "735.00")), sb)
