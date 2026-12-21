@@ -152,6 +152,7 @@ fun SummaryScreen(
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun SummaryHeadline(s: PeriodSummary.Summary) {
     val regular = MaterialTheme.colorScheme.primary
@@ -200,12 +201,11 @@ private fun SummaryHeadline(s: PeriodSummary.Summary) {
                 Legend(exceptional, "Exceptional", s.exceptionalPaise)
                 if (s.unclassifiedPaise > 0) Legend(unclassified, "Review", s.unclassifiedPaise)
             }
-            // Very large text (A14): one per line, so no word breaks.
-            if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { legend() }
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { legend() }
-            }
+            // Wraps to the next line on a narrow screen or with large text (A14), so no word breaks.
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) { legend() }
             Row(Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
                     Text("Money in", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
