@@ -228,6 +228,7 @@ fun SetupScreen(
     onVivoAutostart: (() -> Unit)?,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    brandGuide: com.inbakumar.finance.core.device.BrandGuide.Guide? = null,
 ) {
     var picking by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).testTag("setup")) {
@@ -256,16 +257,27 @@ fun SetupScreen(
                 if (i < steps.lastIndex) HorizontalDivider(Modifier.padding(start = 52.dp), color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
-        if (onVivoAutostart != null) {
-            SectionLabel("vivo phones")
+        val guide = brandGuide
+        if (guide != null) {
+            SectionLabel(guide.brand + " phones")
             Group {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(16.dp).testTag("brand-guide"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "OriginOS also has its own auto-start list. Switch Aagaaru on there, so new bank SMS are read " +
-                            "and the daily file for your AI is written even when the app is closed.",
+                        "This phone stops apps in the background on its own. So new bank SMS are read and the daily file " +
+                            "is written even when Aagaaru is closed:",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedButton(onClick = onVivoAutostart) { Text("Open auto-start settings") }
+                    guide.steps.forEachIndexed { i, step ->
+                        Row {
+                            Text("${i + 1}.  ", color = MaterialTheme.colorScheme.primary)
+                            Text(step, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (onVivoAutostart != null) {
+                        OutlinedButton(onClick = onVivoAutostart) {
+                            Text(if (guide.hasAutostartPage) "Open auto-start settings" else "Open app settings")
+                        }
+                    }
                 }
             }
         }

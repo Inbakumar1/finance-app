@@ -18,6 +18,9 @@ const val ORIGIN_IMPORT = "import"
 /** Transactions Don adds himself with the + button. An import never touches them. */
 const val ORIGIN_MANUAL = "manual"
 
+/** Rows from a bank or app CSV export, mapped by the user (A16). */
+const val ORIGIN_CSV = "csv"
+
 /** Transactions read from bank SMS on the phone. A backup import removes the ones it also holds. */
 const val ORIGIN_SMS = "sms"
 

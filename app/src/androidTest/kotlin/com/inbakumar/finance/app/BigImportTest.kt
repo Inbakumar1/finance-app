@@ -98,9 +98,9 @@ class BigImportTest {
 
     @Test
     fun importsAFullSizeBackupThroughThePickerAndOpensEveryScreen() {
-        compose.waitUntil(15_000) { has("Aagaaru is locked") || has("No transactions yet") }
+        compose.waitUntil(15_000) { has("Aagaaru is locked") || has("Welcome to Aagaaru") }
         if (has("Aagaaru is locked")) compose.onNodeWithText("Continue without a lock").performClick()
-        waitFor("No transactions yet")
+        waitFor("Welcome to Aagaaru")
         // On a small screen the import button sits below the setup card, so scroll to it before tapping.
         // A slow emulator can still be settling Home's cards when the tap lands, so tap again if the
         // import page hasn't opened (up to three tries) before failing.

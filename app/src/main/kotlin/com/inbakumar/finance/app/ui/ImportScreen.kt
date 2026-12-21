@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,6 +40,11 @@ fun ImportScreen(
     /** Opens the system file picker. It is owned by the activity so the result survives the lock screen. */
     onChoose: () -> Unit,
     modifier: Modifier = Modifier,
+    statement: FinanceViewModel.StatementImport? = null,
+    onPickStatement: () -> Unit = {},
+    onMapping: (com.inbakumar.finance.core.importer.StatementCsv.Mapping) -> Unit = {},
+    onImportStatement: () -> Unit = {},
+    onCancelStatement: () -> Unit = {},
 ) {
     var confirmReplace by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
@@ -66,6 +73,23 @@ fun ImportScreen(
                 }
             }
         }
+
+        item {
+            Group {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Bank statement or app export (CSV)", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Any CSV with a date, an amount and a description. You check which column is which before anything is added. " +
+                            "Entries already here are skipped.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    androidx.compose.material3.OutlinedButton(onClick = onPickStatement, enabled = statement?.working != true) {
+                        Text("Choose CSV file")
+                    }
+                }
+            }
+        }
+        if (statement != null) item { StatementMapper(statement, onMapping, onImportStatement, onCancelStatement) }
 
         when (importUi) {
             ImportUi.Idle -> Unit
@@ -143,5 +167,71 @@ private fun ImportedReveal(transactions: Int) {
     Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("%,d spends".format(shown), style = MaterialTheme.typography.headlineMedium, color = aagaaru.good)
         Text("Encrypted on this phone. Nothing was sent anywhere.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Column mapping for a CSV export (A16): each field picks a column, with a preview of what it reads. */
+@Composable
+private fun StatementMapper(
+    s: FinanceViewModel.StatementImport,
+    onMapping: (com.inbakumar.finance.core.importer.StatementCsv.Mapping) -> Unit,
+    onImport: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val m = s.mapping
+    val header = s.table.header
+    val (rows, skipped) = remember(s.table, m) { com.inbakumar.finance.core.importer.StatementCsv.read(s.table, m) }
+    Group {
+        Column(Modifier.padding(16.dp).testTag("csv-mapping"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Check the columns", fontWeight = FontWeight.SemiBold)
+            ColumnPick("Date", header, m.date) { onMapping(m.copy(date = it ?: 0)) }
+            ColumnPick("Description", header, m.description) { onMapping(m.copy(description = it)) }
+            ColumnPick("Amount (one column)", header, m.amount) { onMapping(m.copy(amount = it, debit = if (it != null) null else m.debit, credit = if (it != null) null else m.credit)) }
+            if (m.amount == null) {
+                ColumnPick("Money out (debit)", header, m.debit) { onMapping(m.copy(debit = it)) }
+                ColumnPick("Money in (credit)", header, m.credit) { onMapping(m.copy(credit = it)) }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Switch(checked = m.spendsNegative, onCheckedChange = { onMapping(m.copy(spendsNegative = it)) })
+                    Text("  Spends are negative numbers")
+                }
+            }
+            Text(
+                "${"%,d".format(rows.size)} entries found" + if (skipped > 0) ", ${"%,d".format(skipped)} rows without a date or amount" else "",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            rows.take(3).forEach { r ->
+                Text(
+                    "${r.date}  ${if (r.moneyIn) "+" else "−"}${rupees(r.amountPaise)}  ${r.description}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            s.result?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onImport, enabled = m.usable && rows.isNotEmpty() && !s.working) {
+                    Text(if (s.working) "Adding…" else "Add ${"%,d".format(rows.size)} entries")
+                }
+                TextButton(onClick = onCancel, enabled = !s.working) { Text("Cancel") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnPick(label: String, header: List<String>, picked: Int?, onPick: (Int?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f))
+        Box {
+            TextButton(onClick = { open = true }) { Text(picked?.let { header.getOrNull(it) }?.ifBlank { "Column ${it + 1}" } ?: "None") }
+            androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("None") }, onClick = { onPick(null); open = false })
+                header.forEachIndexed { i, h ->
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(h.ifBlank { "Column ${i + 1}" }) }, onClick = { onPick(i); open = false })
+                }
+            }
+        }
     }
 }

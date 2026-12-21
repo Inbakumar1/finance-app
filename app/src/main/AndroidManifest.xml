@@ -29,6 +29,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Automation (#86): another app can share a line like "250 food at cafe". It only opens
+                 Add spend filled in, and only when the user turned automation on in My AI. -->
+            <intent-filter android:label="Add to Aagaaru">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
         <!-- Only the phone's SMS service can send this (BROADCAST_SMS); it just starts an inbox read. -->
         <receiver

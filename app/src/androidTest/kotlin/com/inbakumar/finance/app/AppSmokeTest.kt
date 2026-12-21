@@ -55,9 +55,9 @@ class AppSmokeTest {
      * starts soon after another may find it already open.
      */
     private fun openApp() {
-        compose.waitUntil(10_000) { has("Aagaaru is locked") || has("No transactions yet") }
+        compose.waitUntil(10_000) { has("Aagaaru is locked") || has("Welcome to Aagaaru") }
         if (has("Aagaaru is locked")) compose.onNodeWithText("Continue without a lock").performClick()
-        waitFor("No transactions yet")
+        waitFor("Welcome to Aagaaru")
     }
 
     /** Opens the side menu and taps [name] in it (Home's cards use some of the same words). */

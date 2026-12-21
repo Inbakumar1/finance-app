@@ -1,6 +1,8 @@
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -51,6 +53,11 @@ fun BestCardScreen(
     modifier: Modifier = Modifier,
     onPickRules: () -> Unit = {},
     onLink: (cardId: String, last4: String?, statementDay: Int?) -> Unit = { _, _, _ -> },
+    onSearchCards: (String) -> List<com.inbakumar.finance.core.rewards.CardRules> = { emptyList() },
+    onAddCatalogueCard: (String) -> Unit = {},
+    onAddOwnCard: (String, Double) -> Unit = { _, _ -> },
+    onRemoveCard: (String) -> Unit = {},
+    catalogueNames: Map<String, String> = emptyMap(),
 ) {
     var amountText by rememberSaveable { mutableStateOf(state.amountRupees.toString()) }
     var linking by rememberSaveable { mutableStateOf<String?>(null) }
@@ -88,17 +95,19 @@ fun BestCardScreen(
                 }
             }
         }
+        item { SectionLabel("My cards") }
+        item { MyCardsGroup(state.myCards, catalogueNames, onSearchCards, onAddCatalogueCard, onAddOwnCard, onRemoveCard) }
         item { SectionLabel("Your cards for ${state.place.label.lowercase(Locale.ENGLISH)}") }
         when {
             state.needsRules -> item {
                 Group {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Add your card rules", style = MaterialTheme.typography.titleSmall)
+                        Text("Add your cards", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            state.error ?: "Pick your card rules file to rank your own cards here. It is kept only on this phone.",
+                            state.error ?: "Type your card's name under My cards, or pick a card rules file. Both stay only on this phone.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        androidx.compose.material3.Button(onClick = onPickRules) { Text("Choose card rules file") }
+                        androidx.compose.material3.OutlinedButton(onClick = onPickRules) { Text("Choose card rules file") }
                     }
                 }
             }
@@ -196,5 +205,93 @@ fun pickNote(pick: CardPick, amountRupees: Long): String = when {
     else -> {
         val pct = pick.valuePaise / (amountRupees.coerceAtLeast(1) * 100.0) * 100
         String.format(Locale.ENGLISH, "About %.1f%% back, as %s", pct, pick.card.unitName)
+    }
+}
+
+/**
+ * My cards (#90, A8): type a card's name and pick it from the list, or add it by hand under Other
+ * with a simple % back. Rewards for listed cards come from the bank's public page, with its date.
+ */
+@Composable
+private fun MyCardsGroup(
+    mine: com.inbakumar.finance.core.rewards.MyCards,
+    names: Map<String, String>,
+    onSearch: (String) -> List<com.inbakumar.finance.core.rewards.CardRules>,
+    onAdd: (String) -> Unit,
+    onAddOwn: (String, Double) -> Unit,
+    onRemove: (String) -> Unit,
+) {
+    var typed by rememberSaveable { mutableStateOf("") }
+    var percent by rememberSaveable { mutableStateOf("") }
+    var other by rememberSaveable { mutableStateOf(false) }
+    Group {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            mine.catalogue.forEach { id ->
+                MyCardRow(names[id] ?: id, "From the bank's public page") { onRemove(id) }
+            }
+            mine.own.forEach { c ->
+                MyCardRow(c.name, "${c.percentBack}% back, typed by you") { onRemove(c.name) }
+            }
+            OutlinedTextField(
+                value = typed,
+                onValueChange = { typed = it.take(40); other = false },
+                label = { Text("Add a card: type its name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("card-search"),
+            )
+            if (typed.isNotBlank() && !other) {
+                val hits = onSearch(typed).filter { it.id !in mine.catalogue }
+                hits.forEach { c ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onAdd(c.id); typed = "" }.padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.Icon(Icons.Rounded.CreditCard, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(c.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(c.issuer, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().clickable { other = true }.padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Other: add \"${typed.trim()}\" by hand", color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            if (other) {
+                OutlinedTextField(
+                    value = percent,
+                    onValueChange = { v -> percent = v.filter { it.isDigit() || it == '.' }.take(5) },
+                    label = { Text("% back on most spends") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                val p = percent.toDoubleOrNull()
+                androidx.compose.material3.Button(
+                    onClick = { onAddOwn(typed, p ?: 0.0); typed = ""; percent = ""; other = false },
+                    enabled = typed.isNotBlank() && p != null && p in 0.0..50.0,
+                ) { Text("Add card") }
+            }
+            Text(
+                "Listed cards use the bank's public page on the date shown in each card's details. Your variant may differ: check its terms.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MyCardRow(name: String, detail: String, onRemove: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        androidx.compose.material3.TextButton(onClick = onRemove) { Text("Remove") }
     }
 }

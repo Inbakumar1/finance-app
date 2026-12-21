@@ -119,12 +119,21 @@ private fun EmptyHome(onImport: () -> Unit, onStartFromSms: () -> Unit) {
     Group {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             BrandTile(48.dp)
-            Text("No transactions yet", style = MaterialTheme.typography.titleSmall)
+            Text("Welcome to Aagaaru", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Start from your bank SMS, or import your backup file, to fill Home with your spending, budgets and bills. " +
-                    "Everything stays on this phone, encrypted.",
+                "Start from your bank SMS, or import a backup file, to fill Home with your spending, budgets and bills.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            listOf(
+                "Private: no internet permission, and your data is encrypted on this phone.",
+                "Automatic: spends are added from bank SMS as they arrive.",
+                "Yours: send a summary to your own AI assistant only when you choose.",
+            ).forEach { line ->
+                Row {
+                    Text("•  ", color = MaterialTheme.colorScheme.primary)
+                    Text(line, style = MaterialTheme.typography.bodySmall)
+                }
+            }
             Button(onClick = onImport) { Text("Import backup file") }
             androidx.compose.material3.OutlinedButton(onClick = onStartFromSms) { Text("Start from bank SMS") }
         }

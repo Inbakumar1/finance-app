@@ -104,12 +104,18 @@ fun AddTransactionScreen(
     onManageCategories: () -> Unit,
     onAddCategory: (CategoryEdit) -> Unit,
     modifier: Modifier = Modifier,
+    /** Filled from a line another app shared (#86); the user still checks it and saves. */
+    prefill: com.inbakumar.finance.core.input.QuickEntry.Draft? = null,
 ) {
-    var typeIndex by rememberSaveable { mutableStateOf(0) }
+    var typeIndex by rememberSaveable { mutableStateOf(if (prefill?.moneyIn == true) 1 else 0) }
     var accountIndex by rememberSaveable { mutableStateOf(0) }
-    var merchant by rememberSaveable { mutableStateOf("") }
-    var category by rememberSaveable { mutableStateOf("") }
-    var amountText by rememberSaveable { mutableStateOf("") }
+    var merchant by rememberSaveable { mutableStateOf(prefill?.merchant.orEmpty()) }
+    var category by rememberSaveable {
+        mutableStateOf(prefill?.category?.let { c -> categories.firstOrNull { it.equals(c, ignoreCase = true) } }.orEmpty())
+    }
+    var amountText by rememberSaveable {
+        mutableStateOf(prefill?.let { java.math.BigDecimal.valueOf(it.amountPaise).movePointLeft(2).stripTrailingZeros().toPlainString() }.orEmpty())
+    }
     var note by rememberSaveable { mutableStateOf("") }
     var atMillis by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
     var typeOpen by remember { mutableStateOf(false) }

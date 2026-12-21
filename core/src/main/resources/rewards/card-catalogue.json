@@ -1,0 +1,151 @@
+{
+  "draftDate": "2026-12-21",
+  "status": "Common Indian cards from the banks' public pages, read on the date given for each. Terms change: check your card's own terms. Not advice.",
+  "cycleNote": "Caps are per statement cycle unless a note says otherwise.",
+  "cards": [
+    {
+      "id": "cat_sbi_cashback", "name": "Cashback SBI Card", "issuer": "SBI Card",
+      "variantConfirmed": false, "confidence": "HIGH",
+      "unitName": "cashback (₹)", "unitValueRupees": 1.0, "unitValueConfirmed": true,
+      "exclusions": ["FUEL", "RENT"],
+      "earn": [
+        {"id": "online", "unitsPer100": 5.0, "channel": "ONLINE", "capKey": "online"},
+        {"id": "offline", "unitsPer100": 1.0, "capKey": "offline"}
+      ],
+      "caps": [{"key": "online", "maxUnits": 2000.0}, {"key": "offline", "maxUnits": 2000.0}],
+      "sources": [{"title": "SBI Card, Cashback SBI Card FAQ", "url": "https://www.sbicard.com/en/faq/cashback-sbi-card-faq.page", "read": "2026-12-21"}],
+      "notes": ["The page names fuel as excluded; rent is left out here as most cards exclude it. Check the card's terms."]
+    },
+    {
+      "id": "cat_hdfc_millennia", "name": "HDFC Bank Millennia Credit Card", "issuer": "HDFC Bank",
+      "variantConfirmed": false, "confidence": "MEDIUM",
+      "unitName": "cashpoints", "unitValueRupees": 1.0, "unitValueConfirmed": true,
+      "annualFeeRupees": 1000, "feeWaiverSpendRupees": 100000,
+      "exclusions": ["FUEL", "RENT"],
+      "earn": [
+        {"id": "partners", "unitsPer100": 5.0, "merchantGroup": "AMAZON"},
+        {"id": "partners_flipkart", "unitsPer100": 5.0, "merchantGroup": "FLIPKART"},
+        {"id": "partners_swiggy", "unitsPer100": 5.0, "merchantGroup": "SWIGGY"},
+        {"id": "base", "unitsPer100": 1.0}
+      ],
+      "sources": [{"title": "HDFC Bank, Millennia Credit Card page", "url": "https://www.hdfc.bank.in/credit-cards/millennia-credit-card", "read": "2026-12-21"}],
+      "notes": ["5% on Amazon, Flipkart, Myntra, Tata CLiQ, Swiggy, Zomato, Uber, BookMyShow, Sony LIV and Cult.fit. The page states no monthly cap; check your statement."]
+    },
+    {
+      "id": "cat_amazon_icici", "name": "Amazon Pay ICICI Bank Credit Card", "issuer": "ICICI Bank",
+      "variantConfirmed": false, "confidence": "MEDIUM",
+      "unitName": "reward points", "unitValueRupees": 1.0, "unitValueConfirmed": true,
+      "annualFeeRupees": 0,
+      "exclusions": ["FUEL"],
+      "earn": [
+        {"id": "amazon_prime", "unitsPer100": 5.0, "merchantGroup": "AMAZON", "profileFlag": "amazon_prime"},
+        {"id": "amazon", "unitsPer100": 3.0, "merchantGroup": "AMAZON"},
+        {"id": "base", "unitsPer100": 1.0}
+      ],
+      "sources": [{"title": "ICICI Bank, Amazon Pay Credit Card page", "url": "https://www.icici.bank.in/personal-banking/cards/credit-card/amazon-pay-credit-card", "read": "2026-12-21"}],
+      "notes": ["5% on Amazon for Prime members, 3% without Prime. The page shows 2% and 1% for Amazon Pay partner shops in two places, so partner shops are counted at 1% here."]
+    },
+    {
+      "id": "cat_flipkart_axis", "name": "Flipkart Axis Bank Credit Card", "issuer": "Axis Bank",
+      "variantConfirmed": false, "confidence": "MEDIUM",
+      "unitName": "cashback (₹)", "unitValueRupees": 1.0, "unitValueConfirmed": true,
+      "exclusions": ["FUEL"],
+      "earn": [
+        {"id": "flipkart", "unitsPer100": 5.0, "merchantGroup": "FLIPKART"},
+        {"id": "base", "unitsPer100": 1.5}
+      ],
+      "sources": [{"title": "Flipkart, Flipkart Axis Bank Credit Card cashback terms", "url": "https://www.flipkart.com/pages/cbc-cashback-product-tnc", "read": "2026-12-21"}],
+      "notes": ["5% on Flipkart, Myntra and 2Gud; 4% at preferred merchants that the terms don't list; 1.5% elsewhere. No cap stated."]
+    },
+    {
+      "id": "cat_airtel_axis", "name": "Airtel Axis Bank Credit Card", "issuer": "Axis Bank",
+      "variantConfirmed": false, "confidence": "HIGH",
+      "unitName": "cashback (₹)", "unitValueRupees": 1.0, "unitValueConfirmed": true,
+      "effectiveFrom": "2026-04-12",
+      "exclusions": ["FUEL", "RENT", "INSURANCE", "UTILITY", "TELECOM"],
+      "earn": [
+        {"id": "base", "unitsPer100": 1.0},
+        {"id": "airtel", "unitsPer100": 25.0, "merchantGroup": "AIRTEL_THANKS_AIRTEL", "capKey": "airtel"},
+        {"id": "utility", "unitsPer100": 10.0, "merchantGroup": "AIRTEL_THANKS_UTILITY", "capKey": "utility"}
+      ],
+      "caps": [
+        {"key": "airtel", "relativeToRule": "base", "multiple": 2.0},
+        {"key": "utility", "relativeToRule": "base", "multiple": 1.0}
+      ],
+      "sources": [{"title": "Axis Bank, Airtel Axis Bank Credit Card cashback terms (PDF)", "url": "https://www.axis.bank.in/docs/default-source/default-document-library/credit-cards/terms-and-conditions-for-cashback-for-airtel-axis-bank-credit-card.pdf", "read": "2026-12-21", "effective": "2026-04-12"}],
+      "notes": ["Airtel bills earn up to 2 times, and utility bills up to 1 times, the 1% cashback earned elsewhere in the same cycle. Bills paid outside Airtel Thanks earn nothing."]
+    },
+    {
+      "id": "cat_swiggy_hdfc", "name": "Swiggy HDFC Bank Credit Card", "issuer": "HDFC Bank",
+      "variantConfirmed": false, "confidence": "HIGH",
+      "unitName": "cashback (₹)", "unitValueRupees": 1.0, "unitValueConfirmed": true,
+      "annualFeeRupees": 500, "feeWaiverSpendRupees": 200000,
+      "exclusions": ["FUEL", "RENT", "INSURANCE"],
+      "earn": [
+        {"id": "swiggy", "unitsPer100": 10.0, "merchantGroup": "SWIGGY", "capKey": "swiggy", "fallThroughAtCap": false},
+        {"id": "apparel", "unitsPer100": 5.0, "category": "APPAREL", "channel": "ONLINE", "capKey": "online"},
+        {"id": "department", "unitsPer100": 5.0, "category": "DEPARTMENT_STORE", "channel": "ONLINE", "capKey": "online"},
+        {"id": "entertainment", "unitsPer100": 5.0, "category": "ENTERTAINMENT", "channel": "ONLINE", "capKey": "online"},
+        {"id": "base", "unitsPer100": 1.0, "capKey": "base"}
+      ],
+      "caps": [{"key": "swiggy", "maxUnits": 1500.0}, {"key": "online", "maxUnits": 1500.0}, {"key": "base", "maxUnits": 500.0}],
+      "sources": [{"title": "HDFC Bank, Swiggy HDFC Bank Credit Card page", "url": "https://www.hdfc.bank.in/credit-cards/swiggy-hdfc-bank-credit-card", "read": "2026-12-21"}],
+      "notes": ["5% online also covers electronics, personal care, local cabs, home decor, pet supplies, pharmacies and discount stores. Spends under ₹100 earn nothing."]
+    },
+    {
+      "id": "cat_tata_neu_infinity", "name": "Tata Neu Infinity HDFC Bank Credit Card", "issuer": "HDFC Bank",
+      "variantConfirmed": false, "confidence": "MEDIUM",
+      "unitName": "NeuCoins", "unitValueRupees": 1.0, "unitValueConfirmed": true,
+      "annualFeeRupees": 1499, "feeWaiverSpendRupees": 300000,
+      "exclusions": ["FUEL", "RENT"],
+      "earn": [
+        {"id": "tata", "unitsPer100": 5.0, "merchantGroup": "TATA_BRANDS"},
+        {"id": "upi", "unitsPer100": 1.5, "channel": "UPI"},
+        {"id": "base", "unitsPer100": 1.5}
+      ],
+      "sources": [{"title": "HDFC Bank, Tata Neu Infinity Credit Card page", "url": "https://www.hdfc.bank.in/credit-cards/tata-neu-infinity-hdfc-bank-credit-card", "read": "2026-12-21"}],
+      "notes": ["1 NeuCoin is worth ₹1 on Tata brands. The page says up to 1.5% on eligible UPI spends; caps aren't stated."]
+    },
+    {
+      "id": "cat_hsbc_live_plus", "name": "HSBC Live+ Credit Card", "issuer": "HSBC",
+      "variantConfirmed": false, "confidence": "MEDIUM",
+      "unitName": "cashback (₹)", "unitValueRupees": 1.0, "unitValueConfirmed": true,
+      "annualFeeRupees": 999, "feeWaiverSpendRupees": 200000,
+      "exclusions": ["FUEL", "RENT"],
+      "earn": [
+        {"id": "dining", "unitsPer100": 10.0, "category": "DINING", "capKey": "accelerated"},
+        {"id": "grocery", "unitsPer100": 10.0, "category": "GROCERY", "capKey": "accelerated"},
+        {"id": "swiggy", "unitsPer100": 10.0, "merchantGroup": "SWIGGY", "capKey": "accelerated"},
+        {"id": "base", "unitsPer100": 1.5}
+      ],
+      "caps": [{"key": "accelerated", "maxUnits": 1200.0}],
+      "sources": [{"title": "HSBC India, Live+ Credit Card page", "url": "https://www.hsbc.bank.in/credit-cards/products/live-plus/", "read": "2026-12-21"}],
+      "notes": ["10% on dining, food delivery and groceries up to ₹1,200 a month; the page also names shopping and utilities in that group. Exclusions for 1.5% are in a footnote not read here."]
+    },
+    {
+      "id": "cat_hdfc_regalia_gold", "name": "HDFC Bank Regalia Gold Credit Card", "issuer": "HDFC Bank",
+      "variantConfirmed": false, "confidence": "MEDIUM",
+      "unitName": "reward points", "unitValueRupees": 0.5, "unitValueConfirmed": false,
+      "annualFeeRupees": 2500, "feeWaiverSpendRupees": 400000,
+      "exclusions": ["FUEL", "RENT"],
+      "earn": [{"id": "base", "unitsPer100": 2.5}],
+      "sources": [{"title": "HDFC Bank, Regalia Gold Credit Card page", "url": "https://www.hdfc.bank.in/credit-cards/regalia-gold-credit-card", "read": "2026-12-21"}],
+      "notes": ["5 points per ₹200. A point is worth ₹0.50 on flights and hotels but up to ₹0.15 as cash, so the value here assumes travel use. 5X at Myntra, Nykaa and Reliance Digital is not counted."]
+    },
+    {
+      "id": "cat_sbi_simplyclick", "name": "SimplyCLICK SBI Card", "issuer": "SBI Card",
+      "variantConfirmed": false, "confidence": "LOW",
+      "unitName": "reward points", "unitValueRupees": 0.25, "unitValueConfirmed": true,
+      "annualFeeRupees": 499, "feeWaiverSpendRupees": 100000,
+      "exclusions": ["FUEL", "RENT"],
+      "earn": [
+        {"id": "partners_swiggy", "unitsPer100": 10.0, "merchantGroup": "SWIGGY"},
+        {"id": "online", "unitsPer100": 5.0, "channel": "ONLINE", "capKey": "online"},
+        {"id": "base", "unitsPer100": 1.0}
+      ],
+      "caps": [{"key": "online", "maxUnits": 10000.0}],
+      "sources": [{"title": "BankBazaar, SBI SimplyCLICK Credit Card page (third-party summary; the bank's own page didn't load)", "url": "https://www.bankbazaar.com/credit-card/sbi-simplyclick-credit-card.html", "read": "2026-12-21"}],
+      "notes": ["10X at Apollo 24/7, BookMyShow, Cleartrip, Dominos, IGP, Myntra, Netmeds, Swiggy, Yatra and Tata CLiQ; only Swiggy is counted here. Not checked against the bank's own terms."]
+    }
+  ]
+}

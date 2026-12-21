@@ -117,16 +117,11 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean(KEY_AUTOMATION, false)
         set(value) { prefs.edit().putBoolean(KEY_AUTOMATION, value).apply() }
 
-    /** The first-run introduction (A7) has been seen. */
-    var firstRunDone: Boolean
-        get() = prefs.getBoolean(KEY_FIRST_RUN, false)
-        set(value) { prefs.edit().putBoolean(KEY_FIRST_RUN, value).apply() }
 
     companion object {
         const val KEY_MY_AI = "my_ai_on"
         const val KEY_MY_AI_APP = "my_ai_app"
         const val KEY_AUTOMATION = "automation_on"
-        const val KEY_FIRST_RUN = "first_run_done"
         const val AI_CHATGPT = "chatgpt"
         const val AI_CLAUDE = "claude"
         const val AI_OTHER = "other"

@@ -1084,7 +1084,23 @@ class FinanceRepository(
 
     /** Don's card rules, kept only on this phone; null until he adds his rules file. */
     suspend fun cardRules(): com.inbakumar.finance.core.rewards.RewardRuleBook? = withContext(Dispatchers.IO) {
-        cardRulesFile.takeIf { it.exists() }?.readText()?.let(com.inbakumar.finance.core.rewards.RewardRuleLoader::parse)
+        val file = cardRulesFile.takeIf { it.exists() }?.readText()?.let(com.inbakumar.finance.core.rewards.RewardRuleLoader::parse)
+        myCards().merge(file, cardCatalogue)
+    }
+
+    /** Common cards from the banks' public pages (#90), bundled with the app. */
+    val cardCatalogue: com.inbakumar.finance.core.rewards.RewardRuleBook by lazy {
+        com.inbakumar.finance.core.rewards.RewardRuleLoader.catalogue()
+    }
+
+    private val myCardsFile get() = java.io.File(context.filesDir, "my-cards.json")
+
+    /** The cards the user picked by name or typed in, kept on this phone. */
+    fun myCards(): com.inbakumar.finance.core.rewards.MyCards =
+        com.inbakumar.finance.core.rewards.MyCards.fromJson(myCardsFile.takeIf { it.exists() }?.readText())
+
+    suspend fun saveMyCards(cards: com.inbakumar.finance.core.rewards.MyCards) = withContext(Dispatchers.IO) {
+        myCardsFile.writeText(com.inbakumar.finance.core.rewards.MyCards.toJson(cards))
     }
 
     /** Reads the card rules file Don picked, checks it, and keeps a copy on this phone. */
@@ -1099,6 +1115,52 @@ class FinanceRepository(
     }
 
     /** Writes transactions as CSV for Excel: all of them, or one [month]. Returns how many rows. */
+    /** Reads a bank or app CSV export for the column-mapping import (A16). */
+    suspend fun readStatementCsv(uri: Uri): com.inbakumar.finance.core.importer.StatementCsv.Table = withContext(Dispatchers.IO) {
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not open that file.")
+        require(bytes.size < 20_000_000) { "That file is too big." }
+        val table = com.inbakumar.finance.core.importer.StatementCsv.table(bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF"))
+        require(table.header.size >= 2 && table.rows.isNotEmpty()) { "That file has no rows Aagaaru can read." }
+        table
+    }
+
+    /** Adds the mapped rows; ones already here (same amount, day and direction) are skipped. Returns added, skipped. */
+    suspend fun importStatement(
+        table: com.inbakumar.finance.core.importer.StatementCsv.Table,
+        mapping: com.inbakumar.finance.core.importer.StatementCsv.Mapping,
+    ): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        val (rows, unreadable) = com.inbakumar.finance.core.importer.StatementCsv.read(table, mapping)
+        val db = database()
+        var added = 0
+        var skipped = unreadable
+        val history = db.transactions().merchantCategories(SPEND_KINDS)
+            .groupBy { it.merchant }.mapValues { (_, v) -> v.maxBy { it.uses }.category }
+        val guesser = com.inbakumar.finance.core.sms.CategoryGuesser(history)
+        db.withTransaction {
+            rows.forEach { r ->
+                val kind = if (r.moneyIn) TxnKind.INCOME else TxnKind.EXPENSE
+                val at = r.date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+                if (db.transactions().sameMoney(r.amountPaise, sameDirection(kind), at, null, null) > 0) {
+                    skipped++
+                } else {
+                    val shop = r.description.ifBlank { null }
+                    db.transactions().insert(
+                        TransactionEntity(
+                            sourceRow = 0, timeMillis = at, amountPaise = r.amountPaise, currency = "INR",
+                            kind = kind.name, rawType = "CSV", bank = null, accountLast4 = null,
+                            merchant = shop?.let { com.inbakumar.finance.core.sms.SmsParser.maskForReview(it) }, note = null,
+                            category = if (kind.isSpend) guesser.guess(shop) else null,
+                            referenceNo = null, fromSms = false, origin = ORIGIN_CSV,
+                        ),
+                    )
+                    added++
+                }
+            }
+            db.categories().fillFromTransactions()
+        }
+        added to skipped
+    }
+
     /** The PDF report (#93) to [uri]; returns its page count. */
     suspend fun writePdfReport(uri: Uri): Int = withContext(Dispatchers.IO) {
         val today = java.time.LocalDate.now(zone)

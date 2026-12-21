@@ -41,6 +41,8 @@ object BestCard {
         Place("offline", "Any shop in person", Channel.OFFLINE),
         Place("upi", "UPI QR at a shop", Channel.UPI),
         Place("amazon", "Amazon", Channel.ONLINE, merchantGroup = "AMAZON"),
+        Place("flipkart", "Flipkart or Myntra", Channel.ONLINE, merchantGroup = "FLIPKART"),
+        Place("swiggy", "Swiggy or Instamart", Channel.ONLINE, "DINING", "SWIGGY"),
         Place("tata", "Tata brands (Croma, BigBasket, Tata CLiQ)", Channel.ONLINE, merchantGroup = "TATA_BRANDS"),
         Place("airtel", "Airtel bill in Airtel Thanks", Channel.ONLINE, merchantGroup = "AIRTEL_THANKS_AIRTEL"),
         Place("utility_airtel", "Electricity or gas in Airtel Thanks", Channel.ONLINE, "UTILITY", "AIRTEL_THANKS_UTILITY"),
@@ -64,9 +66,9 @@ object BestCard {
         "croma" to "tata", "bigbasket" to "tata", "tata cliq" to "tata", "tatacliq" to "tata", "westside" to "tata",
         "zudio" to "tata", "1mg" to "tata", "tanishq" to "tata", "taj" to "hotel",
         "airtel" to "airtel",
-        "swiggy" to "dining", "zomato" to "dining", "restaurant" to "dining", "cafe" to "dining", "card_h" to "dining",
-        "dmart" to "grocery", "blinkit" to "grocery", "zepto" to "grocery", "grocery" to "grocery", "instamart" to "grocery",
-        "myntra" to "apparel", "ajio" to "apparel", "max fashion" to "apparel", "pantaloons" to "apparel",
+        "swiggy" to "swiggy", "instamart" to "swiggy", "zomato" to "dining", "restaurant" to "dining", "cafe" to "dining", "card_h" to "dining",
+        "dmart" to "grocery", "blinkit" to "grocery", "zepto" to "grocery", "grocery" to "grocery",
+        "myntra" to "flipkart", "ajio" to "apparel", "max fashion" to "apparel", "pantaloons" to "apparel",
         "shoppers stop" to "department", "lifestyle" to "department",
         "irctc" to "travel", "indigo" to "travel", "makemytrip" to "travel", "cleartrip" to "travel", "air india" to "travel",
         "pvr" to "pvr_inox", "inox" to "pvr_inox", "bookmyshow" to "movies",
@@ -74,7 +76,7 @@ object BestCard {
         "electricity" to "utility", "bescom" to "utility", "dhbvn" to "utility", "jvvnl" to "utility",
         "jio" to "telecom", "vodafone" to "telecom", "broadband" to "telecom",
         "lic" to "insurance", "insurance" to "insurance",
-        "flipkart" to "online", "nykaa" to "online", "meesho" to "online",
+        "flipkart" to "flipkart", "nykaa" to "online", "meesho" to "online",
     )
 
     /**

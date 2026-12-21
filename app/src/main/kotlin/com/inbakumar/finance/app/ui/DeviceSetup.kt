@@ -44,6 +44,24 @@ object DeviceSetup {
         return pages.any { start(context, Intent().setComponent(it)) } || openAppPage(context)
     }
 
+    /** This phone's brand guide (A6), or null for brands that need nothing extra. */
+    val guide: com.inbakumar.finance.core.device.BrandGuide.Guide?
+        get() = com.inbakumar.finance.core.device.BrandGuide.of(Build.MANUFACTURER.orEmpty(), Build.BRAND.orEmpty())
+
+    /** Opens the brand's own auto-start page when it has one, else the app's settings page. */
+    fun openBrandAutostart(context: Context): Boolean {
+        if (isVivo) return openAutostart(context)
+        val pages = listOf(
+            ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+            ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
+            ComponentName("com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"),
+            ComponentName("com.oplus.safecenter", "com.oplus.safecenter.permission.startup.StartupAppListActivity"),
+            ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+            ComponentName("com.hihonor.systemmanager", "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+        )
+        return pages.any { start(context, Intent().setComponent(it)) } || openAppPage(context)
+    }
+
     fun openAppPage(context: Context): Boolean =
         start(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
 

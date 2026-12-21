@@ -91,6 +91,13 @@ object RewardRuleLoader {
      * Made-up cards for tests and screen previews only. Don's own card rules are never in the app
      * or the repo: he adds his rules file on the phone, and the app keeps it there.
      */
+    /** Common Indian cards from the banks' public pages (#90), each with its source and read date. */
+    fun catalogue(): RewardRuleBook {
+        val stream = RewardRuleLoader::class.java.getResourceAsStream("/rewards/card-catalogue.json")
+            ?: error("Card list missing")
+        return parse(stream.bufferedReader().use { it.readText() })
+    }
+
     fun sample(): RewardRuleBook {
         val stream = RewardRuleLoader::class.java.getResourceAsStream("/rewards/sample-card-rules.json")
             ?: error("Sample card rules missing")

@@ -157,6 +157,26 @@ class MainActivity : FragmentActivity() {
     /** Why the app closed last time, if it closed unexpectedly. Shown once after unlocking. */
     private val crashReport = mutableStateOf<String?>(null)
 
+    /** A line another app shared (#86), waiting to open Add spend. */
+    private val incoming = mutableStateOf<com.inbakumar.finance.core.input.QuickEntry.Draft?>(null)
+
+    private fun takeShared(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+        intent.action = null
+        if (!AppSettings(this).automationOn) {
+            Toast.makeText(this, "Turn on Let other apps start a spend in My AI first.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val draft = com.inbakumar.finance.core.input.QuickEntry.parse(text)
+        if (draft == null) Toast.makeText(this, "No amount found in that text.", Toast.LENGTH_LONG).show() else incoming.value = draft
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeShared(intent)
+    }
+
     // The system file picker, registered here and not inside a screen, so a picked file still
     // arrives when the lock screen is showing or the activity was recreated. No storage
     // permission is needed and the app sees only the one file Don picks.
@@ -206,6 +226,10 @@ class MainActivity : FragmentActivity() {
         if (uri != null) vm.exportCsv(uri, if (csvAllMonths) null else java.time.YearMonth.now(java.time.ZoneId.of("Asia/Kolkata")))
     }
 
+    private val pickStatement = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        lockState.onPickerClosed()
+        if (uri != null) vm.statementPicked(uri)
+    }
     private val createPdf = registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         lockState.onPickerClosed()
         if (uri != null) vm.writePdfReport(uri)
@@ -297,6 +321,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         crashReport.value = runCatching { crashLog.pendingReport() }.getOrNull()
+        if (savedInstanceState == null) takeShared(intent)
         appLock = AppLock(
             this,
             onSuccess = { lockMessage.value = null; lockState.onUnlocked() },
@@ -328,6 +353,9 @@ class MainActivity : FragmentActivity() {
                         backup = backupActions(),
                         onPickCardRules = { launchPicker { pickCardRules.launch(arrayOf("application/json", "text/plain", "*/*")) } },
                         beforeLeaving = { lockState.onPickerOpened(System.currentTimeMillis()) },
+                        incoming = incoming.value,
+                        onIncomingUsed = { incoming.value = null },
+                        onPickStatement = { launchPicker { pickStatement.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) } },
                         onPdf = {
                             val name = "Aagaaru-report-" + java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")) + ".pdf"
                             launchPicker { createPdf.launch(name) }
@@ -415,6 +443,9 @@ private fun MainContent(
     onPickCardRules: () -> Unit = {},
     beforeLeaving: () -> Unit = {},
     onPdf: () -> Unit = {},
+    onPickStatement: () -> Unit = {},
+    incoming: com.inbakumar.finance.core.input.QuickEntry.Draft? = null,
+    onIncomingUsed: () -> Unit = {},
 ) {
     val vm: FinanceViewModel = viewModel()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -440,6 +471,7 @@ private fun MainContent(
     val categoryUses by vm.categoryUses.collectAsStateWithLifecycle()
     val comparison by vm.comparison.collectAsStateWithLifecycle()
     val smsReadingNow by vm.smsReadingNow.collectAsStateWithLifecycle()
+    val statement by vm.statement.collectAsStateWithLifecycle()
     val summaries by vm.summaries.collectAsStateWithLifecycle()
     val moneyIn by vm.moneyIn.collectAsStateWithLifecycle()
     val myAi by vm.myAi.collectAsStateWithLifecycle()
@@ -472,10 +504,36 @@ private fun MainContent(
         go(Route.TRANSACTIONS)
     }
 
+    // Before Android asks for SMS access, say plainly what is read and what isn't (A7).
+    var smsNote by remember { mutableStateOf(false) }
+    val askSms: () -> Unit = { smsNote = true }
+    if (smsNote) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { smsNote = false },
+            title = { Text("Read bank SMS?") },
+            text = {
+                Text(
+                    "Aagaaru reads SMS on this phone to find bank and card messages about money, and adds each spend for you. " +
+                        "Personal messages, OTPs and offers are skipped and not kept. Nothing leaves the phone: Aagaaru has no internet permission.",
+                )
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { smsNote = false; onAskSms() }) { Text("Continue") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { smsNote = false }) { Text("Not now") } },
+        )
+    }
+    var prefill by remember { mutableStateOf<com.inbakumar.finance.core.input.QuickEntry.Draft?>(null) }
+    LaunchedEffect(incoming) {
+        if (incoming != null) {
+            prefill = incoming
+            onIncomingUsed()
+            go(Route.ADD)
+        }
+    }
+
     val setupSteps = remember(resumed, settings, sms.canRead) {
         listOf(
             SetupStep("App lock", "Fingerprint or phone PIN when Aagaaru opens", settings.appLockOn, "Turn on") { vm.setAppLock(true) },
-            SetupStep("Bank SMS", "Spends are added from bank SMS on this phone", sms.canRead, "Allow", onAskSms),
+            SetupStep("Bank SMS", "Spends are added from bank SMS on this phone", sms.canRead, "Allow", askSms),
             SetupStep("Notifications", "Budget alerts and bill reminders", DeviceSetup.notificationsAllowed(context), "Allow") {
                 if (android.os.Build.VERSION.SDK_INT >= 33) {
                     beforeLeaving()
@@ -671,7 +729,7 @@ private fun MainContent(
                     onReview = { go(Route.REVIEW) },
                     modifier = m,
                     smsCanRead = sms.canRead,
-                    onTurnOnSms = onAskSms,
+                    onTurnOnSms = askSms,
                     onSmsSettings = onSmsSettings,
                     smsNotUnderstood = sms.notUnderstood.size,
                     onOpenSms = { go(Route.SMS) },
@@ -789,7 +847,7 @@ private fun MainContent(
                 Route.SMS -> SmsScreen(
                     state = sms,
                     zone = zone,
-                    onTurnOn = onAskSms,
+                    onTurnOn = askSms,
                     onOpenSettings = onSmsSettings,
                     onReadNow = { vm.readSms() },
                     onDismiss = vm::dismissSms,
@@ -804,6 +862,11 @@ private fun MainContent(
                     modifier = m,
                     onPickRules = onPickCardRules,
                     onLink = vm::linkCard,
+                    onSearchCards = vm::searchCards,
+                    onAddCatalogueCard = vm::addCatalogueCard,
+                    onAddOwnCard = vm::addOwnCard,
+                    onRemoveCard = vm::removeMyCard,
+                    catalogueNames = remember { vm.catalogueNames() },
                 )
                 Route.SUBSCRIPTIONS -> SubscriptionsScreen(subscriptions, zone, modifier = m)
                 Route.SETTINGS -> SettingsScreen(
@@ -826,18 +889,19 @@ private fun MainContent(
                     onRemoveShopRule = vm::removeShopRule,
                     onSetup = { go(Route.SETUP) },
                 )
-                Route.ADD -> AddTransactionScreen(
+                Route.ADD -> androidx.compose.runtime.key(prefill) { AddTransactionScreen(
+                    prefill = prefill,
                     categories = categoryNames,
                     accounts = pickAccounts(accounts.rows),
                     pastTagNotes = pastTagNotes,
                     zone = zone,
                     onSave = { entry, addMore, done ->
-                        vm.addTransaction(entry) { saved -> done(saved); if (saved && !addMore) back() }
+                        vm.addTransaction(entry) { saved -> done(saved); if (saved) prefill = null; if (saved && !addMore) back() }
                     },
                     onManageCategories = { go(Route.CATEGORIES) },
                     onAddCategory = vm::addCategoryWithLook,
                     modifier = m,
-                )
+                ) }
                 Route.PLAN -> Column(m.fillMaxSize()) {
                     PlanSwitch(planBills) { planBills = it }
                     if (planBills) {
@@ -893,7 +957,8 @@ private fun MainContent(
                     smsCanRead = sms.canRead,
                     smsReading = smsReadingNow,
                     onStartFromSms = vm::startFromSms,
-                    onVivoAutostart = if (DeviceSetup.isVivo) ({ beforeLeaving(); DeviceSetup.openAutostart(context) }) else null,
+                    onVivoAutostart = DeviceSetup.guide?.let { { beforeLeaving(); DeviceSetup.openBrandAutostart(context) } },
+                    brandGuide = DeviceSetup.guide,
                     onClose = { vm.dismissSetup(); back() },
                     modifier = m,
                 )
@@ -930,6 +995,11 @@ private fun MainContent(
                     zone = zone,
                     onChoose = onChooseFile,
                     modifier = m,
+                    statement = statement,
+                    onPickStatement = onPickStatement,
+                    onMapping = vm::setStatementMapping,
+                    onImportStatement = vm::importStatement,
+                    onCancelStatement = vm::cancelStatement,
                 )
             }
         }

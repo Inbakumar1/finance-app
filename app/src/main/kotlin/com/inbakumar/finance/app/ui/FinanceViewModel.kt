@@ -332,8 +332,10 @@ data class BestCardState(
     val links: Map<String, com.inbakumar.finance.app.data.CardLinkEntity> = emptyMap(),
     /** Linked cards' milestones this cycle and fee waiver this year (sheet row 12). */
     val progress: Map<String, com.inbakumar.finance.core.rewards.CardProgress> = emptyMap(),
-    /** Card and account digits Don's entries name, to link a card to. */
+    /** Card and account digits the user's entries name, to link a card to. */
     val accountDigits: List<String> = emptyList(),
+    /** The cards picked by name or typed in (#90). */
+    val myCards: com.inbakumar.finance.core.rewards.MyCards = com.inbakumar.finance.core.rewards.MyCards(),
 )
 
 data class SubscriptionsState(
@@ -1189,12 +1191,13 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                 if (_bestCard.value != next) return@onSuccess
                 val links = runCatching { repository.cardLinks().associateBy { it.cardId } }.getOrDefault(emptyMap())
                 val digits = runCatching { repository.accountDigits() }.getOrDefault(emptyList())
+                val mine = runCatching { repository.myCards() }.getOrDefault(com.inbakumar.finance.core.rewards.MyCards())
                 _bestCard.value = if (ranked == null) {
-                    next.copy(picks = emptyList(), needsRules = true)
+                    next.copy(picks = emptyList(), needsRules = true, myCards = mine)
                 } else {
                     next.copy(
                         picks = ranked.picks, rulesDate = ranked.book.draftDate, error = null, needsRules = false,
-                        links = links, progress = ranked.progress, accountDigits = digits,
+                        links = links, progress = ranked.progress, accountDigits = digits, myCards = mine,
                     )
                 }
             }.onFailure {
@@ -1232,8 +1235,8 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     fun cardRulesPicked(uri: Uri) {
         viewModelScope.launch {
             runCatching { repository.saveCardRules(uri) }
-                .onSuccess { book ->
-                    ruleBook = book
+                .onSuccess {
+                    ruleBook = null
                     rankCards(_bestCard.value.copy(needsRules = false, error = null))
                 }
                 .onFailure {
@@ -1242,6 +1245,24 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                 }
         }
     }
+    /** Card names that start or contain what the user typed (#90). */
+    fun searchCards(typed: String): List<com.inbakumar.finance.core.rewards.CardRules> =
+        com.inbakumar.finance.core.rewards.MyCards.search(repository.cardCatalogue, typed).take(6)
+
+    private fun changeMyCards(change: (com.inbakumar.finance.core.rewards.MyCards) -> com.inbakumar.finance.core.rewards.MyCards) {
+        viewModelScope.launch {
+            runCatching { repository.saveMyCards(change(repository.myCards())) }
+                .onSuccess { ruleBook = null; rankCards(_bestCard.value.copy(error = null)) }
+                .onFailure { if (it is CancellationException) throw it; _notice.value = "That card wasn't saved." }
+        }
+    }
+
+    fun catalogueNames(): Map<String, String> = repository.cardCatalogue.cards.associate { it.id to it.name }
+
+    fun addCatalogueCard(id: String) = changeMyCards { it.withCatalogue(id) }
+    fun addOwnCard(name: String, percentBack: Double) = changeMyCards { it.withOwn(name, percentBack) }
+    fun removeMyCard(idOrName: String) = changeMyCards { it.without(idOrName) }
+
     fun setBestCardPlace(place: Place) = rankCards(_bestCard.value.copy(place = place))
     fun setBestCardAmount(rupees: Long) = rankCards(_bestCard.value.copy(amountRupees = rupees.coerceIn(1, 10_000_000)))
 
@@ -1427,6 +1448,48 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                     if (it is CancellationException) throw it
                     crashLog.record("Restore stopped", it)
                     _settings.value = _settings.value.copy(backupWorking = false, backupMessage = (it.message ?: "The restore didn't finish.") + " Nothing was changed.")
+                }
+        }
+    }
+
+    /** A CSV export waiting for the user to check its columns (A16). */
+    data class StatementImport(
+        val table: com.inbakumar.finance.core.importer.StatementCsv.Table,
+        val mapping: com.inbakumar.finance.core.importer.StatementCsv.Mapping,
+        val working: Boolean = false,
+        val result: String? = null,
+    )
+
+    private val _statement = MutableStateFlow<StatementImport?>(null)
+    val statement: StateFlow<StatementImport?> = _statement.asStateFlow()
+
+    fun statementPicked(uri: Uri) {
+        viewModelScope.launch {
+            runCatching { repository.readStatementCsv(uri) }
+                .onSuccess { t -> _statement.value = StatementImport(t, com.inbakumar.finance.core.importer.StatementCsv.guess(t.header)) }
+                .onFailure { if (it is CancellationException) throw it; _notice.value = it.message ?: "That file couldn't be read." }
+        }
+    }
+
+    fun setStatementMapping(m: com.inbakumar.finance.core.importer.StatementCsv.Mapping) {
+        _statement.value = _statement.value?.copy(mapping = m, result = null)
+    }
+
+    fun cancelStatement() { _statement.value = null }
+
+    fun importStatement() {
+        val s = _statement.value ?: return
+        _statement.value = s.copy(working = true)
+        viewModelScope.launch {
+            runCatching { repository.importStatement(s.table, s.mapping) }
+                .onSuccess { (added, skipped) ->
+                    _statement.value = null
+                    _notice.value = "Added $added entries" + if (skipped > 0) ", skipped $skipped already here or unreadable" else ""
+                }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("CSV import stopped", it)
+                    _statement.value = s.copy(working = false, result = "Import stopped. Nothing was added.")
                 }
         }
     }

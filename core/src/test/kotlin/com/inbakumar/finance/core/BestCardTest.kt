@@ -43,7 +43,9 @@ class BestCardTest {
     @Test fun shopNamesMapToPlaces() {
         assertEquals("amazon", BestCard.placeForShop("Amazon.in")?.id)
         assertEquals("tata", BestCard.placeForShop("Croma Store")?.id)
-        assertEquals("dining", BestCard.placeForShop("swiggy")?.id)
+        assertEquals("swiggy", BestCard.placeForShop("swiggy")?.id)
+        assertEquals("dining", BestCard.placeForShop("zomato")?.id)
+        assertEquals("flipkart", BestCard.placeForShop("Myntra")?.id)
         assertNull(BestCard.placeForShop("Republic stores"))
         assertNull(BestCard.placeForShop("x"))
     }
