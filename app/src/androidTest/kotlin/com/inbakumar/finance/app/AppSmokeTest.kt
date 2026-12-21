@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -124,6 +125,28 @@ class AppSmokeTest {
         compose.onNodeWithText("Water bill").performClick()
         compose.onNodeWithText("Delete this bill").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Water bill").fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** The category editor on a real device (#79, #80): add with an icon and colour, rename, then delete. */
+    @Test
+    fun addRenameAndDeleteACategory() {
+        openApp()
+        menu("Categories")
+        waitFor("New category")
+        compose.onNodeWithText("New category").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("category-editor")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Name").performTextInput("Pets")
+        compose.onNodeWithContentDescription("Colour 3").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Icon pets").performScrollTo().performClick()
+        compose.onNodeWithText("Save").performClick()
+        waitFor("tap to edit")
+        compose.onNode(hasText("Pets") and hasClickAction()).performClick()
+        compose.onNode(hasSetTextAction() and hasText("Pets")).performTextReplacement("Pet care")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Pet care") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText("Pet care") and hasClickAction()).performClick()
+        compose.onNodeWithText("Delete this category").performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Pet care") and hasClickAction()).fetchSemanticsNodes().isEmpty() }
     }
 
     @Test
