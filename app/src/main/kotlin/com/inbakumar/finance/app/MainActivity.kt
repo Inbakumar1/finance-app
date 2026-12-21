@@ -128,6 +128,8 @@ import com.inbakumar.finance.app.ui.FinanceViewModel
 import com.inbakumar.finance.app.ui.HomeScreen
 import com.inbakumar.finance.app.ui.ImportScreen
 import com.inbakumar.finance.app.ui.LocalCategoryOrder
+import com.inbakumar.finance.app.ui.LocalCategoryLooks
+import com.inbakumar.finance.app.ui.CategoryLook
 import com.inbakumar.finance.app.ui.LockScreen
 import com.inbakumar.finance.app.ui.ReportScreen
 import com.inbakumar.finance.app.ui.ReviewScreen
@@ -499,7 +501,14 @@ private fun MainContent(
     BackHandler(enabled = !drawer.isOpen && stack.size > 1) { back() }
 
     val categoryOrder = remember(categories.rows) { categories.rows.mapIndexed { i, c -> c.name to i }.toMap() }
-    CompositionLocalProvider(LocalCategoryOrder provides categoryOrder, LocalFadeNonSpend provides settings.fadeNonSpend) {
+    val categoryLooks = remember(categories.rows) {
+        categories.rows.filter { it.iconKey != null || it.colorIndex != null }.associate { it.name to CategoryLook(it.iconKey, it.colorIndex) }
+    }
+    CompositionLocalProvider(
+        LocalCategoryOrder provides categoryOrder,
+        LocalCategoryLooks provides categoryLooks,
+        LocalFadeNonSpend provides settings.fadeNonSpend,
+    ) {
     ModalNavigationDrawer(
         drawerState = drawer,
         // The category strip scrolls sideways, so the menu opens from its button there.
@@ -664,6 +673,7 @@ private fun MainContent(
                     onKinds = vm::setKindFilter,
                     onFilters = { showFilters = true },
                     onClearFilters = { vm.setSearchFilters(SearchFilters()) },
+                    thisMonth = vm.currentMonth(),
                 )
                 Route.BUDGETS -> BudgetsScreen(
                     state = budgets,
@@ -692,6 +702,10 @@ private fun MainContent(
                     onCounted = vm::setCategoryCounted,
                     modifier = m,
                     onRegularity = vm::setCategoryRegularity,
+                    uses = categoryUses,
+                    onAddWithLook = vm::addCategoryWithLook,
+                    onEdit = vm::editCategory,
+                    onDelete = vm::deleteCategory,
                 )
                 Route.REPORT -> ReportScreen(
                     state = report,
@@ -754,7 +768,7 @@ private fun MainContent(
                         vm.addTransaction(entry) { saved -> done(saved); if (saved && !addMore) back() }
                     },
                     onManageCategories = { go(Route.CATEGORIES) },
-                    onAddCategory = vm::addCategory,
+                    onAddCategory = vm::addCategoryWithLook,
                     modifier = m,
                 )
                 Route.PLAN -> Column(m.fillMaxSize()) {
@@ -838,6 +852,8 @@ private fun MainContent(
             categories = categoryNames,
             onApply = { vm.setSearchFilters(it); showFilters = false },
             onDismiss = { showFilters = false },
+            thisMonth = vm.currentMonth(),
+            monthStartDay = settings.monthStartDay,
         )
     }
     editingTransaction?.let { t ->

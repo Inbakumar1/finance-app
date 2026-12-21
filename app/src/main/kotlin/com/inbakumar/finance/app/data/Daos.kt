@@ -335,6 +335,96 @@ interface CategoryDao {
             "FROM transactions WHERE category IS NOT NULL AND TRIM(category) != ''",
     )
     suspend fun fillFromTransactions()
+
+    @Query("SELECT * FROM categories WHERE name = :name LIMIT 1")
+    suspend fun byName(name: String): CategoryEntity?
+
+    /** Don's icon and colour for a category (#79, #80). */
+    @Query("UPDATE categories SET iconKey = :iconKey, colorIndex = :colorIndex WHERE name = :name")
+    suspend fun setLook(name: String, iconKey: String?, colorIndex: Int?)
+
+    @Query("DELETE FROM categories WHERE name = :name")
+    suspend fun delete(name: String)
+
+    /** Spends, budgets and shop rules that use [name]: a category can be deleted only when this is 0. */
+    @Query(
+        "SELECT (SELECT COUNT(*) FROM transactions WHERE TRIM(category) = :name) + " +
+            "(SELECT COUNT(*) FROM budgets WHERE category = :name) + " +
+            "(SELECT COUNT(*) FROM category_rules WHERE category = :name)",
+    )
+    suspend fun uses(name: String): Int
+
+    @Query("SELECT COUNT(*) FROM transactions WHERE TRIM(category) = :name")
+    fun spendCount(name: String): Flow<Int>
+
+    // ---- Renaming moves everything that uses the old name ----
+
+    @Query("UPDATE transactions SET category = :to WHERE TRIM(category) = :from")
+    suspend fun renameInTransactions(from: String, to: String): Int
+
+    @Query("UPDATE transaction_edits SET category = :to WHERE category = :from")
+    suspend fun renameInEdits(from: String, to: String)
+
+    @Query("UPDATE category_rules SET category = :to WHERE category = :from")
+    suspend fun renameInRules(from: String, to: String)
+
+    /** When both names have a budget, the new name's budget stays and the old one goes. */
+    @Query("DELETE FROM budgets WHERE category = :from AND EXISTS (SELECT 1 FROM budgets WHERE category = :to)")
+    suspend fun dropBudgetIfTaken(from: String, to: String)
+
+    @Query("UPDATE budgets SET category = :to WHERE category = :from")
+    suspend fun renameInBudgets(from: String, to: String)
+
+    @Query("DELETE FROM budget_alerts WHERE category = :from")
+    suspend fun dropAlerts(from: String)
+
+    @Query("SELECT * FROM category_renames")
+    suspend fun renames(): List<CategoryRenameEntity>
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun putRename(row: CategoryRenameEntity)
+
+    /** A chain A to B then B to C becomes A to C. */
+    @Query("UPDATE category_renames SET toName = :to WHERE toName = :from")
+    suspend fun followRename(from: String, to: String)
+
+    /** Renaming back to an old name, or a name that once went elsewhere, ends that rename. */
+    @Query("DELETE FROM category_renames WHERE fromName = :name OR fromName = toName")
+    suspend fun clearRenamesFrom(name: String)
+}
+
+/** Questions the app asked and Don answered, card links and the newest balances from SMS (0.8.0). */
+@Dao
+interface ExtrasDao {
+    @Query("SELECT * FROM question_answers")
+    suspend fun answers(): List<QuestionAnswerEntity>
+
+    @Query("SELECT * FROM question_answers")
+    fun answersFlow(): Flow<List<QuestionAnswerEntity>>
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun answer(row: QuestionAnswerEntity)
+
+    @Query("SELECT COUNT(*) FROM question_answers WHERE answeredAtMillis >= :sinceMillis")
+    suspend fun answeredSince(sinceMillis: Long): Int
+
+    @Query("SELECT * FROM card_links")
+    fun cardLinks(): Flow<List<CardLinkEntity>>
+
+    @Query("SELECT * FROM card_links")
+    suspend fun cardLinksNow(): List<CardLinkEntity>
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun putCardLink(row: CardLinkEntity)
+
+    @Query("SELECT * FROM account_balances")
+    fun balances(): Flow<List<AccountBalanceEntity>>
+
+    @Query("SELECT * FROM account_balances WHERE last4 = :last4")
+    suspend fun balance(last4: String): AccountBalanceEntity?
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    suspend fun putBalance(row: AccountBalanceEntity)
 }
 
 @Dao

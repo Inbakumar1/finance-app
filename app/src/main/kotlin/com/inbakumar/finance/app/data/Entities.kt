@@ -69,6 +69,53 @@ data class CategoryEntity(
     @ColumnInfo(defaultValue = "1") val counted: Boolean = true,
     /** Regular or Exceptional for every spend in this category unless a shop rule or Don's own choice says otherwise. */
     val regularity: String? = null,
+    /** Don's colour for this category: a place in the 12-colour set. Null: picked from the name. */
+    val colorIndex: Int? = null,
+)
+
+/**
+ * A category Don renamed. A new backup import brings the old name back on imported rows, so the
+ * import turns [fromName] into [toName] again. Renaming back removes the row.
+ */
+@Entity(tableName = "category_renames")
+data class CategoryRenameEntity(
+    @PrimaryKey val fromName: String,
+    val toName: String,
+    val updatedAtMillis: Long,
+)
+
+/**
+ * Don's answer to one question the app asked (Questions card, item #76), so it is never asked
+ * again. [questionKey] names the question and the entry it is about.
+ */
+@Entity(tableName = "question_answers")
+data class QuestionAnswerEntity(
+    @PrimaryKey val questionKey: String,
+    val answer: String,
+    val answeredAtMillis: Long,
+)
+
+/**
+ * Which of Don's accounts or cards (by last digits) a card in his rules file is, and the day its
+ * statement is made, so Best card can count this cycle's spends, caps and milestones.
+ */
+@Entity(tableName = "card_links")
+data class CardLinkEntity(
+    @PrimaryKey val cardId: String,
+    val last4: String?,
+    /** Day of the month the statement is made, 1 to 28; null means calendar months. */
+    val statementDay: Int?,
+    val updatedAtMillis: Long,
+)
+
+/** The newest balance or available card limit a bank SMS gave for one account or card. */
+@Entity(tableName = "account_balances")
+data class AccountBalanceEntity(
+    @PrimaryKey val last4: String,
+    val bank: String?,
+    val balancePaise: Long?,
+    val availableLimitPaise: Long?,
+    val atMillis: Long,
 )
 
 /**

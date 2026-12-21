@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -58,6 +59,8 @@ import com.inbakumar.finance.core.classify.Regularity
 import com.inbakumar.finance.core.classify.RegularitySplit
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
+import com.inbakumar.finance.core.period.FinMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -441,6 +444,8 @@ fun SearchFiltersSheet(
     categories: List<String>,
     onApply: (SearchFilters) -> Unit,
     onDismiss: () -> Unit,
+    thisMonth: YearMonth = YearMonth.now(),
+    monthStartDay: Int = 1,
 ) {
     var f by remember { mutableStateOf(current) }
     var pickFrom by remember { mutableStateOf(false) }
@@ -454,6 +459,20 @@ fun SearchFiltersSheet(
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Filter all transactions", style = MaterialTheme.typography.titleMedium)
             Text("Searches your whole history, not just one month.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // A month by name fills both dates (#81); tap it again to clear them.
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (0L until MONTH_CHIPS).forEach { back ->
+                    val ym = thisMonth.minusMonths(back)
+                    val from = FinMonth.start(ym, monthStartDay)
+                    val to = FinMonth.endExclusive(ym, monthStartDay).minusDays(1)
+                    val picked = f.from == from && f.to == to
+                    FilterChip(
+                        selected = picked,
+                        onClick = { f = if (picked) f.copy(from = null, to = null) else f.copy(from = from, to = to) },
+                        label = { Text(monthChipLabel(ym, thisMonth)) },
+                    )
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { pickFrom = true }, modifier = Modifier.weight(1f)) { Text(f.from?.format(fmt) ?: "From date") }
                 OutlinedButton(onClick = { pickTo = true }, modifier = Modifier.weight(1f)) { Text(f.to?.format(fmt) ?: "To date") }

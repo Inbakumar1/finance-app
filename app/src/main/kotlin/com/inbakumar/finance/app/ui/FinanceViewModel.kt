@@ -729,6 +729,9 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     private val txMonth = MutableStateFlow(repository.thisMonth())
     private val txQuery = MutableStateFlow("")
 
+    /** The spending month today falls in, by Don's month start day. */
+    fun currentMonth(): YearMonth = repository.thisMonth()
+
     fun setTransactionsMonth(month: YearMonth) { txMonth.value = month.coerceAtMost(repository.thisMonth()) }
     fun setQuery(text: String) { txQuery.value = text.take(60) }
 
@@ -879,6 +882,32 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun addCategory(name: String) = dataWork("Category added") { repository.addCategory(name) }
+
+    /** A new category with Don's icon and colour (#79). */
+    fun addCategoryWithLook(edit: CategoryEdit) =
+        dataWork("Category added") { repository.addCategory(edit.name, edit.iconKey, edit.colorIndex) }
+
+    /** Saves the category editor (#80): a new name moves everything to it, then the icon and colour. */
+    fun editCategory(oldName: String, edit: CategoryEdit) {
+        viewModelScope.launch {
+            runCatching {
+                val merged = repository.renameCategory(oldName, edit.name)
+                repository.setCategoryLook(edit.name.trim(), edit.iconKey, edit.colorIndex)
+                merged
+            }.onSuccess { merged ->
+                _notice.value = when {
+                    merged -> "Merged into ${edit.name.trim()}"
+                    oldName != edit.name.trim() -> "Renamed to ${edit.name.trim()}"
+                    else -> "Category saved"
+                }
+            }.onFailure {
+                if (it is CancellationException) throw it
+                _notice.value = it.message?.takeIf { m -> m.length < 160 } ?: "That didn't save."
+            }
+        }
+    }
+
+    fun deleteCategory(name: String) = dataWork("$name deleted") { repository.deleteCategory(name) }
 
     fun setCategoryCounted(name: String, counted: Boolean) = dataWork(null) { repository.setCategoryCounted(name, counted) }
 

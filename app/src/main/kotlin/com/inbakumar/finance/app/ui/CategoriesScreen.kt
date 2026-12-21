@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.inbakumar.finance.app.data.CategoryEntity
 
 /**
- * Categories: add one, and switch "Counted in reports" off for investments or
+ * Categories: add one with its icon and colour, tap one to rename, recolour or delete it, and switch "Counted in reports" off for investments or
  * one-offs so they stay in lists but leave charts, reports and budgets.
  */
 @Composable
@@ -41,8 +40,13 @@ fun CategoriesScreen(
     onCounted: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onRegularity: (String, com.inbakumar.finance.core.classify.Regularity?) -> Unit = { _, _ -> },
+    uses: Map<String, Int> = emptyMap(),
+    onAddWithLook: (CategoryEdit) -> Unit = { onAdd(it.name) },
+    onEdit: (oldName: String, CategoryEdit) -> Unit = { _, _ -> },
+    onDelete: (String) -> Unit = {},
 ) {
-    var name by rememberSaveable { mutableStateOf("") }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
     val counted = state.rows.filter { it.counted }
     val notCounted = state.rows.filter { !it.counted }
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -57,18 +61,8 @@ fun CategoriesScreen(
             )
         }
         item {
-            Group {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it.take(40) },
-                        label = { Text("New category") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Button(onClick = { onAdd(name); name = "" }, enabled = name.isNotBlank()) { Text("Add") }
-                }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
+                Button(onClick = { adding = true }) { Text("New category") }
             }
         }
         if (state.rows.isEmpty()) {
@@ -76,13 +70,35 @@ fun CategoriesScreen(
         }
         if (counted.isNotEmpty()) {
             item { SectionLabel("Counted in reports") }
-            item { CategoryGroup(counted, onCounted, onRegularity) }
+            item { CategoryGroup(counted, onCounted, onRegularity) { editing = it } }
         }
         if (notCounted.isNotEmpty()) {
             item { SectionLabel("Not counted") }
-            item { CategoryGroup(notCounted, onCounted, onRegularity) }
+            item { CategoryGroup(notCounted, onCounted, onRegularity) { editing = it } }
         }
         item { Spacer(Modifier.height(32.dp)) }
+    }
+    if (adding) {
+        CategoryEditorDialog(
+            title = "New category",
+            initial = CategoryEdit("", null, null),
+            usedBy = null,
+            onSave = { adding = false; onAddWithLook(it) },
+            onDismiss = { adding = false },
+        )
+    }
+    editing?.let { name ->
+        val row = state.rows.firstOrNull { it.name == name }
+        if (row != null) {
+            CategoryEditorDialog(
+                title = "Edit category",
+                initial = CategoryEdit(row.name, iconForKey(row.iconKey)?.let { row.iconKey }, row.colorIndex),
+                usedBy = uses[row.name] ?: 0,
+                onSave = { editing = null; onEdit(row.name, it) },
+                onDismiss = { editing = null },
+                onDelete = { editing = null; onDelete(row.name) },
+            )
+        }
     }
 }
 
@@ -91,11 +107,12 @@ private fun CategoryGroup(
     rows: List<CategoryEntity>,
     onCounted: (String, Boolean) -> Unit,
     onRegularity: (String, com.inbakumar.finance.core.classify.Regularity?) -> Unit,
+    onOpen: (String) -> Unit,
 ) {
     Group {
         rows.forEachIndexed { i, c ->
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().clickable { onOpen(c.name) }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CategoryBadge(c.name)
@@ -103,7 +120,7 @@ private fun CategoryGroup(
                 Column(Modifier.weight(1f)) {
                     Text(c.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        if (c.counted) "Counted in reports" else "Shown in lists only",
+                        (if (c.counted) "Counted in reports" else "Shown in lists only") + " · tap to edit",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

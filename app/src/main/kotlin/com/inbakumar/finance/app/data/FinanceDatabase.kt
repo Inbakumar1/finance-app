@@ -27,8 +27,12 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         MonthlyBudgetEntity::class,
         ClassRuleEntity::class,
         PayeeRuleEntity::class,
+        CategoryRenameEntity::class,
+        QuestionAnswerEntity::class,
+        CardLinkEntity::class,
+        AccountBalanceEntity::class,
     ],
-    version = 9,
+    version = 10,
     // From version 3 the schema is exported (app/schemas) so each migration can be checked.
     exportSchema = true,
 )
@@ -44,6 +48,7 @@ abstract class FinanceDatabase : RoomDatabase() {
     abstract fun sms(): SmsDao
     abstract fun emails(): EmailDao
     abstract fun rules(): RuleDao
+    abstract fun extras(): ExtrasDao
 
     companion object {
         const val FILE_NAME = "finance.db"
@@ -65,7 +70,7 @@ abstract class FinanceDatabase : RoomDatabase() {
                 // version change gets a real migration.
                 .fallbackToDestructiveMigrationFrom(1)
                 // Version 2 holds Don's duplicate decisions, so it is migrated, not rebuilt.
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 // One line in the phone's log with the layout version, so the upgrade check in CI can
                 // see that the release build opened and upgraded the database. No data is logged.
                 .addCallback(object : RoomDatabase.Callback() {
@@ -234,5 +239,26 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
         MIGRATION_8_9_FIXES.forEach(db::execSQL)
         ORIGIN_RENAME_SQL.forEach(db::execSQL)
         android.util.Log.i("AagaaruDb", "upgraded 8 to 9")
+    }
+}
+
+/** The SQL MIGRATION_9_10 runs; MigrationSqlTest checks it against the exported version 10 schema. */
+val MIGRATION_9_10_SQL = listOf(
+    "ALTER TABLE `categories` ADD COLUMN `colorIndex` INTEGER",
+    "CREATE TABLE IF NOT EXISTS `category_renames` (`fromName` TEXT NOT NULL, `toName` TEXT NOT NULL, " +
+        "`updatedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`fromName`))",
+    "CREATE TABLE IF NOT EXISTS `question_answers` (`questionKey` TEXT NOT NULL, `answer` TEXT NOT NULL, " +
+        "`answeredAtMillis` INTEGER NOT NULL, PRIMARY KEY(`questionKey`))",
+    "CREATE TABLE IF NOT EXISTS `card_links` (`cardId` TEXT NOT NULL, `last4` TEXT, `statementDay` INTEGER, " +
+        "`updatedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`cardId`))",
+    "CREATE TABLE IF NOT EXISTS `account_balances` (`last4` TEXT NOT NULL, `bank` TEXT, `balancePaise` INTEGER, " +
+        "`availableLimitPaise` INTEGER, `atMillis` INTEGER NOT NULL, PRIMARY KEY(`last4`))",
+)
+
+/** Adds category colours and renames, the Questions card's answers, card links and balances (0.8.0). */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        MIGRATION_9_10_SQL.forEach(db::execSQL)
+        android.util.Log.i("AagaaruDb", "upgraded 9 to 10")
     }
 }

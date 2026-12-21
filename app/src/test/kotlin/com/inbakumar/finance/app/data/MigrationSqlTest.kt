@@ -84,4 +84,14 @@ class MigrationSqlTest {
         assertTrue(table("categories"), table("categories").contains("`regularity` TEXT,"))
         assertTrue(table("transaction_edits"), table("transaction_edits").contains("`regularity` TEXT,"))
     }
+
+    @Test
+    fun migration9to10MatchesRoomSchema10() {
+        val exported = exportedCreateSql(10)
+        MIGRATION_9_10_SQL.filter { it.startsWith("CREATE") }.forEach { sql ->
+            assertTrue("Room schema 10 has no statement:\n$sql\nExported:\n${exported.joinToString("\n")}", sql in exported)
+        }
+        val categories = exported.first { it.startsWith("CREATE TABLE IF NOT EXISTS `categories`") }
+        assertTrue(categories, categories.contains("`colorIndex` INTEGER"))
+    }
 }

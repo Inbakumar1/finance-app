@@ -194,6 +194,7 @@ fun TransactionsScreen(
     onKinds: (KindFilter) -> Unit = {},
     onFilters: () -> Unit = {},
     onClearFilters: () -> Unit = {},
+    thisMonth: YearMonth = YearMonth.now(zone),
 ) {
     val searching = state.query.trim().length >= 2 || state.filters.active
     var kindsOpen by remember { mutableStateOf(false) }
@@ -246,6 +247,24 @@ fun TransactionsScreen(
                                 DropdownMenuItem(text = { Text(k.label) }, onClick = { onKinds(k); kindsOpen = false })
                             }
                         }
+                    }
+                }
+            }
+        }
+        if (!searching) {
+            item {
+                // This month, last month and earlier months by name (#73, #81): one tap opens that month.
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    (0L until MONTH_CHIPS).forEach { back ->
+                        val ym = thisMonth.minusMonths(back)
+                        FilterChip(
+                            selected = state.quick == QuickFilter.ALL && state.month == ym,
+                            onClick = { onQuick(QuickFilter.ALL); onMonth(ym) },
+                            label = { Text(monthChipLabel(ym, thisMonth)) },
+                        )
                     }
                 }
             }
@@ -444,4 +463,15 @@ fun AddSpendSheet(
             }
         }
     }
+}
+
+/** How many month chips the month row and the filter sheet show: this month and 11 before it. */
+internal const val MONTH_CHIPS = 12L
+
+/** "This month", "Last month", then "Oct", or "Oct 2025" for another year. */
+internal fun monthChipLabel(month: YearMonth, thisMonth: YearMonth): String = when (month) {
+    thisMonth -> "This month"
+    thisMonth.minusMonths(1) -> "Last month"
+    else -> month.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH) +
+        if (month.year == thisMonth.year) "" else " " + month.year
 }

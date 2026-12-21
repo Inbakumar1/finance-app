@@ -102,7 +102,7 @@ fun AddTransactionScreen(
     zone: ZoneId,
     onSave: (entry: NewEntry, addMore: Boolean, done: (saved: Boolean) -> Unit) -> Unit,
     onManageCategories: () -> Unit,
-    onAddCategory: (String) -> Unit,
+    onAddCategory: (CategoryEdit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var typeIndex by rememberSaveable { mutableStateOf(0) }
@@ -290,7 +290,7 @@ fun AddTransactionScreen(
             current = category,
             onPick = { category = it; pickingCategory = false },
             onManage = { pickingCategory = false; onManageCategories() },
-            onNew = { name -> onAddCategory(name); category = name.trim(); pickingCategory = false },
+            onNew = { edit -> onAddCategory(edit); category = edit.name.trim(); pickingCategory = false },
             onDismiss = { pickingCategory = false },
         )
     }
@@ -372,7 +372,7 @@ fun CategoryPickerSheet(
     current: String,
     onPick: (String) -> Unit,
     onManage: () -> Unit,
-    onNew: (String) -> Unit,
+    onNew: (CategoryEdit) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
@@ -412,17 +412,12 @@ fun CategoryPickerSheet(
         }
     }
     if (naming) {
-        var name by remember { mutableStateOf(query.trim()) }
-        AlertDialog(
-            onDismissRequest = { naming = false },
-            title = { Text("New category") },
-            text = {
-                OutlinedTextField(value = name, onValueChange = { name = it.take(40) }, singleLine = true, label = { Text("Name") })
-            },
-            confirmButton = {
-                TextButton(onClick = { naming = false; onNew(name) }, enabled = name.isNotBlank()) { Text("Add") }
-            },
-            dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
+        CategoryEditorDialog(
+            title = "New category",
+            initial = CategoryEdit(query.trim(), null, null),
+            usedBy = null,
+            onSave = { naming = false; onNew(it) },
+            onDismiss = { naming = false },
         )
     }
 }

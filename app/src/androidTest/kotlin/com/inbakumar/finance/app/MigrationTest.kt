@@ -11,6 +11,7 @@ import com.inbakumar.finance.app.data.MIGRATION_5_6
 import com.inbakumar.finance.app.data.MIGRATION_6_7
 import com.inbakumar.finance.app.data.MIGRATION_7_8
 import com.inbakumar.finance.app.data.MIGRATION_8_9
+import com.inbakumar.finance.app.data.MIGRATION_9_10
 import androidx.sqlite.db.SupportSQLiteDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -179,5 +180,28 @@ class MigrationTest {
         db.execSQL("UPDATE transactions SET regularityOwn = 'EXCEPTIONAL' WHERE id = 4")
         db.execSQL("UPDATE categories SET regularity = 'REGULAR' WHERE name = 'Food'")
         assertEquals(1L, db.single("SELECT COUNT(*) FROM transactions WHERE regularityOwn = 'EXCEPTIONAL'"))
+    }
+
+    @Test
+    fun version9To10KeepsDataAndAddsCategoryLooksQuestionsCardsAndBalances() {
+        helper.createDatabase("m9.db", 9).apply {
+            addSampleRows()
+            execSQL("INSERT INTO categories (name, iconKey, counted, regularity) VALUES ('Food', NULL, 1, 'REGULAR')")
+            execSQL("INSERT INTO class_rules (merchantKey, regularity, updatedAtMillis) VALUES ('sample store', 'REGULAR', 1)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m9.db", 10, true, MIGRATION_9_10)
+        db.assertSampleRowsKept()
+        assertEquals("REGULAR", db.text("SELECT regularity FROM categories WHERE name = 'Food'"))
+        assertEquals(1L, db.single("SELECT COUNT(*) FROM categories WHERE name = 'Food' AND colorIndex IS NULL"))
+        assertEquals(1L, db.single("SELECT COUNT(*) FROM class_rules"))
+        db.execSQL("UPDATE categories SET iconKey = 'restaurant', colorIndex = 3 WHERE name = 'Food'")
+        db.execSQL("INSERT INTO category_renames (fromName, toName, updatedAtMillis) VALUES ('Food', 'Eating out', 1)")
+        db.execSQL("INSERT INTO question_answers (questionKey, answer, answeredAtMillis) VALUES ('big:1', 'KEEP', 1)")
+        db.execSQL("INSERT INTO card_links (cardId, last4, statementDay, updatedAtMillis) VALUES ('card_a', '0000', 12, 1)")
+        db.execSQL("INSERT INTO account_balances (last4, bank, balancePaise, availableLimitPaise, atMillis) VALUES ('0000', 'TESTBANK', 100, NULL, 1)")
+        assertEquals(3L, db.single("SELECT colorIndex FROM categories WHERE name = 'Food'"))
+        assertEquals("Eating out", db.text("SELECT toName FROM category_renames WHERE fromName = 'Food'"))
+        assertEquals(12L, db.single("SELECT statementDay FROM card_links WHERE cardId = 'card_a'"))
     }
 }

@@ -74,6 +74,12 @@ import com.inbakumar.finance.core.insights.Insights
  */
 val LocalCategoryOrder = staticCompositionLocalOf<Map<String, Int>> { emptyMap() }
 
+/** Don's own icon and colour for a category, when he picked them (#79, #80). */
+data class CategoryLook(val iconKey: String?, val colorIndex: Int?)
+
+/** Each category's own look, by name. Set once for the whole app, like [LocalCategoryOrder]. */
+val LocalCategoryLooks = staticCompositionLocalOf<Map<String, CategoryLook>> { emptyMap() }
+
 /**
  * A stable colour for [category] from the 12-colour set: by its place in the category list, or
  * from its name when it isn't listed. "Other", "Misc" and "Uncategorised" are grey.
@@ -82,6 +88,7 @@ val LocalCategoryOrder = staticCompositionLocalOf<Map<String, Int>> { emptyMap()
 @ReadOnlyComposable
 fun categoryColor(category: String): Color {
     val set = aagaaru.categories
+    LocalCategoryLooks.current[category]?.colorIndex?.let { return set[Math.floorMod(it, set.size)] }
     val name = category.trim().lowercase()
     if (category == Insights.OTHER || name == "uncategorised" || name.startsWith("misc")) return set[GREY]
     val slot = LocalCategoryOrder.current[category]
@@ -142,6 +149,33 @@ private val iconWords: List<Pair<List<String>, ImageVector>> = listOf(
     listOf("misc", "other", "multiple") to Icons.Rounded.MoreHoriz,
 )
 
+/**
+ * The icons Don can pick for a category, by a short key that is saved with the category. Keys
+ * stay the same between versions; the backup file's own icon names don't match any, so those
+ * categories keep the icon picked from their name.
+ */
+val categoryIconChoices: List<Pair<String, ImageVector>> = listOf(
+    "restaurant" to Icons.Rounded.Restaurant, "cafe" to Icons.Rounded.LocalCafe, "grocery" to Icons.Rounded.LocalGroceryStore,
+    "meat" to Icons.Rounded.SetMeal, "shopping" to Icons.Rounded.ShoppingBag, "clothes" to Icons.Rounded.Checkroom,
+    "fuel" to Icons.Rounded.LocalGasStation, "car" to Icons.Rounded.DirectionsCar, "car_repair" to Icons.Rounded.CarRepair,
+    "train" to Icons.Rounded.Train, "flight" to Icons.Rounded.Flight, "home" to Icons.Rounded.Home,
+    "apartment" to Icons.Rounded.Apartment, "furniture" to Icons.Rounded.Chair, "power" to Icons.Rounded.Bolt,
+    "gas" to Icons.Rounded.LocalFireDepartment, "wifi" to Icons.Rounded.Wifi, "phone" to Icons.Rounded.PhoneAndroid,
+    "devices" to Icons.Rounded.Devices, "movie" to Icons.Rounded.Movie, "subscription" to Icons.Rounded.Subscriptions,
+    "fun" to Icons.Rounded.Attractions, "party" to Icons.Rounded.Celebration, "gift" to Icons.Rounded.Redeem,
+    "health" to Icons.Rounded.LocalHospital, "fitness" to Icons.Rounded.FitnessCenter, "beauty" to Icons.Rounded.Spa,
+    "school" to Icons.Rounded.School, "kids" to Icons.Rounded.ChildCare, "family" to Icons.Rounded.FamilyRestroom,
+    "person" to Icons.Rounded.Person, "staff" to Icons.Rounded.Badge, "pets" to Icons.Rounded.Pets,
+    "work" to Icons.Rounded.Work, "print" to Icons.Rounded.Print, "repair" to Icons.Rounded.Build,
+    "cleaning" to Icons.Rounded.CleaningServices, "charity" to Icons.Rounded.VolunteerActivism, "bank" to Icons.Rounded.AccountBalance,
+    "card" to Icons.Rounded.CreditCard, "loan" to Icons.Rounded.Handshake, "savings" to Icons.Rounded.Savings,
+    "cash" to Icons.Rounded.Payments, "land" to Icons.Rounded.Landscape, "other" to Icons.Rounded.MoreHoriz,
+    "category" to Icons.Rounded.Category,
+)
+
+/** The icon saved under [key], or null for no key or one this version doesn't know. */
+fun iconForKey(key: String?): ImageVector? = key?.let { k -> categoryIconChoices.firstOrNull { it.first == k }?.second }
+
 /** An icon for [category] from words in its name; a plain category shape when none match. */
 fun categoryIcon(category: String): ImageVector {
     val name = category.lowercase()
@@ -159,6 +193,7 @@ fun CategoryBadge(category: String, size: Dp = 36.dp) {
         Modifier.size(size).background(color.copy(alpha = 0.18f), RoundedCornerShape(size * 0.3f)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(categoryIcon(category), contentDescription = null, tint = color, modifier = Modifier.size(size * 0.56f))
+        val icon = iconForKey(LocalCategoryLooks.current[category]?.iconKey) ?: categoryIcon(category)
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(size * 0.56f))
     }
 }

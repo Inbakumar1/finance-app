@@ -126,6 +126,7 @@ class FinanceRepository(
                 database.reference().insertBills(parsed.billReminders.map { it.toEntity(ORIGIN_IMPORT) })
                 // New categories are added; ones already here keep Don's "Counted in reports" choice.
                 database.categories().insertNew(parsed.categories.map { it.toEntity() })
+                reapplyRenames(database)
                 database.categories().fillFromTransactions()
                 database.transactions().applyPayeeRules(SPEND_KINDS)
                 syncAutoBills(database, plannedBills, nowMillis)
@@ -609,12 +610,72 @@ class FinanceRepository(
     /** Deletes a spend Don added himself. Imported rows can't be deleted here. */
     suspend fun deleteSpend(id: Long): Boolean = database().transactions().deleteManual(id) > 0
 
-    suspend fun addCategory(name: String) {
+    suspend fun addCategory(name: String, iconKey: String? = null, colorIndex: Int? = null) {
+        val clean = checkCategoryName(name)
+        val categories = database().categories()
+        categories.insertNew(listOf(CategoryEntity(clean, iconKey, colorIndex = colorIndex)))
+        if (iconKey != null || colorIndex != null) categories.setLook(clean, iconKey, colorIndex)
+    }
+
+    private fun checkCategoryName(name: String): String {
         val clean = name.trim()
         require(clean.isNotEmpty()) { "Give the category a name." }
         require(clean.length <= 40) { "Keep the name under 40 letters." }
         require(clean.equals("Uncategorised", ignoreCase = true).not()) { "That name is kept for spends with no category." }
-        database().categories().insertNew(listOf(CategoryEntity(clean, null)))
+        return clean
+    }
+
+    /** Don's icon and colour for a category (#79). Null puts back the one picked from the name. */
+    suspend fun setCategoryLook(name: String, iconKey: String?, colorIndex: Int?) =
+        database().categories().setLook(name, iconKey, colorIndex)
+
+    /**
+     * Renames a category (#80): its spends, Don's edits, shop rules and budget move to the new name.
+     * Renaming to a name that exists merges the two. The rename is kept, so a later backup import,
+     * which brings the old name back on imported spends, is renamed again. Returns true on a merge.
+     */
+    suspend fun renameCategory(from: String, to: String, nowMillis: Long = System.currentTimeMillis()): Boolean =
+        withContext(Dispatchers.IO) {
+            val old = from.trim()
+            val new = checkCategoryName(to)
+            if (old == new) return@withContext false
+            val database = database()
+            var merged = false
+            database.withTransaction {
+                val c = database.categories()
+                val source = c.byName(old) ?: error("That category is no longer here.")
+                merged = c.byName(new) != null
+                if (!merged) c.insertNew(listOf(source.copy(name = new)))
+                moveCategory(c, old, new)
+                c.followRename(old, new)
+                c.putRename(CategoryRenameEntity(old, new, nowMillis))
+                c.clearRenamesFrom(new)
+            }
+            merged
+        }
+
+    private suspend fun moveCategory(c: CategoryDao, old: String, new: String) {
+        c.renameInTransactions(old, new)
+        c.renameInEdits(old, new)
+        c.renameInRules(old, new)
+        c.dropBudgetIfTaken(old, new)
+        c.renameInBudgets(old, new)
+        c.dropAlerts(old)
+        c.delete(old)
+    }
+
+    /** Puts Don's renames back after a backup import brought the old names in again. */
+    private suspend fun reapplyRenames(database: FinanceDatabase) {
+        val c = database.categories()
+        c.renames().forEach { r -> moveCategory(c, r.fromName, r.toName) }
+    }
+
+    /** Deletes a category nothing uses (#80); refuses one with spends, a budget or shop rules. */
+    suspend fun deleteCategory(name: String) = withContext(Dispatchers.IO) {
+        val c = database().categories()
+        val uses = c.uses(name)
+        require(uses == 0) { "$name is still in use. Rename it into another category instead." }
+        c.delete(name)
     }
 
     suspend fun setCategoryCounted(name: String, counted: Boolean) = database().categories().setCounted(name, counted)
