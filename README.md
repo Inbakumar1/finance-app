@@ -53,3 +53,10 @@ Download the latest `Aagaaru.apk` from [Releases](../../releases/latest) on your
 - `docs/RELEASES.md`: what each version changed.
 - `docs/BUILD_LOG.md`: one entry per phase gate.
 - `docs/PARSER_TEST_CASES.md`: one row per bank SMS format.
+
+### Design and launch drafts
+
+- `docs/ARCHITECTURE.md`: modules, how data comes in, where it is kept, database tables and schema history.
+- `docs/PRIVACY.md`: what the app reads and keeps, and what a Play Store privacy policy still needs.
+- `docs/PLAY_DATA_SAFETY.md`: draft answers for Google Play's Data safety form.
+- `docs/PLAY_SMS_DECLARATION.md`: draft SMS permission declaration and demo video plan.
