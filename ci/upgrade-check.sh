@@ -23,8 +23,17 @@ adb install -r "$APK" || fail "the release build did not install over 0.9.0"
 adb shell dumpsys package $PKG | grep -m1 versionName
 adb logcat -c
 adb shell am start -W -n $PKG/$PKG.app.MainActivity || fail "the release build did not start"
-for i in $(seq 1 30); do
+# Since 0.10.0 (E14) the data opens only after the app lock. The test phone has no screen lock, so tap
+# "Continue without a lock" as a person would, then wait for the database.
+tap_text() {
+  adb shell uiautomator dump /sdcard/aagaaru-ui.xml > /dev/null 2>&1 || return 1
+  set -- $(adb shell cat /sdcard/aagaaru-ui.xml | tr '>' '\n' | grep "text=\"$1\"" | grep -o 'bounds="[^"]*"' | head -1 | grep -oE '[0-9]+')
+  [ $# -eq 4 ] || return 1
+  adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+}
+for i in $(seq 1 45); do
   adb logcat -d | grep -q "AagaaruDb: opened version" && break
+  tap_text "Continue without a lock" && echo "tapped Continue without a lock"
   sleep 1
 done
 adb logcat -d | grep "AagaaruDb" || true
