@@ -92,7 +92,7 @@ class AppSmokeTest {
         menu("Best card to use")
         waitFor("Shop name")
         // No card rules on a fresh install: the page asks for the rules file, below the fold on a small screen.
-        val page = hasScrollToIndexAction() and hasAnyDescendant(hasText("Shop name (optional)"))
+        val page = hasTestTag("best-card")
         try {
             compose.waitUntil(15_000) { runCatching { compose.onNode(page).performScrollToNode(hasText("Choose card rules file")) }.isSuccess }
         } catch (e: ComposeTimeoutException) {

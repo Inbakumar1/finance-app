@@ -61,7 +61,7 @@ fun BestCardScreen(
 ) {
     var amountText by rememberSaveable { mutableStateOf(state.amountRupees.toString()) }
     var linking by rememberSaveable { mutableStateOf<String?>(null) }
-    LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("best-card"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { LargeTitle("Best card to use") }
         item {
             Group {
