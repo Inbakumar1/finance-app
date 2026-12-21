@@ -44,6 +44,7 @@ import com.inbakumar.finance.app.ui.Group
 import com.inbakumar.finance.app.ui.GroupRow
 import com.inbakumar.finance.app.ui.MoreItem
 import com.inbakumar.finance.app.ui.MoreScreen
+import com.inbakumar.finance.app.ui.QuickFilter
 import com.inbakumar.finance.app.ui.SummaryScreen
 import com.inbakumar.finance.app.ui.MoneyInScreen
 import com.inbakumar.finance.app.ui.MyAiScreen
@@ -205,6 +206,11 @@ class MainActivity : FragmentActivity() {
         if (uri != null) vm.exportCsv(uri, if (csvAllMonths) null else java.time.YearMonth.now(java.time.ZoneId.of("Asia/Kolkata")))
     }
 
+    private val createPdf = registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        lockState.onPickerClosed()
+        if (uri != null) vm.writePdfReport(uri)
+    }
+
     private fun launchPicker(block: () -> Unit) {
         lockState.onPickerOpened(System.currentTimeMillis())
         try {
@@ -322,6 +328,10 @@ class MainActivity : FragmentActivity() {
                         backup = backupActions(),
                         onPickCardRules = { launchPicker { pickCardRules.launch(arrayOf("application/json", "text/plain", "*/*")) } },
                         beforeLeaving = { lockState.onPickerOpened(System.currentTimeMillis()) },
+                        onPdf = {
+                            val name = "Aagaaru-report-" + java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")) + ".pdf"
+                            launchPicker { createPdf.launch(name) }
+                        },
                     )
                     crashReport.value?.let { report ->
                         CrashReportDialog(
@@ -329,7 +339,7 @@ class MainActivity : FragmentActivity() {
                             onCopy = {
                                 val clipboard = getSystemService(ClipboardManager::class.java)
                                 clipboard?.setPrimaryClip(ClipData.newPlainText("Aagaaru report", report))
-                                Toast.makeText(this, "Report copied. Paste it to Claude.", Toast.LENGTH_LONG).show()
+                                Toast.makeText(this, "Report copied. Paste it where you report problems.", Toast.LENGTH_LONG).show()
                                 crashLog.dismiss()
                                 crashReport.value = null
                             },
@@ -368,7 +378,7 @@ private fun CrashReportDialog(report: String, onCopy: () -> Unit, onLater: () ->
         text = {
             Text(
                 "A short report says where it stopped. It has no amounts, names or account numbers. " +
-                    "Copy it and paste it to Claude so it can be fixed.\n\n" + report.lineSequence().take(3).joinToString("\n"),
+                    "Copy it and send it with Help > Send feedback so it can be fixed.\n\n" + report.lineSequence().take(3).joinToString("\n"),
             )
         },
         confirmButton = { TextButton(onClick = onCopy) { Text("Copy report") } },
@@ -404,6 +414,7 @@ private fun MainContent(
     backup: com.inbakumar.finance.app.ui.BackupActions = com.inbakumar.finance.app.ui.BackupActions(),
     onPickCardRules: () -> Unit = {},
     beforeLeaving: () -> Unit = {},
+    onPdf: () -> Unit = {},
 ) {
     val vm: FinanceViewModel = viewModel()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -783,6 +794,7 @@ private fun MainContent(
                     onReadNow = { vm.readSms() },
                     onDismiss = vm::dismissSms,
                     modifier = m,
+                    onTeach = vm::teachSms,
                 )
                 Route.BEST_CARD -> BestCardScreen(
                     state = bestCard,
@@ -891,6 +903,7 @@ private fun MainContent(
                     onAskAi = { go(Route.MY_AI) },
                     onTurnOnAi = { go(Route.MY_AI) },
                     modifier = m,
+                    onPdf = onPdf,
                 )
                 Route.MONEY_IN -> MoneyInScreen(
                     state = moneyIn, zone = zone, onMonth = vm::setMoneyInMonth, onOpen = { openTransaction = it }, modifier = m,

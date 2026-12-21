@@ -628,6 +628,10 @@ interface SmsDao {
     @Query("UPDATE sms_seen SET dismissed = 1, maskedText = NULL WHERE smsId = :smsId")
     suspend fun dismiss(smsId: Long)
 
+    /** A message the user taught Aagaaru to read (A5): now added, its text no longer kept. */
+    @Query("UPDATE sms_seen SET outcome = 'ADDED', transactionId = :transactionId, maskedText = NULL WHERE smsId = :smsId")
+    suspend fun markTaught(smsId: Long, transactionId: Long)
+
     @Query("SELECT MIN(receivedMillis) FROM sms_seen WHERE outcome = 'NOT_UNDERSTOOD' AND dismissed = 0")
     suspend fun earliestNotUnderstood(): Long?
 

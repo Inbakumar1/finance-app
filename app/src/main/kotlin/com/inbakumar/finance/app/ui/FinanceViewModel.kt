@@ -1075,29 +1075,6 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private val _myAi = MutableStateFlow(
-        MyAiState(appSettings.myAiOn, com.inbakumar.finance.core.ai.AiShare.App.of(appSettings.myAiApp), appSettings.automationOn),
-    )
-    /** My AI (#85, #94): off until the user turns it on; the switch also allows the automation action (#86). */
-    val myAi: StateFlow<MyAiState> = _myAi.asStateFlow()
-
-    fun setMyAiOn(on: Boolean) {
-        appSettings.myAiOn = on
-        if (!on) appSettings.automationOn = false
-        _myAi.value = _myAi.value.copy(on = on, automation = on && _myAi.value.automation)
-    }
-
-    fun setMyAiApp(app: com.inbakumar.finance.core.ai.AiShare.App) {
-        appSettings.myAiApp = app.key
-        _myAi.value = _myAi.value.copy(app = app)
-    }
-
-    fun setAutomation(on: Boolean) {
-        val allowed = on && _myAi.value.on
-        appSettings.automationOn = allowed
-        _myAi.value = _myAi.value.copy(automation = allowed)
-    }
-
     /** The figures the user previews before they go to their AI app: the four summaries as text. */
     val aiFigures: StateFlow<String?> = _summaries
         .map { list -> list?.takeIf { it.isNotEmpty() }?.let { com.inbakumar.finance.core.insights.PeriodSummary.asText(it) } }
@@ -1186,6 +1163,12 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismissSms(smsId: Long) = dataWork(null) { repository.dismissSms(smsId) }
+
+    /** Teach me this SMS (A5). */
+    fun teachSms(row: SmsSeenEntity, amountIndex: Int, amountPaise: Long, moneyIn: Boolean, merchant: String?) =
+        dataWork("Added. Messages worded like this are read from now on.") {
+            repository.teachSms(row, amountIndex, amountPaise, moneyIn, merchant)
+        }
 
     // ---- Best card to use ----
 
@@ -1310,6 +1293,30 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     )
     val settings: StateFlow<SettingsState> = _settings.asStateFlow()
 
+    private val _myAi = MutableStateFlow(
+        MyAiState(appSettings.myAiOn, com.inbakumar.finance.core.ai.AiShare.App.of(appSettings.myAiApp), appSettings.automationOn),
+    )
+    /** My AI (#85, #94): off until the user turns it on; the switch also allows the automation action (#86). */
+    val myAi: StateFlow<MyAiState> = _myAi.asStateFlow()
+
+    fun setMyAiOn(on: Boolean) {
+        appSettings.myAiOn = on
+        if (!on) appSettings.automationOn = false
+        _myAi.value = _myAi.value.copy(on = on, automation = on && _myAi.value.automation)
+    }
+
+    fun setMyAiApp(app: com.inbakumar.finance.core.ai.AiShare.App) {
+        appSettings.myAiApp = app.key
+        _myAi.value = _myAi.value.copy(app = app)
+    }
+
+    fun setAutomation(on: Boolean) {
+        val allowed = on && _myAi.value.on
+        appSettings.automationOn = allowed
+        _myAi.value = _myAi.value.copy(automation = allowed)
+    }
+
+
     init { AmountDisplay.hidden = appSettings.hideAmounts }
 
     fun setHideAmounts(hide: Boolean) {
@@ -1422,6 +1429,12 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                     _settings.value = _settings.value.copy(backupWorking = false, backupMessage = (it.message ?: "The restore didn't finish.") + " Nothing was changed.")
                 }
         }
+    }
+
+    /** The PDF report to [uri] (#93). */
+    fun writePdfReport(uri: Uri) = dataWork(null) {
+        val pages = repository.writePdfReport(uri)
+        _notice.value = "Report saved, $pages pages"
     }
 
     /** All transactions ([month] null) or one month, to CSV at [uri]. */

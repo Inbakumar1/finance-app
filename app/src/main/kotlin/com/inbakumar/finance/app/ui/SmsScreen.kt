@@ -21,7 +21,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.inbakumar.finance.app.data.SmsSeenEntity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -40,7 +52,12 @@ fun SmsScreen(
     onReadNow: () -> Unit,
     onDismiss: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onTeach: (SmsSeenEntity, Int, Long, Boolean, String?) -> Unit = { _, _, _, _, _ -> },
 ) {
+    var teaching by remember { mutableStateOf<SmsSeenEntity?>(null) }
+    teaching?.let { row ->
+        TeachSmsSheet(row, onSave = { i, paise, moneyIn, shop -> onTeach(row, i, paise, moneyIn, shop); teaching = null }, onDismiss = { teaching = null })
+    }
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { LargeTitle("Bank SMS") }
         if (!state.canRead) {
@@ -97,7 +114,7 @@ fun SmsScreen(
                 item {
                     Text(
                         "These bank SMS mention money but Aagaaru couldn't read them, so nothing was added. " +
-                            "Send Claude a copy with the numbers masked and they'll be read from the next version.",
+                            "Use Teach me on a message to show Aagaaru how to read it.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 32.dp),
@@ -112,7 +129,10 @@ fun SmsScreen(
                                     Text(longDate(s.receivedMillis, zone), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Text(s.maskedText.orEmpty(), style = MaterialTheme.typography.bodySmall)
-                                TextButton(onClick = { onDismiss(s.smsId) }) { Text("Dismiss") }
+                                Row {
+                                    TextButton(onClick = { teaching = s }) { Text("Teach me") }
+                                    TextButton(onClick = { onDismiss(s.smsId) }) { Text("Dismiss") }
+                                }
                             }
                             if (i < state.notUnderstood.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
@@ -155,3 +175,75 @@ fun SmsTurnOnCard(onTurnOn: () -> Unit, onOpenSettings: () -> Unit) {
         }
     }
 }
+
+/**
+ * Teach me this SMS (A5): pick which amount is the money, which way it went and, if you like, the
+ * shop. Aagaaru adds this one and reads the next message worded the same way.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TeachSmsSheet(
+    row: SmsSeenEntity,
+    onSave: (amountIndex: Int, amountPaise: Long, moneyIn: Boolean, shop: String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val text = row.maskedText.orEmpty()
+    val amounts = remember(text) { com.inbakumar.finance.core.sms.TaughtSms.amounts(text) }
+    var picked by remember { mutableStateOf(0) }
+    var amount by remember { mutableStateOf(amounts.firstOrNull()?.let { rupeesPlain(it.paise) } ?: "") }
+    var moneyIn by remember { mutableStateOf(false) }
+    var shop by remember { mutableStateOf("") }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Teach me this SMS", style = MaterialTheme.typography.titleLarge)
+            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (amounts.isNotEmpty()) {
+                Text("Which amount is the money?", style = MaterialTheme.typography.titleSmall)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    amounts.forEachIndexed { i, a ->
+                        FilterChip(
+                            selected = picked == i,
+                            onClick = { picked = i; amount = rupeesPlain(a.paise) },
+                            label = { Text(a.text) },
+                        )
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = amount,
+                onValueChange = { v -> amount = v.filter { it.isDigit() || it == '.' } },
+                label = { Text("Amount in rupees") },
+                singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text("Which way did it go?", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !moneyIn, onClick = { moneyIn = false }, label = { Text("I spent it") })
+                FilterChip(selected = moneyIn, onClick = { moneyIn = true }, label = { Text("Money came in") })
+            }
+            OutlinedTextField(
+                value = shop,
+                onValueChange = { shop = it.take(40) },
+                label = { Text("Shop or person (optional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            val paise = amount.toBigDecimalOrNull()?.movePointRight(2)?.toLong() ?: 0L
+            Button(onClick = { onSave(picked, paise, moneyIn, shop) }, enabled = paise > 0, modifier = Modifier.fillMaxWidth()) {
+                Text("Add and remember")
+            }
+            Text(
+                "The wording is kept on this phone, without the numbers, so the next message like this is read too.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private fun rupeesPlain(paise: Long): String =
+    java.math.BigDecimal.valueOf(paise).movePointLeft(2).stripTrailingZeros().toPlainString()

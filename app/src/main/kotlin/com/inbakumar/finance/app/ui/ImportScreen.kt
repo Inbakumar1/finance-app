@@ -89,7 +89,7 @@ fun ImportScreen(
                         Text("Nothing was changed.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         importUi.details?.let { details ->
                             TextButton(onClick = { clipboard.setText(AnnotatedString(details)); copied = true }) {
-                                Text(if (copied) "Copied. Paste it to Claude" else "Copy details for Claude")
+                                Text(if (copied) "Copied" else "Copy details")
                             }
                         }
                     }

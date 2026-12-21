@@ -769,6 +769,7 @@ class FinanceRepository(
                 val guesser = CategoryGuesser(history)
                 val ownLast4 = database.transactions().ownLast4().map { it.takeLast(4) }.toSet()
                 val payeeKeys = database.rules().payeeRulesNow().map { it.payeeKey }.toSet()
+                val taught = taughtRules()
                 var added = 0
                 var duplicates = 0
                 var notUnderstood = 0
@@ -817,6 +818,29 @@ class FinanceRepository(
                                 }
                             }
                             is SmsResult.NotUnderstood -> {
+                                // A wording the user taught (A5) is read the way they showed.
+                                val read = com.inbakumar.finance.core.sms.TaughtSms.read(r.bank, sms.body, taught)
+                                if (read != null) {
+                                    val (rule, paise) = read
+                                    val kind = if (rule.moneyIn) TxnKind.INCOME else TxnKind.EXPENSE
+                                    if (database.transactions().sameMoney(paise, sameDirection(kind), sms.timeMillis, null, null) > 0) {
+                                        duplicates++
+                                        rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_DUPLICATE, null, null)
+                                    } else {
+                                        val id = database.transactions().insert(
+                                            TransactionEntity(
+                                                sourceRow = 0, timeMillis = sms.timeMillis, amountPaise = paise, currency = "INR",
+                                                kind = kind.name, rawType = "SMS", bank = r.bank, accountLast4 = null,
+                                                merchant = rule.merchant, note = null,
+                                                category = if (kind.isSpend) guesser.guess(rule.merchant) else null,
+                                                referenceNo = null, fromSms = true, origin = ORIGIN_SMS,
+                                            ),
+                                        )
+                                        added++
+                                        rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_ADDED, id, null)
+                                    }
+                                    continue
+                                }
                                 notUnderstood++
                                 rows += SmsSeenEntity(
                                     sms.id, sms.timeMillis, r.bank, SMS_NOT_UNDERSTOOD, null, SmsParser.maskForReview(sms.body),
@@ -848,6 +872,46 @@ class FinanceRepository(
         }
 
     suspend fun dismissSms(smsId: Long) = database().sms().dismiss(smsId)
+
+    private val taughtFile get() = java.io.File(context.filesDir, "taught-sms.json")
+
+    /** The SMS wordings the user taught (A5), kept in the app's private folder. */
+    fun taughtRules(): List<com.inbakumar.finance.core.sms.TaughtSms.Rule> =
+        runCatching { com.inbakumar.finance.core.sms.TaughtSms.fromJson(taughtFile.readText()) }.getOrDefault(emptyList())
+
+    /**
+     * Teach me this SMS (A5): keeps the wording of [row] so the next SMS worded the same way is
+     * read, and adds this one now with the amount the user confirmed.
+     */
+    suspend fun teachSms(
+        row: SmsSeenEntity,
+        amountIndex: Int,
+        amountPaise: Long,
+        moneyIn: Boolean,
+        merchant: String?,
+    ): Long = withContext(Dispatchers.IO) {
+        val body = row.maskedText ?: error("That message is no longer kept.")
+        require(amountPaise > 0) { "Enter the amount." }
+        val bank = row.bank ?: "Bank"
+        val taught = com.inbakumar.finance.core.sms.TaughtSms
+        val rule = taught.teach(bank, body, amountIndex, moneyIn, merchant)
+        val rules = taughtRules().filterNot { it.bank == bank && taught.likeness(it.words, rule.words) >= 0.95 } + rule
+        taughtFile.writeText(taught.toJson(rules))
+        val db = database()
+        db.withTransaction {
+            val kind = if (moneyIn) TxnKind.INCOME else TxnKind.EXPENSE
+            val id = db.transactions().insert(
+                TransactionEntity(
+                    sourceRow = 0, timeMillis = row.receivedMillis, amountPaise = amountPaise, currency = "INR",
+                    kind = kind.name, rawType = "SMS", bank = bank, accountLast4 = null,
+                    merchant = rule.merchant, note = null, category = null,
+                    referenceNo = null, fromSms = true, origin = ORIGIN_SMS,
+                ),
+            )
+            db.sms().markTaught(row.smsId, id)
+            id
+        }
+    }
 
     // ---- Best card: linked cards, statement cycles and progress (sheet rows 10 to 12) ----
 
@@ -1035,6 +1099,20 @@ class FinanceRepository(
     }
 
     /** Writes transactions as CSV for Excel: all of them, or one [month]. Returns how many rows. */
+    /** The PDF report (#93) to [uri]; returns its page count. */
+    suspend fun writePdfReport(uri: Uri): Int = withContext(Dispatchers.IO) {
+        val today = java.time.LocalDate.now(zone)
+        val data = com.inbakumar.finance.app.report.PdfReport.Data(
+            made = today,
+            summaries = periodSummaries(today),
+            months = monthlyTotals(thisMonth(), 12),
+            month = runCatching { monthReport(thisMonth()) }.getOrNull(),
+        )
+        context.contentResolver.openOutputStream(uri, "w")?.use { out ->
+            com.inbakumar.finance.app.report.PdfReport.write(out, data)
+        } ?: error("Could not write that file.")
+    }
+
     suspend fun exportCsv(uri: Uri, month: YearMonth?): Int = withContext(Dispatchers.IO) {
         val (from, to) = if (month == null) 0L to Long.MAX_VALUE else monthBounds(month, zone)
         val rows = database().transactions().exportBetween(from, to)
