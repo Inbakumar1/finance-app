@@ -1,6 +1,6 @@
 # Aagaaru architecture and database
 
-Last updated: 21 December 2026, for version 0.11.0. This file is the L1 item of the 1.0.0 launch track.
+Last updated: 21 December 2026, for version 0.12.0. This file is the L1 item of the 1.0.0 launch track.
 
 ## In one paragraph
 
@@ -45,6 +45,7 @@ flowchart LR
 | `rewards` | Which card earns most for a shop or category. |
 | `insights`, `questions`, `report` | Month insights, questions about odd entries, the monthly report. |
 | `suggest` | Category order and fill-in from earlier entries (0.11.0). |
+| `datasafety` (SafeReplace) | The backup write order that always leaves a good backup (0.12.0). |
 | `accounts` | Accounts the user sets up, cash in hand, and the plain-rules account score (0.11.0). |
 | `importer`, `datasafety` | Backup files and CSV import or export. |
 | `ai`, `ilakya` | The daily summary file and the "Ask my AI" text, with card, account and phone numbers, codes and email addresses removed. |
@@ -117,7 +118,9 @@ Schema history, from the migrations in `FinanceDatabase.kt`: 2 to 3 adds `budget
 - No SEND_SMS. "Check balance" only opens the phone's own SMS app with the words filled in; the user presses Send.
 - The SMS receiver accepts only broadcasts from the phone's SMS service (`BROADCAST_SMS`).
 - Screens show data only after the app lock. Screenshots are off by default.
-- If the database key can't be opened, the data is set aside, never wiped.
+- If the database key can't be read, Aagaaru first asks whether the key is really gone. Only a key Android reports as invalidated or missing, or a stored key that fails its check, counts as lost; then the data and key are set aside under dated names, never deleted. Any other error (a busy Keystore after a restart, a file read error) changes nothing and Home offers Try again. Data set aside earlier whose key opens again can be brought back from Home (0.12.0, outside audit X1, X2).
+- Sealed files that exist but can't be opened stop the change instead of being read as empty, so a save never writes over them.
+- Backups are written under a "-writing" name and read back before the old backup with today's name is removed, then written again under today's name (X3). Old backups are cleaned up only after a good write.
 - Settings > Your data > Delete all my data removes the database, sealed files, settings and key.
 
 ## Tests and checks
@@ -125,4 +128,5 @@ Schema history, from the migrations in `FinanceDatabase.kt`: 2 to 3 adds `budget
 - `core`: JUnit 5 unit tests for every package above.
 - `app`: Robolectric tests, Android lint with warnings as errors, a permission check that fails the build if INTERNET appears.
 - Device tests on Android 14, 15, 16 and a 16 KB page-size image, with a scripted walk-through that takes pictures.
-- Upgrade test from the previous release.
+- Upgrade test from the previous release, with the start-up time printed.
+- Every library in the release build is checked against osv.dev; a HIGH or CRITICAL advisory stops the release (`ci/osv-check.py`).

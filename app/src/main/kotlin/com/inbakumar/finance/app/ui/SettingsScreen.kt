@@ -183,6 +183,13 @@ fun SettingsScreen(
                     if (state.appLockOn) "Fingerprint or phone PIN each time Aagaaru opens." else "Off. Aagaaru opens without asking.",
                     state.appLockOn, onAppLock,
                 )
+                SwitchRow(
+                    Icons.Rounded.Screenshot, MaterialTheme.colorScheme.primary, "Allow screenshots",
+                    if (state.allowScreenshots) "On, so you can share screens while testing. Recent apps also show Aagaaru's figures."
+                    else "Off. Aagaaru is hidden from screenshots and the recent-apps preview.",
+                    state.allowScreenshots, onAllowScreenshots,
+                )
+                // X5: after the other switches, so their order stays the same.
                 if (state.appLockOn) {
                     SwitchRow(
                         Icons.Rounded.VisibilityOff, MaterialTheme.colorScheme.primary, "Show amounts on widget",
@@ -191,12 +198,6 @@ fun SettingsScreen(
                         state.widgetShowsAmounts, onWidgetShowsAmounts,
                     )
                 }
-                SwitchRow(
-                    Icons.Rounded.Screenshot, MaterialTheme.colorScheme.primary, "Allow screenshots",
-                    if (state.allowScreenshots) "On, so you can share screens while testing. Recent apps also show Aagaaru's figures."
-                    else "Off. Aagaaru is hidden from screenshots and the recent-apps preview.",
-                    state.allowScreenshots, onAllowScreenshots,
-                )
             }
         }
         item { SectionLabel(stringResource(R.string.label_counting)) }
