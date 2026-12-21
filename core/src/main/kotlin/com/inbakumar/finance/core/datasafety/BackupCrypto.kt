@@ -20,7 +20,8 @@ object BackupCrypto {
     private val MAGIC = "AAGAARU-BACKUP-1\n".toByteArray(Charsets.US_ASCII)
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
-    const val ROUNDS = 210_000
+    /** OWASP 2023 advice for PBKDF2-HMAC-SHA256 (audit E2). Each file stores its own rounds, so older backups still open. */
+    const val ROUNDS = 600_000
     const val MIN_PASSWORD = 8
 
     class WrongPassword : Exception("That password doesn't open this backup.")

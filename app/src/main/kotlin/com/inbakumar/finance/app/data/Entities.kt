@@ -305,6 +305,9 @@ const val BILL_MANUAL = "manual"
 /** A card bill read from a statement SMS (0.8.0). */
 const val BILL_SMS = "sms"
 
+/** A bill the email feed listed (N17). */
+const val BILL_EMAIL = "email"
+
 /** One row per reminder sent, so each step (5 days, 2 days, due day) fires once per due date. */
 @Entity(tableName = "bill_alerts", primaryKeys = ["billId", "dueEpochDay", "step"])
 data class BillAlertEntity(

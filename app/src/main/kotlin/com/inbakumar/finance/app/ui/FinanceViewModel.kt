@@ -102,6 +102,8 @@ fun ordinal(n: Int): String = n.toString() + when {
 data class BillsState(
     val bills: List<BillEntity> = emptyList(),
     val message: String? = null,
+    /** Part payments found for unpaid bills (#99): bill id to paise paid toward the current due date. */
+    val paidSoFar: Map<Long, Long> = emptyMap(),
 )
 
 data class BudgetsState(
@@ -365,6 +367,8 @@ data class SettingsState(
     val folderName: String? = null,
     val sharing: Boolean = false,
     val lastSharedMillis: Long = 0,
+    /** The last email file read (N19), or null. */
+    val emailImport: com.inbakumar.finance.app.settings.AppSettings.EmailImport? = null,
     val monthStartDay: Int = 1,
     val averageMonths: Int = 6,
     val cashIsSpend: Boolean = false,
@@ -550,6 +554,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     val bills: StateFlow<BillsState> = dbFlow
         .flatMapLatest { db -> if (db == null) flowOf(emptyList<BillEntity>()) else db.bills().all() }
         .combine(billMessage) { rows, message -> BillsState(rows, message) }
+        .combine(repository.billPaidSoFar) { state, paid -> state.copy(paidSoFar = paid) }
         .orOnError(BillsState(message = "Bills could not be loaded."), "Bills screen")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BillsState())
 
@@ -1326,6 +1331,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             lastBackupBytes = appSettings.lastBackupBytes,
             folderName = appSettings.ilakyaFolder?.let { SharedFolder.name(app, it) ?: "Picked folder" },
             lastSharedMillis = appSettings.lastSharedMillis,
+            emailImport = appSettings.emailImport,
             monthStartDay = appSettings.monthStartDay,
             averageMonths = appSettings.averageMonths,
             cashIsSpend = appSettings.cashIsSpend,
@@ -1461,6 +1467,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { repository.restoreBackup(bytes) }
                 .onSuccess { n ->
                     restoreBytes = null; restoreUri = null
+                    appSettings.dbSetAsideMillis = 0
                     _settings.value = _settings.value.copy(backupWorking = false, restoreAsksPassword = false, backupMessage = "Restored $n transactions.")
                     checkBudgets()
                 }
@@ -1564,7 +1571,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                     crashLog.record("Ilakya share stopped", it)
                     _notice.value = "Couldn't write to the shared folder. Pick it again in Settings."
                 }
-            _settings.value = _settings.value.copy(sharing = false, lastSharedMillis = appSettings.lastSharedMillis)
+            _settings.value = _settings.value.copy(sharing = false, lastSharedMillis = appSettings.lastSharedMillis, emailImport = appSettings.emailImport)
         }
     }
 
@@ -1695,8 +1702,20 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         val now = System.currentTimeMillis()
         val day = 86_400_000L
         val out = ArrayList<HealthIssue>()
+        if (appSettings.dbSetAsideMillis > 0) {
+            out += HealthIssue(
+                "Your saved data couldn't be opened on this phone, so Aagaaru started empty. The old copy is kept. Restore your latest backup in Settings.",
+                "settings",
+            )
+        }
         if (SmsInbox.canRead(app) && appSettings.lastSmsReadMillis in 1 until now - day) {
             out += HealthIssue("Bank SMS haven't been read for over a day. Allow Aagaaru to run in the background.", "setup")
+        }
+        // N20: the email feed writes a new file every morning; one over 26 hours old means it stopped.
+        appSettings.emailImport?.let { e ->
+            if (appSettings.ilakyaFolder != null && e.fileMillis > 0 && e.fileMillis < now - 26 * 3_600_000L) {
+                out += HealthIssue("The email file is over 26 hours old. Check that your daily email task is still running.", "settings")
+            }
         }
         if (appSettings.ilakyaFolder != null && appSettings.ilakyaFailedMillis > 0) {
             out += HealthIssue("The last daily summary couldn't be written. Pick the folder again.", "settings")
@@ -1714,7 +1733,18 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             runCatching { repository.database() }
-                .onSuccess { database.value = it; checkBudgets(); readSms(quiet = true) }
+                .onSuccess {
+                    database.value = it
+                    runCatching { repository.checkMoneyInOnce() }.onFailure { e -> crashLog.record("Money-in check stopped", e) }
+                    runCatching { repository.checkBillsPaid() }.onFailure { e -> crashLog.record("Bill check stopped", e) }
+                    // N21: read a new email file on opening, at most once an hour.
+                    appSettings.ilakyaFolder?.let { folder ->
+                        if ((appSettings.emailImport?.atMillis ?: 0L) < System.currentTimeMillis() - 3_600_000L) {
+                            runCatching { repository.readEmailFile(folder) }.onFailure { e -> crashLog.record("Email file read stopped", e) }
+                        }
+                    }
+                    checkBudgets(); readSms(quiet = true)
+                }
                 .onFailure { openError.value = "The secure database could not be opened." }
         }
     }

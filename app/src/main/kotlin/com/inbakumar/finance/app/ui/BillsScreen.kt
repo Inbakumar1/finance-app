@@ -122,7 +122,7 @@ fun BillsScreen(
             item {
                 Group {
                     active.forEachIndexed { i, b ->
-                        BillRow(b, today, onClick = { editing = b }, onPaid = { onPaid(b.id) })
+                        BillRow(b, today, onClick = { editing = b }, onPaid = { onPaid(b.id) }, paidSoFar = state.paidSoFar[b.id])
                         if (i < active.lastIndex) HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.background)
                     }
                 }
@@ -197,7 +197,8 @@ fun BillsScreen(
             Hint(
                 "Reminders come 5 days and 2 days before, and on the due day. Bills found in your backup file " +
                     "show the last bill's amount; the next one can differ. This app only reminds: pay in your " +
-                    "bank or card app, then tap Paid.",
+                    "bank or card app. When your bank's payment SMS arrives, the bill closes by itself; " +
+                    "you can still tap Paid.",
             )
         }
     }
@@ -216,11 +217,11 @@ fun BillsScreen(
 }
 
 @Composable
-private fun BillRow(b: BillEntity, today: LocalDate, onClick: () -> Unit, onPaid: () -> Unit) {
+private fun BillRow(b: BillEntity, today: LocalDate, onClick: () -> Unit, onPaid: () -> Unit, paidSoFar: Long? = null) {
     val due = LocalDate.ofEpochDay(b.nextDueEpochDay)
     val days = ChronoUnit.DAYS.between(today, due)
     val (whenText, colour) = when {
-        days < 0 -> "Overdue since ${dueFormat.format(due)}" to BillRed
+        days < 0 -> "Overdue since ${dueFormat.format(due)} · did you pay it?" to BillRed
         days == 0L -> "Due today" to BillRed
         days == 1L -> "Due tomorrow" to BillAmber
         days <= 5 -> "Due ${dueFormat.format(due)} · in $days days" to BillAmber
@@ -241,6 +242,10 @@ private fun BillRow(b: BillEntity, today: LocalDate, onClick: () -> Unit, onPaid
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                 )
+            }
+            // #99: a payment smaller than the bill was found; the bill stays open until it is settled.
+            paidSoFar?.let {
+                Text("Part paid ${rupees(it)}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             }
         }
         val haptic = LocalHapticFeedback.current

@@ -85,6 +85,14 @@ class SmsParserTest {
         assertEquals("5678", m.last4)
     }
 
+    /** #100: a payment worded as "credited to your credit card" is a card payment, not money in. Made-up text. */
+    @Test fun paymentCreditedToACardIsACardPayment() {
+        val m = money("AX-HDFCBK", "Payment of Rs.4,500.00 has been credited to your HDFC Bank Credit Card XX1234 on 19-12-26.")
+        assertEquals(TxnKind.CARD_PAYMENT, m.kind)
+        val salary = money("AX-HDFCBK", "Rs.50,000.00 credited to your A/c XX5678 on 01-12-26 by NEFT from EMPLOYER LTD.")
+        assertEquals(TxnKind.INCOME, salary.kind)
+    }
+
     @Test fun sbiCardSpendAndPayment() {
         val spend = money("BP-SBICRD", "Rs.799.00 spent on your SBI Credit Card ending 4321 at FLIPKART on 18/12/26. Trxn. not done by you? Report at sbicard.com/Dispute")
         assertEquals(TxnKind.EXPENSE, spend.kind)

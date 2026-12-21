@@ -14,6 +14,13 @@ class BackupCryptoTest {
         assertContentEquals(data, BackupCrypto.decrypt(file, "correct horse".toCharArray()))
     }
 
+    /** Backups made before 0.10.0 used 210,000 rounds and must still open (audit E2). */
+    @Test fun olderRoundsStillOpen() {
+        val old = BackupCrypto.encrypt(data, "correct horse".toCharArray(), rounds = 210_000)
+        assertContentEquals(data, BackupCrypto.decrypt(old, "correct horse".toCharArray()))
+        assertTrue(BackupCrypto.ROUNDS >= 600_000)
+    }
+
     @Test fun wrongPasswordIsCaught() {
         val file = BackupCrypto.encrypt(data, "correct horse".toCharArray(), rounds = 20_000)
         assertFailsWith<BackupCrypto.WrongPassword> { BackupCrypto.decrypt(file, "wrong horse".toCharArray()) }

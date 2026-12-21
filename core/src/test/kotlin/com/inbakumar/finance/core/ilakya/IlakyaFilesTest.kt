@@ -11,7 +11,29 @@ import org.junit.jupiter.api.Test
 
 /** Made-up emails and summaries; card digits are invented. */
 class IlakyaFilesTest {
+    private val NOW = java.time.OffsetDateTime.parse("2026-12-13T09:00:00+05:30").toInstant().toEpochMilli()
+
     private val zone = ZoneId.of("Asia/Kolkata")
+
+    /** Refunds and bills are read (N17); duplicate ids, huge amounts and old entries are left out (E15). */
+    @Test fun refundsBillsAndChecks() {
+        val text = """
+            {"emails": [
+              {"id": "a", "time": "2026-12-12T09:30:00+05:30", "amount": 100},
+              {"id": "a", "time": "2026-12-12T09:31:00+05:30", "amount": 100},
+              {"id": "b", "time": "2026-12-12T09:30:00+05:30", "amount": 5000000},
+              {"id": "c", "time": "2026-08-01T09:30:00+05:30", "amount": 100}
+            ],
+             "refunds": [{"id": "r1", "time": "2026-12-11T10:00:00+05:30", "amount": 299, "merchant": "Demo Shop"}],
+             "bills": [{"id": "b1", "name": "Card bill", "bank": "Demo Bank", "amount": 5000, "due": "2026-12-25"},
+                       {"id": "b2", "name": "No date"}]}
+        """.trimIndent()
+        val f = IlakyaFiles.parseInbox(text, NOW)
+        assertEquals(1, f.emails.size)
+        assertEquals(29_900L, f.refunds.single().amountPaise)
+        assertEquals("Demo Bank Card bill", f.bills.single().name)
+        assertEquals(4, f.skipped)
+    }
 
     @Test fun emailsAreReadMaskedAndChecked() {
         val text = """
@@ -23,7 +45,7 @@ class IlakyaFilesTest {
               {"id": "m4", "time": "2026-12-12T09:30:00+05:30", "amount": 0}
             ]}
         """.trimIndent()
-        val emails = IlakyaFiles.parseEmails(text)
+        val emails = IlakyaFiles.parseEmails(text, NOW)
         assertEquals(1, emails.size)
         val e = emails.single()
         assertEquals(73_500L, e.amountPaise)
@@ -36,6 +58,7 @@ class IlakyaFilesTest {
     @Test fun emailMatchesTheClosestSameAmountSpendOnTheSameCard() {
         val e = IlakyaFiles.parseEmails(
             """{"emails":[{"id":"m1","time":"2026-12-12T09:30:00+05:30","amount":735,"cardLast4":"1234"}]}""",
+            NOW,
         ).single()
         val t = e.timeMillis
         val candidates = listOf(

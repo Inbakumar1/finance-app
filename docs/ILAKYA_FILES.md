@@ -1,7 +1,7 @@
-# Files shared between Aagaaru and Ilakya
+# Files shared between Aagaaru and Don's assistants
 
 Don picks one folder in Aagaaru's Settings (a Google Drive folder). Aagaaru has no internet
-permission; Google Drive's own app uploads what Aagaaru writes and downloads what Ilakya writes.
+permission; Google Drive's own app uploads what Aagaaru writes and downloads the email file.
 
 ## aagaaru-daily-summary.json (written by Aagaaru)
 
@@ -29,10 +29,13 @@ balances, OTPs or SMS text; digit runs of 3 or more are removed from every name.
 `insurance renewal`, `refund pending`. These come from bank SMS that aren't money; only the kind,
 bank and date are kept.
 
-## aagaaru-email-inbox.json (written by Ilakya)
+## aagaaru-email-inbox.json (written by Don's daily email task)
 
-Ilakya reads Don's bank and card emails in Gmail and lists the spends. Aagaaru reads each
-`id` once. Only `id`, `time` and `amount` are required.
+Since 21 Dec 2026 a scheduled assistant task reads Don's payment emails each morning around
+4:42 AM IST and writes this file. It is the only writer. Drive keeps a new file with the same name
+each day, so Aagaaru looks the file up by name every time and takes the newest copy; it never keeps
+the file's ID or link. Aagaaru reads it around 4:15 AM, again around 6:30 AM, on opening (at most
+once an hour) and on Share now. Each `id` is used once. Only `id`, `time` and `amount` are required.
 
 ```json
 {
@@ -47,14 +50,25 @@ Ilakya reads Don's bank and card emails in Gmail and lists the spends. Aagaaru r
       "items": ["Item one", "Item two"],
       "rewardPoints": 8
     }
+  ],
+  "refunds": [
+    { "id": "gmail-message-id", "time": "2026-12-14T11:00:00+05:30", "amount": 299.0, "merchant": "Shop name" }
+  ],
+  "bills": [
+    { "id": "gmail-message-id", "name": "Card bill", "bank": "Bank name", "amount": 5000.0, "due": "2026-12-25" }
   ]
 }
 ```
 
+- `refunds` become money in as refunds, or turn a matching credit (same amount, within 3 days)
+  into a refund. `bills` become bill reminders, updated by name. Both are read from 0.10.0.
 - `time` is when the payment happened, ISO 8601 with the offset.
 - `cardLast4` must be the last 4 digits only. Never put a full card or account number here.
 - Matching: the same amount, within 3 hours, and the same card when both name one; the closest in
   time wins. The match gets the email's shop name, and its items and reward points are added to the
   note. An email with no match becomes its own spend, marked "From email", with no category.
 - A newer backup import removes email spends it already holds, as it does for SMS spends.
-- Files over 2 MB, entries with no id, an unreadable time or no amount are skipped.
+- Files over 2 MB, entries with no id, an unreadable time or no amount are skipped. From 0.10.0
+  also skipped: an id used twice in the file, an amount over ₹10 lakh, and a time more than 60
+  days old or more than a day ahead. Settings shows the last read: when, and how many matched,
+  new and skipped. Home warns when the file is over 26 hours old.

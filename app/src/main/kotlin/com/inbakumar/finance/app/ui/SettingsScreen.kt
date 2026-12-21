@@ -242,6 +242,13 @@ fun SettingsScreen(
                     )
                     if (state.lastSharedMillis > 0 && state.folderName != null) {
                         Text("Last shared ${longDate(state.lastSharedMillis, zone)}", style = MaterialTheme.typography.bodySmall)
+                        // N19: what the last email file read did.
+                        state.emailImport?.let { e ->
+                            Text(
+                                "Last email import ${longDate(e.atMillis, zone)}: ${e.matched} matched, ${e.added} new, ${e.skipped} skipped",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (state.folderName == null) {

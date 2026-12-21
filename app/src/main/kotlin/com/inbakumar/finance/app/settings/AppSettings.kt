@@ -23,6 +23,46 @@ class AppSettings(context: Context) {
         get() = prefs.getString(KEY_FOLDER, null)?.let(Uri::parse)
         set(value) { prefs.edit().putString(KEY_FOLDER, value?.toString()).apply() }
 
+    /**
+     * When the database had to be set aside because its key couldn't be read (audit E1), or 0.
+     * Home asks Don to restore his backup until a restore succeeds or he dismisses it.
+     */
+    var dbSetAsideMillis: Long
+        get() = prefs.getLong("db_set_aside_at", 0)
+        set(value) { prefs.edit().putLong("db_set_aside_at", value).apply() }
+
+    /** Entries the money-in check (#100) already changed; it never changes one twice, so Don's own edit back stands. */
+    var moneyInChecked: Set<Long>
+        get() = prefs.getStringSet("money_in_checked", emptySet())!!.mapNotNull { it.toLongOrNull() }.toSet()
+        set(value) { prefs.edit().putStringSet("money_in_checked", value.map { it.toString() }.toSet()).apply() }
+
+    /** 0 until the one-time money-in check over past months has run (0.10.0). */
+    var moneyInCheckVersion: Int
+        get() = prefs.getInt("money_in_check_version", 0)
+        set(value) { prefs.edit().putInt("money_in_check_version", value).apply() }
+
+    /** The last read of the email file (N19): when, the file's own time, and what came of it. */
+    data class EmailImport(val atMillis: Long, val fileMillis: Long, val matched: Int, val added: Int, val skipped: Int)
+
+    var emailImport: EmailImport?
+        get() = prefs.getLong("email_import_at", 0).takeIf { it > 0 }?.let {
+            EmailImport(
+                it, prefs.getLong("email_import_file", 0), prefs.getInt("email_import_matched", 0),
+                prefs.getInt("email_import_added", 0), prefs.getInt("email_import_skipped", 0),
+            )
+        }
+        set(value) {
+            prefs.edit().apply {
+                if (value == null) {
+                    remove("email_import_at")
+                } else {
+                    putLong("email_import_at", value.atMillis); putLong("email_import_file", value.fileMillis)
+                    putInt("email_import_matched", value.matched); putInt("email_import_added", value.added)
+                    putInt("email_import_skipped", value.skipped)
+                }
+            }.apply()
+        }
+
     var lastSharedMillis: Long
         get() = prefs.getLong(KEY_SHARED_AT, 0)
         set(value) { prefs.edit().putLong(KEY_SHARED_AT, value).apply() }

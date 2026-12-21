@@ -307,6 +307,14 @@ fun MoneyInScreen(
             }
         }
         item { SectionLabel(stringResource(R.string.money_in_entries)) }
+        item {
+            Text(
+                stringResource(R.string.money_in_rule),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
+        }
         when {
             state.loading -> item { Group { GroupRow(stringResource(R.string.summary_loading), "", divider = false) } }
             state.rows.isEmpty() -> item { Group { GroupRow(stringResource(R.string.money_in_none), "", divider = false) } }

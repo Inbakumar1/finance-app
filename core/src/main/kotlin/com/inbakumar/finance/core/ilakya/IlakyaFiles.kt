@@ -23,8 +23,9 @@ import kotlinx.serialization.json.put
  *    subscriptions coming up, and bank reminders Aagaaru doesn't use (bill due, statement, reward
  *    points expiring, insurance renewal, refund pending). Never card or account numbers,
  *    balances or OTPs.
- *  - aagaaru-email-inbox.json, written by Ilakya from Don's bank emails and read by Aagaaru.
- *    Each email is matched to the spend its SMS already added, or becomes its own entry.
+ *  - aagaaru-email-inbox.json, written by Don's daily email task (since 21 Dec 2026) and read by
+ *    Aagaaru. Each email is matched to the spend its SMS already added, or becomes its own entry;
+ *    refunds and bills in it are read too (0.10.0).
  *
  * docs/ILAKYA_FILES.md describes both for whoever sets up Ilakya's side.
  */
@@ -68,7 +69,43 @@ data class EmailSpend(
 )
 
 @Serializable
-private data class EmailInbox(val emails: List<EmailSpend> = emptyList())
+private data class EmailRefund(
+    val id: String = "",
+    val time: String = "",
+    val amount: Double = 0.0,
+    val merchant: String? = null,
+)
+
+@Serializable
+private data class EmailBill(
+    val id: String = "",
+    val name: String = "",
+    val bank: String? = null,
+    val amount: Double? = null,
+    /** "2026-12-25". */
+    val due: String = "",
+)
+
+@Serializable
+private data class EmailInbox(
+    val emails: List<EmailSpend> = emptyList(),
+    val refunds: List<EmailRefund> = emptyList(),
+    val bills: List<EmailBill> = emptyList(),
+)
+
+/** A refund the email feed found (N17). */
+data class RefundRecord(val id: String, val timeMillis: Long, val amountPaise: Long, val merchant: String?)
+
+/** A bill the email feed found (N17): its name, amount if given, and due date. */
+data class BillRecord(val id: String, val name: String, val amountPaise: Long?, val due: java.time.LocalDate)
+
+/** Everything usable in the email file, and how many entries were left out by the checks (N19, E15). */
+data class EmailFile(
+    val emails: List<EmailRecord>,
+    val refunds: List<RefundRecord>,
+    val bills: List<BillRecord>,
+    val skipped: Int,
+)
 
 /** An email ready to use: checked, with digits masked and only the last 4 of the card kept. */
 data class EmailRecord(
@@ -147,16 +184,29 @@ object IlakyaFiles {
         return pretty.encodeToString(JsonObject.serializer(), obj)
     }
 
+    /** Largest single entry the feed may hold: ₹10 lakh. A bigger figure is almost surely misread. */
+    const val MAX_ENTRY_PAISE = 100_000_000L
+    /** Entries older than this, or more than a day ahead, are left out (audit E15). */
+    const val MAX_AGE_MILLIS = 60L * 86_400_000L
+    const val MAX_ENTRIES = 2_000
+
     /**
-     * Reads Ilakya's email file. Emails with no id, an unreadable time or no amount are skipped;
-     * a file that isn't this format reads as no emails.
+     * Reads the email file. Entries with no id, an unreadable time, no amount, an amount over
+     * [MAX_ENTRY_PAISE], a time older than [MAX_AGE_MILLIS] or more than a day ahead, or an id
+     * already used in the file are left out and counted in [EmailFile.skipped]. A file that isn't
+     * this format reads as empty.
      */
-    fun parseEmails(text: String): List<EmailRecord> {
-        val inbox = runCatching { json.decodeFromString(EmailInbox.serializer(), text) }.getOrNull() ?: return emptyList()
-        return inbox.emails.mapNotNull { e ->
-            val time = runCatching { OffsetDateTime.parse(e.time).toInstant().toEpochMilli() }.getOrNull() ?: return@mapNotNull null
+    fun parseInbox(text: String, nowMillis: Long = System.currentTimeMillis()): EmailFile {
+        val inbox = runCatching { json.decodeFromString(EmailInbox.serializer(), text) }.getOrNull()
+            ?: return EmailFile(emptyList(), emptyList(), emptyList(), 0)
+        var skipped = 0
+        val ids = HashSet<String>()
+        fun timeOk(t: Long) = t in (nowMillis - MAX_AGE_MILLIS)..(nowMillis + 86_400_000L)
+        fun idOk(id: String) = id.isNotBlank() && ids.add(id.take(120))
+        val emails = inbox.emails.take(MAX_ENTRIES).mapNotNull { e ->
+            val time = runCatching { OffsetDateTime.parse(e.time).toInstant().toEpochMilli() }.getOrNull()
             val paise = Math.round(e.amount * 100)
-            if (e.id.isBlank() || paise <= 0) return@mapNotNull null
+            if (time == null || !timeOk(time) || paise <= 0 || paise > MAX_ENTRY_PAISE || !idOk(e.id)) { skipped++; return@mapNotNull null }
             EmailRecord(
                 id = e.id.take(120),
                 timeMillis = time,
@@ -165,10 +215,27 @@ object IlakyaFiles {
                 bank = e.bank?.let(::safeName)?.take(40)?.ifEmpty { null },
                 merchant = e.merchant?.let(::safeName)?.take(60)?.ifEmpty { null },
                 items = e.items.map(::safeName).filter { it.isNotEmpty() }.take(10).map { it.take(60) },
-                rewardPoints = e.rewardPoints?.takeIf { it > 0 },
+                rewardPoints = e.rewardPoints?.takeIf { it > 0 && it < 1_000_000 },
             )
         }
+        val refunds = inbox.refunds.take(MAX_ENTRIES).mapNotNull { r ->
+            val time = runCatching { OffsetDateTime.parse(r.time).toInstant().toEpochMilli() }.getOrNull()
+            val paise = Math.round(r.amount * 100)
+            if (time == null || !timeOk(time) || paise <= 0 || paise > MAX_ENTRY_PAISE || !idOk(r.id)) { skipped++; return@mapNotNull null }
+            RefundRecord(r.id.take(120), time, paise, r.merchant?.let(::safeName)?.take(60)?.ifEmpty { null })
+        }
+        val bills = inbox.bills.take(MAX_ENTRIES).mapNotNull { b ->
+            val due = runCatching { java.time.LocalDate.parse(b.due) }.getOrNull()
+            val name = listOfNotNull(b.bank?.let(::safeName), safeName(b.name)).filter { it.isNotEmpty() }.joinToString(" ").take(60)
+            val paise = b.amount?.let { Math.round(it * 100) }?.takeIf { it in 1..MAX_ENTRY_PAISE }
+            if (due == null || name.isEmpty() || !idOk(b.id)) { skipped++; return@mapNotNull null }
+            BillRecord(b.id.take(120), name, paise, due)
+        }
+        return EmailFile(emails, refunds, bills, skipped)
     }
+
+    /** The spends in the email file, as [parseInbox] reads them. */
+    fun parseEmails(text: String, nowMillis: Long = System.currentTimeMillis()): List<EmailRecord> = parseInbox(text, nowMillis).emails
 
     /**
      * The spend this email describes: same amount, within 3 hours, and the same card when both

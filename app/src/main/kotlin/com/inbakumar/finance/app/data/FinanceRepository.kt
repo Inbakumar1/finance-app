@@ -31,6 +31,8 @@ import com.inbakumar.finance.core.rewards.Spend
 import com.inbakumar.finance.core.questions.Question
 import com.inbakumar.finance.core.questions.QuestionFinder
 import com.inbakumar.finance.core.ilakya.DailySummary
+import com.inbakumar.finance.core.bills.BillPaymentMatch
+import com.inbakumar.finance.core.classify.MoneyInCheck
 import com.inbakumar.finance.core.ilakya.EMAIL_FILE
 import com.inbakumar.finance.core.ilakya.IlakyaFiles
 import com.inbakumar.finance.core.ilakya.MatchCandidate
@@ -69,12 +71,21 @@ data class SmsSyncResult(val added: Int, val duplicates: Int, val notUnderstood:
 /** What one share with Ilakya did: bank emails matched to spends, emails added as spends, summary written. */
 data class IlakyaShareResult(val emailsMatched: Int, val emailsAdded: Int)
 
+/** Keys in the email-seen table for refunds and bills from the feed, so their ids never clash with payments'. */
+private const val REFUND_ID = "refund:"
+private const val BILL_ID = "bill:"
+
 class FinanceRepository(
     private val context: Context,
     val zone: ZoneId = ZoneId.of("Asia/Kolkata"),
 ) {
     private val openLock = Mutex()
     private val settings = AppSettings(context)
+
+    private val paidSoFar = kotlinx.coroutines.flow.MutableStateFlow<Map<Long, Long>>(emptyMap())
+
+    /** Part payments found for each unpaid bill's current due date (#99): bill id to paise paid. */
+    val billPaidSoFar: kotlinx.coroutines.flow.StateFlow<Map<Long, Long>> = paidSoFar
     @Volatile private var db: FinanceDatabase? = null
 
     suspend fun database(): FinanceDatabase = db ?: openLock.withLock {
@@ -865,6 +876,8 @@ class FinanceRepository(
                     statements.forEach { keepCardBill(database, it, nowMillis) }
                     database.categories().fillFromTransactions()
                     database.transactions().applyPayeeRules(SPEND_KINDS)
+                    checkMoneyIn(database, sinceMillis = (fresh.firstOrNull()?.timeMillis ?: nowMillis) - MoneyInCheck.TWO_DAYS)
+                    closePaidBills(database, nowMillis)
                 }
                 if (rereading) settings.smsRulesVersion = SmsParser.VERSION
                 SmsSyncResult(added, duplicates, notUnderstood)
@@ -872,6 +885,88 @@ class FinanceRepository(
         }
 
     suspend fun dismissSms(smsId: Long) = database().sms().dismiss(smsId)
+
+    /**
+     * Moves card bill payments and the second side of transfers out of money in (#100). Runs after
+     * each SMS or email read, and once over the last 13 months when 0.10.0 first opens. An entry is
+     * changed at most once, so if Don sets one back to money in, it stays.
+     */
+    private suspend fun checkMoneyIn(database: FinanceDatabase, sinceMillis: Long): Int {
+        val rows = database.transactions().since(sinceMillis)
+        if (rows.isEmpty()) return 0
+        val own = rows.filter { it.fromSms }.mapNotNull { it.accountLast4?.takeLast(4) }.toSet()
+        val cards = database.bills().allNow()
+            .filter { it.billType.uppercase().contains("CARD") }
+            .mapNotNull { it.accountLast4?.takeLast(4) }.toSet() +
+            database.extras().cardLinksNow().mapNotNull { it.last4?.takeLast(4) }
+        val done = settings.moneyInChecked
+        val changes = MoneyInCheck.check(
+            rows.filter { it.id !in done }.map { MoneyInCheck.Row(it.id, it.timeMillis, it.amountPaise, it.kind, it.accountLast4) },
+            ownLast4 = own,
+            cardLast4 = cards,
+        )
+        changes.forEach { database.transactions().setKind(it.id, it.newKind) }
+        if (changes.isNotEmpty()) settings.moneyInChecked = done + changes.map { it.id }
+        return changes.size
+    }
+
+    /**
+     * Closes each active bill whose current due date a payment has settled (#99), the way Mark paid
+     * does, and keeps part payments for the Bills screen. Runs after each SMS or email read and when
+     * 0.10.0 first opens.
+     */
+    private suspend fun closePaidBills(database: FinanceDatabase, nowMillis: Long): Int {
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate().toEpochDay()
+        val open = database.bills().allNow().filter { it.active && it.nextDueEpochDay <= today + BillPaymentMatch.DAYS_AFTER }
+        if (open.isEmpty()) { paidSoFar.value = emptyMap(); return 0 }
+        val from = open.minOf { it.nextDueEpochDay } - BillPaymentMatch.DAYS_BEFORE
+        val fromMillis = java.time.LocalDate.ofEpochDay(from).atStartOfDay(zone).toInstant().toEpochMilli()
+        val payments = database.transactions().since(fromMillis).map {
+            BillPaymentMatch.Payment(
+                it.id, Instant.ofEpochMilli(it.timeMillis).atZone(zone).toLocalDate().toEpochDay(),
+                it.amountPaise, it.kind, it.accountLast4, it.merchant,
+            )
+        }
+        val results = BillPaymentMatch.match(
+            open.map { BillPaymentMatch.Bill(it.id, it.name, it.billType, it.accountLast4, it.amountPaise, it.nextDueEpochDay) },
+            payments,
+        )
+        var closed = 0
+        val partial = HashMap<Long, Long>()
+        for (r in results) {
+            val b = open.first { it.id == r.billId }
+            if (r.full) {
+                val due = LocalDate.ofEpochDay(b.nextDueEpochDay)
+                database.bills().update(
+                    b.copy(
+                        lastPaidDueEpochDay = b.nextDueEpochDay,
+                        lastPaidAtMillis = LocalDate.ofEpochDay(r.lastPaymentDay).atStartOfDay(zone).toInstant().toEpochMilli(),
+                        nextDueEpochDay = BillPlanner.advance(due, b.intervalMonths, b.dueDay).toEpochDay(),
+                        updatedAtMillis = nowMillis,
+                    ),
+                )
+                closed++
+            } else {
+                partial[b.id] = r.paidPaise
+            }
+        }
+        paidSoFar.value = partial
+        return closed
+    }
+
+    /** Checks bills against payments now, for the Bills screen and after an import. */
+    suspend fun checkBillsPaid(nowMillis: Long = System.currentTimeMillis()): Int = withContext(Dispatchers.IO) {
+        val database = database()
+        smsLock.withLock { database.withTransaction { closePaidBills(database, nowMillis) } }
+    }
+
+    /** The one-time money-in check over the last 13 months, the first time 0.10.0 opens. */
+    suspend fun checkMoneyInOnce(nowMillis: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
+        if (settings.moneyInCheckVersion >= 1) return@withContext
+        val database = database()
+        smsLock.withLock { database.withTransaction { checkMoneyIn(database, nowMillis - 400L * 86_400_000L) } }
+        settings.moneyInCheckVersion = 1
+    }
 
     private val taughtFile get() = java.io.File(context.filesDir, "taught-sms.json")
 
@@ -1068,10 +1163,34 @@ class FinanceRepository(
         locked.size.toLong()
     }
 
+    /**
+     * Reads a file Don picked, stopping as soon as it passes [maxBytes] (audit E16), so a huge or
+     * wrong file can't fill the phone's memory. The size the picker reports is checked first.
+     */
+    private fun readLimited(uri: Uri, maxBytes: Long, tooBig: String): ByteArray {
+        val declared = runCatching {
+            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
+            }
+        }.getOrNull()
+        require(declared == null || declared < maxBytes) { tooBig }
+        val stream = context.contentResolver.openInputStream(uri) ?: error("Could not open that file.")
+        return stream.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                out.write(buf, 0, n)
+                require(out.size() < maxBytes) { tooBig }
+            }
+            out.toByteArray()
+        }
+    }
+
     /** Opens a backup file with [password]: the backup's own data, still to be confirmed before restoring. */
     suspend fun openBackup(uri: Uri, password: CharArray): ByteArray = withContext(Dispatchers.IO) {
-        val file = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read that file.")
-        require(file.size < 200L * 1024 * 1024) { "That file is too big to be an Aagaaru backup." }
+        val file = readLimited(uri, 200L * 1024 * 1024, "That file is too big to be an Aagaaru backup.")
         com.inbakumar.finance.core.datasafety.BackupCrypto.decrypt(file, password)
     }
 
@@ -1105,8 +1224,7 @@ class FinanceRepository(
 
     /** Reads the card rules file Don picked, checks it, and keeps a copy on this phone. */
     suspend fun saveCardRules(uri: Uri): com.inbakumar.finance.core.rewards.RewardRuleBook = withContext(Dispatchers.IO) {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not open that file.")
-        require(bytes.size < 1_000_000) { "That file is too big to be card rules." }
+        val bytes = readLimited(uri, 1_000_000, "That file is too big to be card rules.")
         val text = bytes.toString(Charsets.UTF_8)
         val book = com.inbakumar.finance.core.rewards.RewardRuleLoader.parse(text)
         require(book.cards.isNotEmpty()) { "That file has no cards." }
@@ -1117,8 +1235,7 @@ class FinanceRepository(
     /** Writes transactions as CSV for Excel: all of them, or one [month]. Returns how many rows. */
     /** Reads a bank or app CSV export for the column-mapping import (A16). */
     suspend fun readStatementCsv(uri: Uri): com.inbakumar.finance.core.importer.StatementCsv.Table = withContext(Dispatchers.IO) {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not open that file.")
-        require(bytes.size < 20_000_000) { "That file is too big." }
+        val bytes = readLimited(uri, 20_000_000, "That file is too big.")
         val table = com.inbakumar.finance.core.importer.StatementCsv.table(bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF"))
         require(table.header.size >= 2 && table.rows.isNotEmpty()) { "That file has no rows Aagaaru can read." }
         table
@@ -1206,17 +1323,23 @@ class FinanceRepository(
             result
         }
 
+    /** Reads only the email file, without writing the summary (N21: the later morning run and app open). */
+    suspend fun readEmailFile(tree: Uri, nowMillis: Long = System.currentTimeMillis()): IlakyaShareResult =
+        withContext(Dispatchers.IO) { readIlakyaEmails(tree, nowMillis) }
+
     private suspend fun readIlakyaEmails(tree: Uri, nowMillis: Long): IlakyaShareResult {
-        val text = SharedFolder.read(context, tree, EMAIL_FILE) ?: return IlakyaShareResult(0, 0)
-        val emails = IlakyaFiles.parseEmails(text)
-        if (emails.isEmpty()) return IlakyaShareResult(0, 0)
+        val (found, text) = SharedFolder.readFound(context, tree, EMAIL_FILE) ?: return IlakyaShareResult(0, 0)
+        val file = IlakyaFiles.parseInbox(text, nowMillis)
         val database = database()
-        val seen = emails.map { it.id }.chunked(500).flatMap { database.emails().seen(it) }.toSet()
+        val allIds = file.emails.map { it.id } + file.refunds.map { REFUND_ID + it.id } + file.bills.map { BILL_ID + it.id }
+        val seen = allIds.chunked(500).flatMap { database.emails().seen(it) }.toSet()
         var matched = 0
         var added = 0
+        var already = 0
         smsLock.withLock {
             database.withTransaction {
-                for (e in emails.filter { it.id !in seen }.sortedBy { it.timeMillis }) {
+                for (e in file.emails.sortedBy { it.timeMillis }) {
+                    if (e.id in seen) { already++; continue }
                     val window = 3 * 3_600_000L
                     val candidates = database.transactions()
                         .emailCandidates(e.amountPaise, SPEND_KINDS, e.timeMillis - window, e.timeMillis + window)
@@ -1239,9 +1362,68 @@ class FinanceRepository(
                         added++
                     }
                 }
+                // Refunds (N17): matched to a refund or credit SMS of the same amount within 3 days, or added as a refund.
+                for (r in file.refunds.sortedBy { it.timeMillis }) {
+                    val key = REFUND_ID + r.id
+                    if (key in seen) { already++; continue }
+                    val window = 3L * 86_400_000L
+                    val existing = database.transactions()
+                        .emailCandidates(r.amountPaise, MONEY_IN_KINDS, r.timeMillis - window, r.timeMillis + window)
+                        .minByOrNull { kotlin.math.abs(it.timeMillis - r.timeMillis) }
+                    if (existing != null) {
+                        database.transactions().setKind(existing.id, TxnKind.REFUND.name)
+                        database.transactions().addEmailDetails(existing.id, r.merchant, "Refund, from email")
+                        database.emails().insert(EmailSeenEntity(key, nowMillis, existing.id, EMAIL_MATCHED))
+                        matched++
+                    } else {
+                        val newId = database.transactions().insert(
+                            TransactionEntity(
+                                sourceRow = 0, timeMillis = r.timeMillis, amountPaise = r.amountPaise, currency = "INR",
+                                kind = TxnKind.REFUND.name, rawType = "EMAIL", bank = null, accountLast4 = null,
+                                merchant = r.merchant, note = "Refund, from email",
+                                category = null, referenceNo = null, fromSms = false, origin = ORIGIN_EMAIL,
+                            ),
+                        )
+                        database.emails().insert(EmailSeenEntity(key, nowMillis, newId, EMAIL_ADDED))
+                        added++
+                    }
+                }
+                // Bills (N17): each becomes a reminder, or updates the one with the same name.
+                for (b in file.bills) {
+                    val key = BILL_ID + b.id
+                    if (key in seen) { already++; continue }
+                    keepEmailBill(database, b, nowMillis)
+                    database.emails().insert(EmailSeenEntity(key, nowMillis, null, EMAIL_ADDED))
+                    added++
+                }
+                closePaidBills(database, nowMillis)
             }
         }
+        settings.emailImport = AppSettings.EmailImport(
+            atMillis = nowMillis, fileMillis = found.modifiedMillis,
+            matched = matched, added = added, skipped = file.skipped + already,
+        )
         return IlakyaShareResult(matched, added)
+    }
+
+    /** A bill from the email feed (N17): kept like a card statement's bill, under its own name. */
+    private suspend fun keepEmailBill(database: FinanceDatabase, b: com.inbakumar.finance.core.ilakya.BillRecord, nowMillis: Long) {
+        val key = "email-" + b.name.lowercase().replace(Regex("""[^a-z]+"""), "-").trim('-')
+        val old = database.bills().allNow().firstOrNull { it.autoKey == key }
+        if (old == null) {
+            database.bills().insert(
+                BillEntity(
+                    autoKey = key, name = b.name, billType = if (b.name.lowercase().contains("card")) "CARD" else "BILL",
+                    accountLast4 = null, amountPaise = b.amountPaise, intervalMonths = 1, dueDay = b.due.dayOfMonth,
+                    nextDueEpochDay = b.due.toEpochDay(), lastPaidDueEpochDay = null, lastPaidAtMillis = null,
+                    source = BILL_EMAIL, edited = false, active = true, updatedAtMillis = nowMillis,
+                ),
+            )
+        } else if (!old.edited && (old.lastPaidDueEpochDay == null || old.lastPaidDueEpochDay < b.due.toEpochDay())) {
+            database.bills().update(
+                old.copy(amountPaise = b.amountPaise ?: old.amountPaise, dueDay = b.due.dayOfMonth, nextDueEpochDay = b.due.toEpochDay(), updatedAtMillis = nowMillis),
+            )
+        }
     }
 
     /** Today's summary for Ilakya: totals and what's coming up. Names lose any digits on the way out. */

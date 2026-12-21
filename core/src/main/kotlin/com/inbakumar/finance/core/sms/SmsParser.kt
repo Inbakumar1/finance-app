@@ -64,8 +64,9 @@ object SmsParser {
      * 2: HDFC "Txn Rs… On HDFC Bank Card… At <UPI id> by UPI" card spends (19 Dec 2026).
      * 3: transfers to an account number (NEFT, IMPS, RTGS, "to A/c XX1234") read as transfers, not spends.
      * 4: card statements read as bills, balances and available limits read (0.8.0); rules in a data file.
+     * 5: payments credited to a credit card read as card payments, not money in (0.10.0, #100).
      */
-    const val VERSION = 4
+    const val VERSION = 5
 
     /**
      * Bank SMS that are not money but are worth passing on to Don's assistant: what each
@@ -161,6 +162,8 @@ object SmsParser {
         val viaCard = Regex("""\bcard\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
         val kind = when {
             !out && lower.contains("payment") && viaCard && (lower.contains("towards") || lower.contains("received")) -> TxnKind.CARD_PAYMENT
+            // "Payment of Rs … credited to your … Credit Card" (#100): money into a card is a bill payment, never money in.
+            !out && cardCreditRe.containsMatchIn(lower) -> TxnKind.CARD_PAYMENT
             out && Regex("""(towards|for) (your )?[\w ]{0,20}credit card|card bill|cc payment""").containsMatchIn(lower) -> TxnKind.CARD_PAYMENT
             out && lower.contains("atm") && lower.contains("withdrawn") -> TxnKind.ATM
             out -> TxnKind.EXPENSE
@@ -219,6 +222,8 @@ object SmsParser {
         val last4 = (last4Re.find(text)?.groupValues?.get(1) ?: maskedDigitsRe.find(text)?.groupValues?.get(1))?.takeLast(4)
         return SmsResult.Statement(bank, last4, total, min, due)
     }
+
+    private val cardCreditRe = Regex("""\b(?:payment|amount|rs\.?|inr)\b.{0,60}\bcredited\b.{0,40}\bcredit\s*card\b|\bcredit\s*card\b.{0,60}\b(?:payment|amount)\b.{0,30}\b(?:credited|received)\b""")
 
     private val paymentDoneRe = Regex("""\b(received|credited|thank you|successful|paid)\b""")
 

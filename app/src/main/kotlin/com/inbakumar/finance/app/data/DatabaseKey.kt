@@ -24,6 +24,16 @@ internal object DatabaseKey {
     private const val FILE = "db_key_v1.bin"
     private const val IV_BYTES = 12
     private const val TAG_BITS = 128
+    private const val UNWRAP_TRIES = 3
+    private const val RETRY_WAIT_MS = 400L
+
+    /** Moves [file] to "<name>.setaside", replacing an older set-aside copy. */
+    fun setAside(file: File) {
+        if (!file.exists()) return
+        val kept = File(file.path + ".setaside")
+        kept.delete()
+        if (!file.renameTo(kept)) file.delete()
+    }
 
     fun passphrase(
         context: Context,
@@ -32,13 +42,19 @@ internal object DatabaseKey {
         onKeyLost: () -> Unit,
     ): ByteArray {
         val file = File(context.noBackupFilesDir, keyFileName)
-        val wrapKey = wrappingKey()
         if (file.exists()) {
-            runCatching { return unwrap(file.readBytes(), wrapKey) }
-            // The Keystore key changed (for example after a device reset of the Keystore).
-            file.delete()
+            // A Keystore that is busy just after boot can fail once, so try a few times before
+            // treating the key as lost (audit E1).
+            repeat(UNWRAP_TRIES) { attempt ->
+                runCatching { return unwrap(file.readBytes(), wrappingKey()) }
+                if (attempt < UNWRAP_TRIES - 1) Thread.sleep(RETRY_WAIT_MS)
+            }
+            // The Keystore key changed (for example after a device reset of the Keystore). The
+            // wrapped key is set aside, never deleted, in case the Keystore comes back.
+            setAside(file)
         }
         if (databaseExists) onKeyLost()
+        val wrapKey = wrappingKey()
         val passphrase = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val wrapped = try {
             wrap(passphrase, wrapKey)

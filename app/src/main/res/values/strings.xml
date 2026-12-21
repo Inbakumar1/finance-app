@@ -65,4 +65,5 @@
     <string name="faq_screenshot_a">Screenshots are off to protect your figures. Turn them on in Settings, Privacy, Allow screenshots.</string>
     <string name="faq_pay_q">Can Aagaaru pay a bill?</string>
     <string name="faq_pay_a">No. Aagaaru only advises. It never pays or moves money.</string>
+    <string name="money_in_rule">Transfers between your own accounts and card bill payments aren\'t counted here. Tap an entry to change it.</string>
 </resources>
