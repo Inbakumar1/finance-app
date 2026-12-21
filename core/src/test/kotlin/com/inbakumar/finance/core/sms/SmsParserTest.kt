@@ -162,9 +162,10 @@ class SmsParserTest {
         assertEquals(TxnKind.ATM, money("VM-SBIINB", "Rs.5,000.00 withdrawn at ATM S1AB123 from A/c X9876 on 18Dec26.").kind)
     }
 
-    @Test fun otpDueStatementAndDeclinedAreIgnored() {
+    @Test fun otpAndDeclinedAreIgnoredAndAStatementIsABill() {
         assertTrue(parse("VM-HDFCBK", "123456 is your OTP for txn of Rs.1,000 at AMAZON on HDFC Bank card 1234. Valid for 10 mins.") is SmsResult.Ignored)
-        assertTrue(parse("VM-HDFCBK", "Your HDFC Bank Credit Card XX1234 statement: Total due Rs.12,345.00, Min due Rs.620.00, Due date 05-Jan-27.") is SmsResult.Ignored)
+        // From 0.8.0 a statement with amounts is a bill (sheet row 22), no longer just a reminder.
+        assertTrue(parse("VM-HDFCBK", "Your HDFC Bank Credit Card XX1234 statement: Total due Rs.12,345.00, Min due Rs.620.00, Due date 05-Jan-27.") is SmsResult.Statement)
         assertTrue(parse("VM-ICICIT", "Txn of Rs.500 on your card XX1234 at ABC was declined due to insufficient balance.") is SmsResult.Ignored)
     }
 
@@ -252,5 +253,71 @@ class SmsParserTest {
         assertEquals("1234", SmsParser.accountNumberOnly("A/c XX1234"))
         assertEquals(null, SmsParser.accountNumberOnly("SWIGGY"))
         assertEquals(null, SmsParser.accountNumberOnly("SHOP 1234"))
+    }
+
+    // ---- 0.8.0: statements, balances and limits (sheet rows 22, 23), rules from a file (row 21) ----
+
+    private fun statement(sender: String, body: String): SmsResult.Statement {
+        val r = parse(sender, body)
+        assertTrue(r is SmsResult.Statement, "expected statement, got $r for: $body")
+        return r as SmsResult.Statement
+    }
+
+    @Test fun cardStatementsBecomeBills() {
+        val hdfc = statement(
+            "VM-HDFCBK",
+            "Statement for HDFC Bank Credit Card ending 1234 has been sent to your email. Total Amt Due: Rs 12,345.67, " +
+                "Min Amt Due: Rs 620.00, Payment Due Date: 05-01-2027.",
+        )
+        assertEquals("1234", hdfc.last4)
+        assertEquals(1_234_567L, hdfc.totalDuePaise)
+        assertEquals(62_000L, hdfc.minDuePaise)
+        assertEquals(java.time.LocalDate.of(2027, 1, 5), hdfc.dueDate)
+        val sbi = statement(
+            "AD-SBICRD",
+            "Your SBI Card statement for card ending 5678 dated 12-Dec-26: Total Amount Due Rs 9,999.00; Minimum Amount Due Rs 500.00; Payment Due Date 01-Jan-27.",
+        )
+        assertEquals("5678", sbi.last4)
+        assertEquals(999_900L, sbi.totalDuePaise)
+        assertEquals(java.time.LocalDate.of(2027, 1, 1), sbi.dueDate)
+        val icici = statement(
+            "JD-ICICIB",
+            "ICICI Bank Credit Card XX4321 Statement: Total Amount due: INR 3,210.00, Minimum Amount due: INR 160.00. Due by 05-JAN-27.",
+        )
+        assertEquals("4321", icici.last4)
+        assertEquals(java.time.LocalDate.of(2027, 1, 5), icici.dueDate)
+    }
+
+    @Test fun statementWithoutAmountsStaysAReminder() {
+        val r = parse("VM-HDFCBK", "Your HDFC Bank Credit Card statement has been emailed to you.")
+        assertEquals(SmsResult.Ignored("HDFC Bank", "statement"), r)
+    }
+
+    @Test fun paymentReceivedIsNotAStatement() {
+        val r = parse("VM-HDFCBK", "Payment of Rs 5,000.00 received towards your HDFC Bank Credit Card ending 1234. Total due Rs 2,000.00. Thank you.")
+        assertTrue(r !is SmsResult.Statement, "got $r")
+    }
+
+    @Test fun balanceAndLimitAreRead() {
+        val spend = money(
+            "VM-HDFCBK-S",
+            "Spent Rs.1,250.00 On HDFC Bank Card 1234 At SWIGGY On 2026-12-18:20:15:31 Bal Rs.45,678.00 Not You? Call 18002586161",
+        )
+        assertEquals(4_567_800L, spend.balancePaise)
+        val upi = money("AD-SBIUPI", "Dear UPI user A/C X9876 debited by 250.0 on date 18Dec26 trf to SWIGGY Refno 612345678901. Avl Bal Rs 10,000.50")
+        assertEquals(1_000_050L, upi.balancePaise)
+        val card = money(
+            "VM-AXISCC",
+            "INR 999.00 spent on Axis Bank Card XX1111 at AMAZON on 18-12-26. Avl Lmt INR 50,000.00. Not you? SMS BLOCK 1111",
+        )
+        assertEquals(5_000_000L, card.availableLimitPaise)
+        assertEquals(null, card.balancePaise)
+    }
+
+    @Test fun bundledRulesListBanksAndReminders() {
+        val rules = SmsRules.bundled()
+        assertTrue(rules.banks.any { it.code == "HDFCBK" && it.bank == "HDFC Bank" })
+        assertTrue(rules.reminders.any { it.phrase == "otp" })
+        assertEquals("Kotak", SmsParser.bankOf("VM-KOTAKB"))
     }
 }

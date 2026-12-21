@@ -251,7 +251,11 @@ data class NewEntry(
 
 data class CategoriesState(val rows: List<CategoryEntity> = emptyList())
 
-data class AccountsState(val rows: List<AccountSummary> = emptyList())
+data class AccountsState(
+    val rows: List<AccountSummary> = emptyList(),
+    /** The newest balance or available limit per account or card, from bank SMS (sheet row 23). */
+    val balances: Map<String, com.inbakumar.finance.app.data.AccountBalanceEntity> = emptyMap(),
+)
 
 /** Bank SMS reading: whether it's allowed, what it has done, and SMS it couldn't read. */
 data class SmsState(
@@ -826,9 +830,11 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
 
     val accounts: StateFlow<AccountsState> = dbFlow
         .flatMapLatest { db ->
-            if (db == null) flowOf(emptyList<AccountSummary>()) else db.transactions().accounts(SPEND_KINDS, monthRange(Instant.now(), repository.zone).first, activeSince())
+            if (db == null) flowOf(AccountsState()) else combine(
+                db.transactions().accounts(SPEND_KINDS, monthRange(Instant.now(), repository.zone).first, activeSince()),
+                db.extras().balances(),
+            ) { rows, balances -> AccountsState(rows, balances.associateBy { it.last4 }) }
         }
-        .mapLatest { AccountsState(it) }
         .orOnError(AccountsState(), "Accounts screen")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountsState())
 

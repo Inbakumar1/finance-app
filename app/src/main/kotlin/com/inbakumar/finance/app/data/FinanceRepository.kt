@@ -231,7 +231,8 @@ class FinanceRepository(
      * due date he already marked paid in the app; auto bills that no longer show up are removed.
      */
     private suspend fun syncAutoBills(database: FinanceDatabase, planned: List<RecurringBill>, nowMillis: Long) {
-        val existing = database.bills().allNow().filter { it.autoKey != null }.associateBy { it.autoKey!! }
+        // Bills from the backup file only; card bills read from statement SMS keep their own key.
+        val existing = database.bills().allNow().filter { it.autoKey != null && it.source == BILL_AUTO }.associateBy { it.autoKey!! }
         for (p in planned) {
             val old = existing[p.key]
             val nextDue = p.nextDue.toEpochDay()
@@ -743,9 +744,11 @@ class FinanceRepository(
                 database.withTransaction {
                     val rows = ArrayList<SmsSeenEntity>()
                     val leftovers = ArrayList<SmsLeftoverEntity>()
+                    val statements = ArrayList<SmsResult.Statement>()
                     for (sms in fresh) {
                         when (val r = SmsParser.parse(sms)) {
                             is SmsResult.Money -> {
+                                keepBalance(database, r, sms.timeMillis)
                                 // Money in to one of Don's accounts just as the same amount left another
                                 // is a transfer between them: the spend becomes a transfer, this SMS its other half.
                                 val inLast4 = r.last4
@@ -792,12 +795,19 @@ class FinanceRepository(
                                 rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_IGNORED, null, null)
                                 if (r.reason in SmsParser.LEFTOVER_REASONS) leftovers += SmsLeftoverEntity(sms.id, sms.timeMillis, r.bank, r.reason)
                             }
+                            // A card statement becomes a card bill reminder (sheet row 22), and Ilakya still hears of it.
+                            is SmsResult.Statement -> {
+                                rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_IGNORED, null, null)
+                                leftovers += SmsLeftoverEntity(sms.id, sms.timeMillis, r.bank, "statement")
+                                statements += r
+                            }
                             // Personal and shop messages are not recorded at all.
                             SmsResult.NotBank -> {}
                         }
                     }
                     database.sms().insert(rows)
                     database.sms().insertLeftovers(leftovers)
+                    statements.forEach { keepCardBill(database, it, nowMillis) }
                     database.categories().fillFromTransactions()
                     database.transactions().applyPayeeRules(SPEND_KINDS)
                 }
@@ -807,6 +817,46 @@ class FinanceRepository(
         }
 
     suspend fun dismissSms(smsId: Long) = database().sms().dismiss(smsId)
+
+    /** Keeps the newest balance and available card limit a bank SMS gave for an account (sheet row 23). */
+    private suspend fun keepBalance(database: FinanceDatabase, r: SmsResult.Money, atMillis: Long) {
+        val last4 = r.last4 ?: return
+        if (r.balancePaise == null && r.availableLimitPaise == null) return
+        val old = database.extras().balance(last4)
+        if (old != null && old.atMillis > atMillis) return
+        database.extras().putBalance(
+            AccountBalanceEntity(
+                last4 = last4, bank = r.bank,
+                balancePaise = r.balancePaise ?: old?.balancePaise.takeIf { r.availableLimitPaise == null },
+                availableLimitPaise = r.availableLimitPaise ?: old?.availableLimitPaise.takeIf { r.balancePaise == null },
+                atMillis = atMillis,
+            ),
+        )
+    }
+
+    /**
+     * A card statement SMS becomes that card's bill (sheet row 22): the total due on the due date,
+     * reminded like any bill. A bill Don edited, or already marked paid for that date, is left alone.
+     */
+    private suspend fun keepCardBill(database: FinanceDatabase, st: SmsResult.Statement, nowMillis: Long) {
+        val due = st.dueDate ?: return
+        val key = "sms-card-" + (st.last4 ?: st.bank.lowercase().replace(' ', '-'))
+        val name = st.bank + " card" + (st.last4?.let { " ••$it" } ?: "")
+        val old = database.bills().allNow().firstOrNull { it.autoKey == key }
+        if (old == null) {
+            database.bills().insert(
+                BillEntity(
+                    autoKey = key, name = name, billType = "CARD", accountLast4 = st.last4, amountPaise = st.totalDuePaise,
+                    intervalMonths = 1, dueDay = due.dayOfMonth, nextDueEpochDay = due.toEpochDay(), lastPaidDueEpochDay = null,
+                    lastPaidAtMillis = null, source = BILL_SMS, edited = false, active = true, updatedAtMillis = nowMillis,
+                ),
+            )
+        } else if (!old.edited && (old.lastPaidDueEpochDay == null || old.lastPaidDueEpochDay < due.toEpochDay())) {
+            database.bills().update(
+                old.copy(amountPaise = st.totalDuePaise, dueDay = due.dayOfMonth, nextDueEpochDay = due.toEpochDay(), updatedAtMillis = nowMillis),
+            )
+        }
+    }
 
     /** Subscriptions in the last 7 months of spends, soonest next charge first. */
     suspend fun subscriptions(nowMillis: Long = System.currentTimeMillis()): List<Subscription> = withContext(Dispatchers.IO) {

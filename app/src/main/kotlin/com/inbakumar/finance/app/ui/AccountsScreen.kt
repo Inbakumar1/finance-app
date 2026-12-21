@@ -18,7 +18,7 @@ import java.time.ZoneId
 
 /**
  * Each bank account, card and cash, from the transactions that name them, with this month's
- * spend. Balances and card limits come later, from SMS.
+ * spend, and the newest balance or card limit a bank SMS gave (sheet row 23).
  */
 @Composable
 fun AccountsScreen(state: AccountsState, zone: ZoneId, modifier: Modifier = Modifier) {
@@ -57,6 +57,19 @@ fun AccountsScreen(state: AccountsState, zone: ZoneId, modifier: Modifier = Modi
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                a.accountLast4?.takeLast(4)?.let { state.balances[it] }?.let { b ->
+                                    val parts = listOfNotNull(
+                                        b.balancePaise?.let { "Balance " + rupeesWhole(it) },
+                                        b.availableLimitPaise?.let { "Card limit left " + rupeesWhole(it) },
+                                    )
+                                    if (parts.isNotEmpty()) {
+                                        Text(
+                                            parts.joinToString(" · ") + " · from SMS " + shortDate(b.atMillis, zone),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
                             }
                         }
                         if (i < state.rows.lastIndex) {
@@ -67,7 +80,7 @@ fun AccountsScreen(state: AccountsState, zone: ZoneId, modifier: Modifier = Modi
             }
             item {
                 Text(
-                    "Balances and card limits will show here once Aagaaru reads your bank SMS.",
+                    "Balances and card limits come from your bank SMS. Each shows the newest one Aagaaru read, with its date.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 32.dp),

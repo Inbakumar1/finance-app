@@ -24,6 +24,22 @@ sealed interface SmsResult {
          * accounts when these digits are one of his.
          */
         val payeeLast4: String? = null,
+        /** The account balance the SMS gives after this payment, when it gives one (sheet row 23). */
+        val balancePaise: Long? = null,
+        /** The card's available limit the SMS gives, when it gives one (sheet row 23). */
+        val availableLimitPaise: Long? = null,
+    ) : SmsResult
+
+    /**
+     * A card statement (sheet row 22): what is due and by when. [dueDate] is null when the SMS
+     * gives none. Becomes a card bill reminder in the app.
+     */
+    data class Statement(
+        val bank: String,
+        val last4: String?,
+        val totalDuePaise: Long,
+        val minDuePaise: Long?,
+        val dueDate: java.time.LocalDate?,
     ) : SmsResult
 
     /** From a bank and about money, but no rule here could read it. Kept for Don to see. */
@@ -47,8 +63,9 @@ object SmsParser {
      * "Not understood", so a fixed format is picked up without Don doing anything.
      * 2: HDFC "Txn Rs… On HDFC Bank Card… At <UPI id> by UPI" card spends (19 Dec 2026).
      * 3: transfers to an account number (NEFT, IMPS, RTGS, "to A/c XX1234") read as transfers, not spends.
+     * 4: card statements read as bills, balances and available limits read (0.8.0); rules in a data file.
      */
-    const val VERSION = 3
+    const val VERSION = 4
 
     /**
      * Bank SMS that are not money but are worth passing on to Don's assistant: what each
@@ -58,36 +75,11 @@ object SmsParser {
         "bill due", "statement", "reward points expiring", "insurance renewal", "refund pending",
     )
 
-    /** DLT sender codes (the part after "XX-") to the bank's name. Checked in this order. */
-    private val banks = listOf(
-        "SBICRD" to "SBI Card", "SBICARD" to "SBI Card", "SBMSMS" to "SBI Card",
-        "HDFCBK" to "HDFC Bank", "HDFCCC" to "HDFC Bank",
-        "ICICIB" to "ICICI Bank", "ICICIT" to "ICICI Bank", "ICICIC" to "ICICI Bank",
-        "SBIINB" to "SBI", "SBIUPI" to "SBI", "ATMSBI" to "SBI", "SBIPSG" to "SBI", "CBSSBI" to "SBI", "SBYONO" to "SBI",
-        "AXISBK" to "Axis Bank", "AXISCC" to "Axis Bank", "AXISBN" to "Axis Bank",
-        "KOTAKB" to "Kotak", "KOTAKC" to "Kotak", "KMBANK" to "Kotak",
-        "INDUSB" to "IndusInd Bank", "INDUSL" to "IndusInd Bank", "IBLCRD" to "IndusInd Bank",
-        "IDFCFB" to "IDFC First Bank", "YESBNK" to "Yes Bank", "BOBTXN" to "Bank of Baroda", "BOBCRD" to "Bank of Baroda",
-        "PNBSMS" to "PNB", "CANBNK" to "Canara Bank", "UNIONB" to "Union Bank", "AUBANK" to "AU Bank",
-        "FEDBNK" to "Federal Bank", "CITIBK" to "Citi", "AMEXIN" to "Amex", "PAYTMB" to "Paytm Bank",
-        "AIRBNK" to "Airtel Bank", "RBLBNK" to "RBL Bank", "RBLCRD" to "RBL Bank", "SCBANK" to "Standard Chartered",
-    )
+    /** DLT sender codes (the part after "XX-") to the bank's name, and reminder phrases, from sms/sms-rules.json. */
+    private val rules = SmsRules.bundled()
+    private val banks = rules.banks.map { it.code to it.bank }
 
-    private val ignore = listOf(
-        // Reminders first, so "premium due" reads as insurance and not as a card bill.
-        "points will expire" to "reward points expiring", "points expiring" to "reward points expiring",
-        "points are expiring" to "reward points expiring", "points due to expire" to "reward points expiring",
-        "policy renewal" to "insurance renewal", "renewal premium" to "insurance renewal", "premium due" to "insurance renewal",
-        "due for renewal" to "insurance renewal",
-        "refund initiated" to "refund pending", "refund has been initiated" to "refund pending",
-        "refund will be credited" to "refund pending", "refund request" to "refund pending",
-        "otp" to "one-time password", "one time password" to "one-time password", "verification code" to "one-time password",
-        "declined" to "declined payment", "failed" to "failed payment", "unsuccessful" to "failed payment",
-        "is due" to "bill due", "due date" to "bill due", "min due" to "bill due", "minimum amount due" to "bill due",
-        "total due" to "bill due", "statement" to "statement", "will be debited" to "future debit notice",
-        "collect request" to "payment request", "requested money" to "payment request", "has requested" to "payment request",
-        "pre-approved" to "offer", "preapproved" to "offer", "apply now" to "offer", "eligible for" to "offer",
-    )
+    private val ignore = rules.reminders.map { it.phrase to it.kind }
 
     private val amountRe = Regex(
         """(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)|(?:debited|credited)\s+(?:by|with|for)\s+(?:rs\.?|inr|₹)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""",
@@ -143,6 +135,7 @@ object SmsParser {
         val text = sms.body.replace(Regex("""\s+"""), " ").trim()
         val lower = text.lowercase()
         if (pointsExpiryRe.containsMatchIn(lower)) return SmsResult.Ignored(bank, "reward points expiring")
+        statementOf(bank, text, lower)?.let { return it }
         ignore.firstOrNull { lower.contains(it.first) }?.let { return SmsResult.Ignored(bank, it.second) }
 
         val amountMatch = amountRe.find(text)
@@ -187,8 +180,56 @@ object SmsParser {
             (accountOnly != null || (payeeLast4 != null && transferWordsRe.containsMatchIn(lower)))
         return SmsResult.Money(
             if (transferKind) TxnKind.TRANSFER else kind, amountPaise, bank, last4, merchant, ref?.takeLast(20), viaCard, payeeLast4,
+            balancePaise = balanceRe.find(text)?.let { toPaise(it.groupValues[1]) },
+            availableLimitPaise = limitRe.find(text)?.let { toPaise(it.groupValues[1]) },
         )
     }
+
+    private const val AMOUNT = """(?:rs\.?|inr|₹)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
+    private val balanceRe = Regex(
+        """\b(?:(?:avl|avbl|available|avail|clear|closing)\.?\s*)?bal(?:ance)?\.?\s*(?:is|:|-)?\s*(?:in\s+a/c[^:]{0,20}:?)?\s*""" + AMOUNT,
+        RegexOption.IGNORE_CASE,
+    )
+    private val limitRe = Regex(
+        """\b(?:avl|avbl|available|avail)\.?\s*(?:credit\s*|cr\.?\s*)?(?:lmt|limit)\.?\s*(?:is|:|-)?\s*""" + AMOUNT,
+        RegexOption.IGNORE_CASE,
+    )
+    private val totalDueRe = Regex(
+        """\btotal\s*(?:amt\.?|amount)?\s*due\s*(?:is|of|:|-)?\s*""" + AMOUNT,
+        RegexOption.IGNORE_CASE,
+    )
+    private val minDueRe = Regex(
+        """\bmin(?:imum|\.)?\s*(?:amt\.?|amount)?\s*due\s*(?:is|of|:|-)?\s*""" + AMOUNT,
+        RegexOption.IGNORE_CASE,
+    )
+    private val dueDateRe = Regex(
+        """\b(?:payment\s*)?due\s*(?:date|by|on)\s*(?:is|:|-)?\s*(\d{1,2})(?:st|nd|rd|th)?[-/ .]+([a-z]{3,9}|\d{1,2})[-/ .,]+(\d{2,4})\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A card statement or card bill with a total due, or null when [text] isn't one. */
+    private fun statementOf(bank: String, text: String, lower: String): SmsResult.Statement? {
+        if (!lower.contains("statement") && !lower.contains("due")) return null
+        // A payment received that also says what is still due is a payment, not a statement.
+        if (lower.contains("payment") && paymentDoneRe.containsMatchIn(lower)) return null
+        val total = totalDueRe.find(text)?.let { toPaise(it.groupValues[1]) } ?: return null
+        if (total <= 0) return null
+        val min = minDueRe.find(text)?.let { toPaise(it.groupValues[1]) }
+        val due = dueDateRe.find(text)?.let { m -> dateOf(m.groupValues[1], m.groupValues[2], m.groupValues[3]) }
+        val last4 = (last4Re.find(text)?.groupValues?.get(1) ?: maskedDigitsRe.find(text)?.groupValues?.get(1))?.takeLast(4)
+        return SmsResult.Statement(bank, last4, total, min, due)
+    }
+
+    private val paymentDoneRe = Regex("""\b(received|credited|thank you|successful|paid)\b""")
+
+    private val monthNames = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+    /** "05", "jan" or "01", "27" or "2027" as a date, or null when it isn't one. */
+    internal fun dateOf(day: String, month: String, year: String): java.time.LocalDate? = runCatching {
+        val m = month.toIntOrNull() ?: (monthNames.indexOf(month.lowercase().take(3)) + 1).takeIf { it > 0 } ?: return null
+        val y = year.toInt().let { if (it < 100) 2000 + it else it }
+        java.time.LocalDate.of(y, m, day.toInt())
+    }.getOrNull()
 
     private val accountNumberOnlyRe = Regex("""^(?:a/?c|acct|account|card)?\s*(?:no\.?)?\s*[xX*•.]*(\d{3,4})$""", RegexOption.IGNORE_CASE)
     private val transferToAccountRe = Regex(

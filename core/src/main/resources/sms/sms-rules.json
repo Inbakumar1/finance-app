@@ -1,0 +1,292 @@
+{
+  "version": 1,
+  "note": "Bank sender codes and the phrases that mark a bank SMS as a reminder, not money. Checked in this order. Edit and raise version when adding banks or phrases.",
+  "banks": [
+    {
+      "code": "SBICRD",
+      "bank": "SBI Card"
+    },
+    {
+      "code": "SBICARD",
+      "bank": "SBI Card"
+    },
+    {
+      "code": "SBMSMS",
+      "bank": "SBI Card"
+    },
+    {
+      "code": "HDFCBK",
+      "bank": "HDFC Bank"
+    },
+    {
+      "code": "HDFCCC",
+      "bank": "HDFC Bank"
+    },
+    {
+      "code": "ICICIB",
+      "bank": "ICICI Bank"
+    },
+    {
+      "code": "ICICIT",
+      "bank": "ICICI Bank"
+    },
+    {
+      "code": "ICICIC",
+      "bank": "ICICI Bank"
+    },
+    {
+      "code": "SBIINB",
+      "bank": "SBI"
+    },
+    {
+      "code": "SBIUPI",
+      "bank": "SBI"
+    },
+    {
+      "code": "ATMSBI",
+      "bank": "SBI"
+    },
+    {
+      "code": "SBIPSG",
+      "bank": "SBI"
+    },
+    {
+      "code": "CBSSBI",
+      "bank": "SBI"
+    },
+    {
+      "code": "SBYONO",
+      "bank": "SBI"
+    },
+    {
+      "code": "AXISBK",
+      "bank": "Axis Bank"
+    },
+    {
+      "code": "AXISCC",
+      "bank": "Axis Bank"
+    },
+    {
+      "code": "AXISBN",
+      "bank": "Axis Bank"
+    },
+    {
+      "code": "KOTAKB",
+      "bank": "Kotak"
+    },
+    {
+      "code": "KOTAKC",
+      "bank": "Kotak"
+    },
+    {
+      "code": "KMBANK",
+      "bank": "Kotak"
+    },
+    {
+      "code": "INDUSB",
+      "bank": "IndusInd Bank"
+    },
+    {
+      "code": "INDUSL",
+      "bank": "IndusInd Bank"
+    },
+    {
+      "code": "IBLCRD",
+      "bank": "IndusInd Bank"
+    },
+    {
+      "code": "IDFCFB",
+      "bank": "IDFC First Bank"
+    },
+    {
+      "code": "YESBNK",
+      "bank": "Yes Bank"
+    },
+    {
+      "code": "BOBTXN",
+      "bank": "Bank of Baroda"
+    },
+    {
+      "code": "BOBCRD",
+      "bank": "Bank of Baroda"
+    },
+    {
+      "code": "PNBSMS",
+      "bank": "PNB"
+    },
+    {
+      "code": "CANBNK",
+      "bank": "Canara Bank"
+    },
+    {
+      "code": "UNIONB",
+      "bank": "Union Bank"
+    },
+    {
+      "code": "AUBANK",
+      "bank": "AU Bank"
+    },
+    {
+      "code": "FEDBNK",
+      "bank": "Federal Bank"
+    },
+    {
+      "code": "CITIBK",
+      "bank": "Citi"
+    },
+    {
+      "code": "AMEXIN",
+      "bank": "Amex"
+    },
+    {
+      "code": "PAYTMB",
+      "bank": "Paytm Bank"
+    },
+    {
+      "code": "AIRBNK",
+      "bank": "Airtel Bank"
+    },
+    {
+      "code": "RBLBNK",
+      "bank": "RBL Bank"
+    },
+    {
+      "code": "RBLCRD",
+      "bank": "RBL Bank"
+    },
+    {
+      "code": "SCBANK",
+      "bank": "Standard Chartered"
+    }
+  ],
+  "reminders": [
+    {
+      "phrase": "points will expire",
+      "kind": "reward points expiring"
+    },
+    {
+      "phrase": "points expiring",
+      "kind": "reward points expiring"
+    },
+    {
+      "phrase": "points are expiring",
+      "kind": "reward points expiring"
+    },
+    {
+      "phrase": "points due to expire",
+      "kind": "reward points expiring"
+    },
+    {
+      "phrase": "policy renewal",
+      "kind": "insurance renewal"
+    },
+    {
+      "phrase": "renewal premium",
+      "kind": "insurance renewal"
+    },
+    {
+      "phrase": "premium due",
+      "kind": "insurance renewal"
+    },
+    {
+      "phrase": "due for renewal",
+      "kind": "insurance renewal"
+    },
+    {
+      "phrase": "refund initiated",
+      "kind": "refund pending"
+    },
+    {
+      "phrase": "refund has been initiated",
+      "kind": "refund pending"
+    },
+    {
+      "phrase": "refund will be credited",
+      "kind": "refund pending"
+    },
+    {
+      "phrase": "refund request",
+      "kind": "refund pending"
+    },
+    {
+      "phrase": "otp",
+      "kind": "one-time password"
+    },
+    {
+      "phrase": "one time password",
+      "kind": "one-time password"
+    },
+    {
+      "phrase": "verification code",
+      "kind": "one-time password"
+    },
+    {
+      "phrase": "declined",
+      "kind": "declined payment"
+    },
+    {
+      "phrase": "failed",
+      "kind": "failed payment"
+    },
+    {
+      "phrase": "unsuccessful",
+      "kind": "failed payment"
+    },
+    {
+      "phrase": "is due",
+      "kind": "bill due"
+    },
+    {
+      "phrase": "due date",
+      "kind": "bill due"
+    },
+    {
+      "phrase": "min due",
+      "kind": "bill due"
+    },
+    {
+      "phrase": "minimum amount due",
+      "kind": "bill due"
+    },
+    {
+      "phrase": "total due",
+      "kind": "bill due"
+    },
+    {
+      "phrase": "statement",
+      "kind": "statement"
+    },
+    {
+      "phrase": "will be debited",
+      "kind": "future debit notice"
+    },
+    {
+      "phrase": "collect request",
+      "kind": "payment request"
+    },
+    {
+      "phrase": "requested money",
+      "kind": "payment request"
+    },
+    {
+      "phrase": "has requested",
+      "kind": "payment request"
+    },
+    {
+      "phrase": "pre-approved",
+      "kind": "offer"
+    },
+    {
+      "phrase": "preapproved",
+      "kind": "offer"
+    },
+    {
+      "phrase": "apply now",
+      "kind": "offer"
+    },
+    {
+      "phrase": "eligible for",
+      "kind": "offer"
+    }
+  ]
+}
