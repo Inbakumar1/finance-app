@@ -32,6 +32,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.rounded.Summarize
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,6 +44,10 @@ import com.inbakumar.finance.app.ui.Group
 import com.inbakumar.finance.app.ui.GroupRow
 import com.inbakumar.finance.app.ui.MoreItem
 import com.inbakumar.finance.app.ui.MoreScreen
+import com.inbakumar.finance.app.ui.SummaryScreen
+import com.inbakumar.finance.app.ui.MoneyInScreen
+import com.inbakumar.finance.app.ui.MyAiScreen
+import com.inbakumar.finance.app.ui.HelpScreen
 import com.inbakumar.finance.app.ui.PlanSwitch
 import com.inbakumar.finance.app.ui.SearchFilters
 import com.inbakumar.finance.app.ui.SearchFiltersSheet
@@ -371,10 +378,10 @@ private fun CrashReportDialog(report: String, onCopy: () -> Unit, onLater: () ->
 
 /** Where the app can go. Home is always at the bottom of the back stack. */
 private enum class Route(val menuLabel: String?) {
-    HOME("Home"), EXPENSES("Expenses"), TRANSACTIONS("Transactions"), BUDGETS("Budgets"), BILLS("Bills"),
-    ACCOUNTS("Accounts"), BEST_CARD("Best card to use"), SUBSCRIPTIONS("Subscriptions"), CATEGORIES("Categories"),
-    REPORT("Monthly report"), REVIEW("Review duplicates"), COMPARE("Compare with another app"), SMS("Bank SMS"),
-    IMPORT("Import backup"), SETUP("Setup checklist"), SETTINGS("Settings"),
+    HOME("Home"), EXPENSES("Expenses"), TRANSACTIONS("Transactions"), MONEY_IN("Money in"), BUDGETS("Budgets"), BILLS("Bills"),
+    ACCOUNTS("Accounts"), BEST_CARD("Best card to use"), SUBSCRIPTIONS("Subscriptions"), SUMMARY("Summary"),
+    REPORT("Monthly report"), CATEGORIES("Categories"), REVIEW("Review duplicates"), COMPARE("Compare with another app"), SMS("Bank SMS"),
+    MY_AI("My AI"), IMPORT("Import backup"), SETUP("Setup checklist"), SETTINGS("Settings"), HELP("Help"),
     CATEGORY(null), ADD(null), PLAN(null), CARDS(null), MORE(null),
 }
 
@@ -422,6 +429,10 @@ private fun MainContent(
     val categoryUses by vm.categoryUses.collectAsStateWithLifecycle()
     val comparison by vm.comparison.collectAsStateWithLifecycle()
     val smsReadingNow by vm.smsReadingNow.collectAsStateWithLifecycle()
+    val summaries by vm.summaries.collectAsStateWithLifecycle()
+    val moneyIn by vm.moneyIn.collectAsStateWithLifecycle()
+    val myAi by vm.myAi.collectAsStateWithLifecycle()
+    val aiFigures by vm.aiFigures.collectAsStateWithLifecycle()
     var planBills by rememberSaveable { mutableStateOf(false) }
     var showFilters by remember { mutableStateOf(false) }
     // Phone settings can change while Aagaaru is in the background: look again on every return.
@@ -441,6 +452,14 @@ private fun MainContent(
     fun go(to: Route) { stackText = (stack + to).joinToString(",") { it.name } }
     fun goFromMenu(to: Route) { stackText = if (to == Route.HOME) Route.HOME.name else "HOME," + to.name }
     fun back() { if (stack.size > 1) stackText = stack.dropLast(1).joinToString(",") { it.name } }
+    /** Opens one month's spends on Spends, with any search or filter cleared (#89). */
+    fun openMonthSpends(month: java.time.YearMonth) {
+        vm.setQuery("")
+        vm.setSearchFilters(SearchFilters())
+        vm.setQuickFilter(QuickFilter.ALL)
+        vm.setTransactionsMonth(month)
+        go(Route.TRANSACTIONS)
+    }
 
     val setupSteps = remember(resumed, settings, sms.canRead) {
         listOf(
@@ -452,7 +471,7 @@ private fun MainContent(
                     askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             },
-            SetupStep("Run in the background", "No battery limits, so SMS and Ilakya files aren't late", DeviceSetup.batteryUnrestricted(context), "Allow") {
+            SetupStep("Run in the background", "No battery limits, so SMS and the daily summary aren't late", DeviceSetup.batteryUnrestricted(context), "Allow") {
                 beforeLeaving()
                 DeviceSetup.askBatteryUnrestricted(context)
             },
@@ -460,7 +479,7 @@ private fun MainContent(
                 "Backup", "A password and a folder for the weekly backup",
                 settings.backupFolderName != null && settings.backupPasswordSet, "Set up",
             ) { stackText = "HOME," + Route.SETTINGS.name },
-            SetupStep("Ilakya folder", "Where the morning summary for Ilakya is written", settings.folderName != null, "Choose", onPickFolder),
+            SetupStep("Daily summary for your AI", "A folder where the morning summary file is written", settings.folderName != null, "Choose", onPickFolder),
         )
     }
 
@@ -496,6 +515,7 @@ private fun MainContent(
             Route.SUBSCRIPTIONS -> vm.loadSubscriptions()
             Route.ADD -> vm.loadTagNotes()
             Route.COMPARE -> vm.loadComparison()
+            Route.SUMMARY, Route.MY_AI -> vm.loadSummaries()
             else -> {}
         }
         fabVisible.value = true
@@ -543,7 +563,7 @@ private fun MainContent(
                         onClick = { goFromMenu(r); scope.launch { drawer.close() } },
                         modifier = Modifier.padding(horizontal = 12.dp),
                     )
-                    if (r == Route.HOME || r == Route.ACCOUNTS || r == Route.SUBSCRIPTIONS) {
+                    if (r == Route.HOME || r == Route.ACCOUNTS || r == Route.SUBSCRIPTIONS || r == Route.SMS) {
                         HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
@@ -650,6 +670,19 @@ private fun MainContent(
                     showSetup = !settings.setupDismissed,
                     onSetup = { go(Route.SETUP) },
                     onClassify = { go(Route.CATEGORIES) },
+                    onExpensesMonth = { month -> vm.setExpensesMonth(month); go(Route.EXPENSES) },
+                    onInsight = { line ->
+                        when (line.kind) {
+                            com.inbakumar.finance.core.insights.InsightLine.Kind.BUDGET -> go(Route.BUDGETS)
+                            com.inbakumar.finance.core.insights.InsightLine.Kind.TOP_CATEGORY ->
+                                home.insightCategory?.let { vm.openCategory(it); go(Route.CATEGORY) } ?: go(Route.EXPENSES)
+                            com.inbakumar.finance.core.insights.InsightLine.Kind.LAST_MONTH -> {
+                                vm.setExpensesMonth(vm.currentMonth().minusMonths(1)); go(Route.EXPENSES)
+                            }
+                            else -> go(Route.EXPENSES)
+                        }
+                    },
+                    onMoneyIn = { go(Route.MONEY_IN) },
                     questions = questions,
                     onAnswer = { q, code ->
                         when (code) {
@@ -665,6 +698,7 @@ private fun MainContent(
                     onMonth = vm::setExpensesMonth,
                     onCategory = { vm.openCategory(it); go(Route.CATEGORY) },
                     modifier = m,
+                    onOpenMonth = { month -> openMonthSpends(month) },
                 )
                 Route.CATEGORY -> CategoryDetailScreen(
                     state = categoryDetail,
@@ -708,7 +742,14 @@ private fun MainContent(
                     onResume = vm::resumeBill,
                     modifier = m,
                 )
-                Route.ACCOUNTS -> AccountsScreen(accounts, zone, modifier = m)
+                Route.ACCOUNTS -> AccountsScreen(
+                    accounts, zone, modifier = m,
+                    onOpenAccount = { last4 ->
+                        vm.setQuery("")
+                        vm.setSearchFilters(SearchFilters(last4 = last4))
+                        go(Route.TRANSACTIONS)
+                    },
+                )
                 Route.CATEGORIES -> CategoriesScreen(
                     state = categories,
                     onAdd = vm::addCategory,
@@ -804,11 +845,20 @@ private fun MainContent(
                     Group {
                         GroupRow("Best card to use", "Open", subtitle = "Which card earns most where you pay", divider = false, onClick = { go(Route.BEST_CARD) })
                     }
-                    AccountsScreen(accounts, zone, modifier = Modifier.weight(1f))
+                    AccountsScreen(
+                        accounts, zone, modifier = Modifier.weight(1f),
+                        onOpenAccount = { last4 ->
+                            vm.setQuery("")
+                            vm.setSearchFilters(SearchFilters(last4 = last4))
+                            go(Route.TRANSACTIONS)
+                        },
+                    )
                 }
                 Route.MORE -> MoreScreen(
                     items = listOf(
+                        MoreItem("Summary", "This month, last month and both years", Icons.Rounded.Summarize, 0) { go(Route.SUMMARY) },
                         MoreItem("Expenses", "Charts by category", Icons.Rounded.PieChart, 0) { go(Route.EXPENSES) },
+                        MoreItem("Money in", "Salary, refunds and cashback", Icons.Rounded.Savings, 0) { go(Route.MONEY_IN) },
                         MoreItem("Categories", "Counted in reports, Regular or Exceptional", Icons.Rounded.Category, 0) { go(Route.CATEGORIES) },
                         MoreItem("Monthly report", "What went wrong this month", Icons.Rounded.Insights, 0) { go(Route.REPORT) },
                         MoreItem("Subscriptions", null, Icons.Rounded.Autorenew, 0) { go(Route.SUBSCRIPTIONS) },
@@ -817,7 +867,9 @@ private fun MainContent(
                         MoreItem("Bank SMS", null, Icons.Rounded.Sms, sms.notUnderstood.size) { go(Route.SMS) },
                         MoreItem("Import backup", null, Icons.Rounded.FileOpen, 0) { go(Route.IMPORT) },
                         MoreItem("Setup checklist", "${setupSteps.count { it.done }} of ${setupSteps.size} done", Icons.Rounded.TaskAlt, 0) { go(Route.SETUP) },
+                        MoreItem("My AI", if (myAi.on) myAi.app.label else "Off", Icons.Rounded.AutoAwesome, 0) { go(Route.MY_AI) },
                         MoreItem("Settings", null, Icons.Rounded.Settings, 0) { go(Route.SETTINGS) },
+                        MoreItem("Help", null, Icons.AutoMirrored.Rounded.HelpOutline, 0) { go(Route.HELP) },
                     ),
                     modifier = m,
                 )
@@ -831,6 +883,32 @@ private fun MainContent(
                     onStartFromSms = vm::startFromSms,
                     onVivoAutostart = if (DeviceSetup.isVivo) ({ beforeLeaving(); DeviceSetup.openAutostart(context) }) else null,
                     onClose = { vm.dismissSetup(); back() },
+                    modifier = m,
+                )
+                Route.SUMMARY -> SummaryScreen(
+                    summaries = summaries,
+                    aiOn = myAi.on,
+                    onAskAi = { go(Route.MY_AI) },
+                    onTurnOnAi = { go(Route.MY_AI) },
+                    modifier = m,
+                )
+                Route.MONEY_IN -> MoneyInScreen(
+                    state = moneyIn, zone = zone, onMonth = vm::setMoneyInMonth, onOpen = { openTransaction = it }, modifier = m,
+                )
+                Route.MY_AI -> MyAiScreen(
+                    state = myAi,
+                    figures = aiFigures,
+                    onOn = vm::setMyAiOn,
+                    onApp = vm::setMyAiApp,
+                    onAutomation = vm::setAutomation,
+                    onNeedText = { vm.loadSummaries() },
+                    modifier = m,
+                )
+                Route.HELP -> HelpScreen(
+                    version = remember {
+                        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
+                    },
+                    problemReport = remember { runCatching { (context.applicationContext as FinanceApp).crashLog.pendingReport() }.getOrNull() },
                     modifier = m,
                 )
                 Route.IMPORT -> ImportScreen(
@@ -923,6 +1001,10 @@ private fun menuIcon(r: Route): ImageVector = when (r) {
     Route.PLAN -> Icons.Rounded.Savings
     Route.CARDS -> Icons.Rounded.CreditCard
     Route.MORE -> Icons.Rounded.MoreHoriz
+    Route.SUMMARY -> Icons.Rounded.Summarize
+    Route.MONEY_IN -> Icons.Rounded.Savings
+    Route.MY_AI -> Icons.Rounded.AutoAwesome
+    Route.HELP -> Icons.AutoMirrored.Rounded.HelpOutline
 }
 
 private fun tabIcon(r: Route): ImageVector = when (r) {

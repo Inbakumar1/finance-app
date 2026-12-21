@@ -173,6 +173,16 @@ data class CategoryUse(val category: String, val uses: Int)
 data class SpendRow(val timeMillis: Long, val amountPaise: Long, val category: String)
 
 /** One bank account or card, from the transactions that name it. */
+/** One entry for the summary and report (#84, #93). [regularity] is REGULAR, EXCEPTIONAL or UNCLASSIFIED. */
+data class SummaryRow(
+    val timeMillis: Long,
+    val amountPaise: Long,
+    val kind: String,
+    val category: String?,
+    val merchant: String?,
+    val regularity: String?,
+)
+
 data class AccountSummary(
     val bank: String?,
     val accountLast4: String?,

@@ -156,7 +156,7 @@ object SampleData {
         ),
     )
 
-    val settingsState = SettingsState(allowScreenshots = true, folderName = "Aagaaru for Ilakya", lastSharedMillis = now - 3_600_000)
+    val settingsState = SettingsState(allowScreenshots = true, folderName = "Aagaaru daily summary", lastSharedMillis = now - 3_600_000)
 
     private val shares = listOf(
         "Groceries" to 12_400_00L, "Food" to 8_640_00L, "Fuel" to 6_100_00L, "Health" to 5_200_00L,

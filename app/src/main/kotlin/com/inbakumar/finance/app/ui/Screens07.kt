@@ -262,7 +262,7 @@ fun SetupScreen(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         "OriginOS also has its own auto-start list. Switch Aagaaru on there, so new bank SMS are read " +
-                            "and the Ilakya file is written even when the app is closed.",
+                            "and the daily file for your AI is written even when the app is closed.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedButton(onClick = onVivoAutostart) { Text("Open auto-start settings") }

@@ -52,6 +52,8 @@ fun ExpensesScreen(
     onMonth: (YearMonth) -> Unit,
     onCategory: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** Opens a month's spends from the monthly chart (#83, #89). */
+    onOpenMonth: (YearMonth) -> Unit = onMonth,
 ) {
     var view by rememberSaveable { mutableIntStateOf(0) }
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -79,9 +81,9 @@ fun ExpensesScreen(
         }
         if (state.splits.isNotEmpty()) {
             // Item 18: every month by class, with the budget and the average; tap a month to open it.
-            item { SectionLabel("Monthly expenses · tap a month") }
+            item { SectionLabel("Monthly expenses · touch a month") }
             item {
-                Group { CombinationChart(state.splits, state.averagePaise, state.month, onMonth, Modifier.padding(8.dp)) }
+                Group { CombinationChart(state.splits, state.averagePaise, state.month, onMonth, Modifier.padding(8.dp), onOpenMonth = onOpenMonth) }
             }
         } else if (state.trend.isNotEmpty()) {
             item { SectionLabel("Monthly expenses") }
@@ -94,6 +96,8 @@ fun ExpensesScreen(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(8.dp),
                         height = 190.dp,
+                        onOpen = { i -> onOpenMonth(state.trend[i].month) },
+                        openLabel = "See spends",
                     )
                 }
             }
@@ -121,6 +125,11 @@ private fun DonutCard(state: ExpensesState, onCategory: (String) -> Unit) {
             thickness = 46.dp,
             percentLabels = true,
             description = state.slices.joinToString(", ") { "${it.category} ${it.percent}%" },
+            // A tap on a slice opens that category, like its row below (#88).
+            onSlice = { i ->
+                val c = state.slices[i].category
+                if (c != com.inbakumar.finance.core.insights.Insights.OTHER) onCategory(c)
+            },
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(monthTitle(state.month), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -281,6 +290,8 @@ fun CategoryDetailScreen(
                         averagePaise = state.averagePaise,
                         color = color,
                         modifier = Modifier.padding(8.dp),
+                        onOpen = { i -> onMonth(state.trend[i].month) },
+                        openLabel = "Show month",
                     )
                 }
             }

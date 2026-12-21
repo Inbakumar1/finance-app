@@ -99,7 +99,7 @@ fun BackupSection(state: SettingsState, zone: ZoneId, actions: BackupActions) {
                 Column(Modifier.weight(1f)) {
                     Text("Export to CSV")
                     Text(
-                        "A plain file Excel, Ilakya or any other app can read.",
+                        "A plain file Excel, your AI or any other app can read.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

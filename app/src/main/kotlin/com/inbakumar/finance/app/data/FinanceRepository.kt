@@ -464,6 +464,23 @@ class FinanceRepository(
 
     suspend fun transaction(id: Long): TransactionEntity? = withContext(Dispatchers.IO) { database().transactions().get(id) }
 
+    /** Last month, this month, this year and last year (#84), from counted spends and money in. */
+    suspend fun periodSummaries(today: java.time.LocalDate = java.time.LocalDate.now(zone)):
+        List<com.inbakumar.finance.core.insights.PeriodSummary.Summary> = withContext(Dispatchers.IO) {
+        val from = FinMonth.start(java.time.YearMonth.of(today.year - 2, 1), Period.startDay).atStartOfDay(zone).toInstant().toEpochMilli()
+        val rows = database().transactions().summaryRows(SPEND_KINDS, MONEY_IN_KINDS, from)
+        val spendKinds = SPEND_KINDS.toSet()
+        com.inbakumar.finance.core.insights.PeriodSummary.build(
+            rows.map {
+                com.inbakumar.finance.core.insights.PeriodSummary.Entry(
+                    it.timeMillis, it.amountPaise, spend = it.kind in spendKinds, moneyIn = it.kind in MONEY_IN_KINDS,
+                    category = it.category, regularity = it.regularity, merchant = it.merchant,
+                )
+            },
+            today, zone, Period.startDay,
+        )
+    }
+
     /** What a row was before Don's first change to it, or null when he hasn't changed it. */
     suspend fun originalOf(row: TransactionEntity): String? = database().edits().find(spendKey(row))?.original
 

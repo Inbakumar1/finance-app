@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -170,6 +171,8 @@ data class HomeState(
     val refundsPaise: Long = 0,
     /** This month in a few lines: budget, projection, top category, one-offs, last month (item 21). */
     val insights: List<com.inbakumar.finance.core.insights.InsightLine> = emptyList(),
+    /** The month's biggest category, which its insight line opens (#89). */
+    val insightCategory: String? = null,
 )
 
 /** One problem the health banner shows, with the screen that fixes it. */
@@ -269,10 +272,38 @@ data class NewEntry(
 
 data class CategoriesState(val rows: List<CategoryEntity> = emptyList())
 
+/** Money in for one month (S35): salary and other income, refunds and cashback, with 6 months of totals. */
+data class MyAiState(
+    val on: Boolean = false,
+    val app: com.inbakumar.finance.core.ai.AiShare.App = com.inbakumar.finance.core.ai.AiShare.App.CHATGPT,
+    val automation: Boolean = false,
+)
+
+data class MoneyInState(
+    val loading: Boolean = true,
+    val month: YearMonth = YearMonth.now(ZoneId.of("Asia/Kolkata")),
+    val rows: List<TransactionEntity> = emptyList(),
+    /** "Income", "Refunds", "Cashback" with their totals, biggest first. */
+    val groups: List<Pair<String, Long>> = emptyList(),
+    val totalPaise: Long = 0,
+    val trend: List<MonthTotal> = emptyList(),
+)
+
+/** Which money-in group a row belongs to on the money-in screen. */
+fun moneyInGroup(t: TransactionEntity): String = when (t.kind) {
+    "REFUND" -> "Refunds"
+    "CASHBACK" -> "Cashback"
+    else -> if (t.category?.contains("salary", ignoreCase = true) == true || t.merchant?.contains("salary", ignoreCase = true) == true) "Salary" else "Income"
+}
+
 data class AccountsState(
     val rows: List<AccountSummary> = emptyList(),
     /** The newest balance or available limit per account or card, from bank SMS (sheet row 23). */
     val balances: Map<String, com.inbakumar.finance.app.data.AccountBalanceEntity> = emptyMap(),
+    /** Pocket vs credit this month (#87), null with no accounts. */
+    val pocket: com.inbakumar.finance.core.accounts.PocketCredit.Result? = null,
+    /** Last 4 digits of the accounts that are credit cards. */
+    val cards: Set<String> = emptySet(),
 )
 
 /** Bank SMS reading: whether it's allowed, what it has done, and SMS it couldn't read. */
@@ -637,6 +668,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                             refundsPaise = refunds,
                         )
                         base.copy(
+                            insightCategory = p.byCategory.maxByOrNull { it.totalPaise }?.category,
                             insights = com.inbakumar.finance.core.insights.MonthInsights.build(
                                 spentPaise = base.monthSpendPaise,
                                 monthlyBudgetPaise = base.monthlyBudgetPaise,
@@ -908,7 +940,26 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             if (db == null) flowOf(AccountsState()) else combine(
                 db.transactions().accounts(SPEND_KINDS, monthRange(Instant.now(), repository.zone).first, activeSince()),
                 db.extras().balances(),
-            ) { rows, balances -> AccountsState(rows, balances.associateBy { it.last4 }) }
+                db.extras().cardLinks(),
+            ) { rows, balanceRows, links ->
+                val balances = balanceRows.associateBy { it.last4 }
+                val linked = links.mapNotNull { it.last4 }.toSet()
+                fun isCard(a: AccountSummary): Boolean {
+                    val l4 = a.accountLast4?.takeLast(4)
+                    return com.inbakumar.finance.core.accounts.PocketCredit.looksLikeCard(
+                        a.bank, l4?.let { balances[it]?.availableLimitPaise } != null, l4 != null && l4 in linked,
+                    )
+                }
+                val cards = rows.filter(::isCard).mapNotNull { it.accountLast4?.takeLast(4) }.toSet()
+                val savings = balances.values.filter { it.last4 !in cards && it.balancePaise != null }
+                    .takeIf { it.isNotEmpty() }?.sumOf { it.balancePaise ?: 0L }
+                val room = balances.values.filter { it.availableLimitPaise != null }
+                    .takeIf { it.isNotEmpty() }?.sumOf { it.availableLimitPaise ?: 0L }
+                val pocket = if (rows.isEmpty()) null else com.inbakumar.finance.core.accounts.PocketCredit.of(
+                    rows.map { com.inbakumar.finance.core.accounts.PocketCredit.Spend(it.monthSpendPaise, isCard(it)) }, savings, room,
+                )
+                AccountsState(rows, balances, pocket, cards)
+            }
         }
         .orOnError(AccountsState(), "Accounts screen")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountsState())
@@ -1009,6 +1060,74 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     private fun activeSince(): Long = System.currentTimeMillis() - 90L * 86_400_000L
 
     private fun monthBounds(month: YearMonth): Pair<Long, Long> = com.inbakumar.finance.app.data.monthBounds(month, repository.zone)
+
+    // ---- 0.9.0: summary (#84), money in (S35) ----
+
+    private val _summaries = MutableStateFlow<List<com.inbakumar.finance.core.insights.PeriodSummary.Summary>?>(null)
+    /** The four period summaries, or null while they load. */
+    val summaries: StateFlow<List<com.inbakumar.finance.core.insights.PeriodSummary.Summary>?> = _summaries.asStateFlow()
+
+    fun loadSummaries() {
+        viewModelScope.launch {
+            runCatching { repository.periodSummaries() }
+                .onSuccess { _summaries.value = it }
+                .onFailure { _summaries.value = emptyList(); _notice.value = "Summary couldn't load. Try again." }
+        }
+    }
+
+    private val _myAi = MutableStateFlow(
+        MyAiState(appSettings.myAiOn, com.inbakumar.finance.core.ai.AiShare.App.of(appSettings.myAiApp), appSettings.automationOn),
+    )
+    /** My AI (#85, #94): off until the user turns it on; the switch also allows the automation action (#86). */
+    val myAi: StateFlow<MyAiState> = _myAi.asStateFlow()
+
+    fun setMyAiOn(on: Boolean) {
+        appSettings.myAiOn = on
+        if (!on) appSettings.automationOn = false
+        _myAi.value = _myAi.value.copy(on = on, automation = on && _myAi.value.automation)
+    }
+
+    fun setMyAiApp(app: com.inbakumar.finance.core.ai.AiShare.App) {
+        appSettings.myAiApp = app.key
+        _myAi.value = _myAi.value.copy(app = app)
+    }
+
+    fun setAutomation(on: Boolean) {
+        val allowed = on && _myAi.value.on
+        appSettings.automationOn = allowed
+        _myAi.value = _myAi.value.copy(automation = allowed)
+    }
+
+    /** The figures the user previews before they go to their AI app: the four summaries as text. */
+    val aiFigures: StateFlow<String?> = _summaries
+        .map { list -> list?.takeIf { it.isNotEmpty() }?.let { com.inbakumar.finance.core.insights.PeriodSummary.asText(it) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val moneyInMonth = MutableStateFlow(repository.thisMonth())
+    fun setMoneyInMonth(month: YearMonth) { moneyInMonth.value = month.coerceAtMost(repository.thisMonth()) }
+
+    val moneyIn: StateFlow<MoneyInState> = combine(dbFlow, moneyInMonth) { db, month -> db to month }
+        .flatMapLatest { (db, month) ->
+            if (db == null) flowOf(MoneyInState(month = month)) else {
+                val (from, to) = monthBounds(month)
+                db.transactions().moneyInRows(MONEY_IN_KINDS, from, to).mapLatest { rows ->
+                    val trend = (5 downTo 0).map { back ->
+                        val m = month.minusMonths(back.toLong())
+                        val (f, t) = monthBounds(m)
+                        MonthTotal(m, db.transactions().moneyBetweenNow(MONEY_IN_KINDS, f, t).totalPaise ?: 0L)
+                    }
+                    MoneyInState(
+                        loading = false, month = month, rows = rows,
+                        groups = rows.groupBy { moneyInGroup(it) }.map { (g, list) -> g to list.sumOf { it.amountPaise } }
+                            .sortedByDescending { it.second },
+                        totalPaise = rows.sumOf { it.amountPaise },
+                        trend = trend,
+                    )
+                }
+            }
+        }
+        .orOnError(MoneyInState(), "Money in screen")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MoneyInState())
 
     /** Months to read for a trend chart and its average (Settings > Average duration). */
     private fun trendFetch(): Int = maxOf(TREND_MONTHS, Period.averageMonths + 1)
@@ -1342,7 +1461,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                         if (r.emailsMatched > 0) "${r.emailsMatched} bank emails added detail" else null,
                         if (r.emailsAdded > 0) "${r.emailsAdded} spends added from email" else null,
                     )
-                    _notice.value = (listOf("Summary shared with Ilakya") + parts).joinToString(", ")
+                    _notice.value = (listOf("Daily summary written") + parts).joinToString(", ")
                 }
                 .onFailure {
                     if (it is CancellationException) throw it
@@ -1484,7 +1603,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             out += HealthIssue("Bank SMS haven't been read for over a day. Allow Aagaaru to run in the background.", "setup")
         }
         if (appSettings.ilakyaFolder != null && appSettings.ilakyaFailedMillis > 0) {
-            out += HealthIssue("The last summary for Ilakya couldn't be written. Pick the folder again.", "settings")
+            out += HealthIssue("The last daily summary couldn't be written. Pick the folder again.", "settings")
         }
         if (transactionCount > 0) {
             val last = appSettings.lastBackupMillis

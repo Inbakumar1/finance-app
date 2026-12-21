@@ -76,6 +76,12 @@ fun HomeScreen(
     onClassify: () -> Unit = {},
     questions: List<com.inbakumar.finance.core.questions.Question> = emptyList(),
     onAnswer: (com.inbakumar.finance.core.questions.Question, String) -> Unit = { _, _ -> },
+    /** Opens Expenses at a month touched on the Home chart (#88, #89). */
+    onExpensesMonth: (java.time.YearMonth) -> Unit = { onViewCharts() },
+    /** Opens what an insight line is about (#89). */
+    onInsight: ((com.inbakumar.finance.core.insights.InsightLine) -> Unit)? = null,
+    /** Opens the money-in screen from the meter (S35, #89). */
+    onMoneyIn: (() -> Unit)? = null,
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
@@ -91,10 +97,10 @@ fun HomeScreen(
             state.transactionCount == 0 -> item { EmptyHome(onImport, onSetup) }
             else -> {
                 if (questions.isNotEmpty()) item { QuestionsCard(questions, onAnswer) }
-                if (state.moneyInPaise > 0 || state.monthSpendPaise > 0) item { MeterCard(state) }
-                item { ExpensesCard(state, onViewCharts) }
+                if (state.moneyInPaise > 0 || state.monthSpendPaise > 0) item { MeterCard(state, onMoneyIn) }
+                item { ExpensesCard(state, onViewCharts, onExpensesMonth) }
                 state.split?.let { split -> if (split.totalPaise > 0) item { SplitCard(split, onClassify, state.refundsPaise) } }
-                if (state.insights.isNotEmpty()) item { InsightsCard(state.insights) }
+                if (state.insights.isNotEmpty()) item { InsightsCard(state.insights, onInsight) }
                 item { BudgetsCard(state, onManageBudgets) }
                 item { LatestCard(state, zone, onViewTransactions, onOpenTransaction) }
                 item { TilesRow(state, onCash, onAccounts) }
@@ -166,8 +172,11 @@ fun trendLabels(months: List<java.time.YearMonth>): List<String> =
 
 /** The Aagaaru meter: money in against money out this month, with Kural 478 under it. */
 @Composable
-private fun MeterCard(state: HomeState) {
-    HomeCard("Aagaaru meter", trailing = monthName(state)) {
+private fun MeterCard(state: HomeState, onMoneyIn: (() -> Unit)?) {
+    HomeCard(
+        "Aagaaru meter", trailing = monthName(state),
+        action = if (onMoneyIn != null) "See money in" else null, onAction = { onMoneyIn?.invoke() },
+    ) {
         AagaaruMeter(state.moneyInPaise, state.monthSpendPaise, Modifier.padding(top = 4.dp))
         if (state.moneyInPaise == 0L) {
             Text(
@@ -182,7 +191,7 @@ private fun MeterCard(state: HomeState) {
 }
 
 @Composable
-private fun ExpensesCard(state: HomeState, onViewCharts: () -> Unit) {
+private fun ExpensesCard(state: HomeState, onViewCharts: () -> Unit, onExpensesMonth: (java.time.YearMonth) -> Unit) {
     HomeCard("Expenses", action = "View charts", onAction = onViewCharts) {
         // The whole card opens the expenses analysis.
         Column(Modifier.fillMaxWidth().clickable(onClick = onViewCharts)) {
@@ -226,6 +235,8 @@ private fun ExpensesCard(state: HomeState, onViewCharts: () -> Unit) {
                 averagePaise = state.averagePaise,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                onOpen = { i -> onExpensesMonth(state.trend[i].month) },
+                openLabel = "Analyse month",
             )
         }
         }

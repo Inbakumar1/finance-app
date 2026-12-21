@@ -1,3 +1,62 @@
 <resources>
     <string name="app_name">Aagaaru</string>
+
+    <!-- Summary (#84) -->
+    <string name="summary_title">Summary</string>
+    <string name="summary_loading">Working it out…</string>
+    <string name="summary_empty">No entries in this period yet.</string>
+    <string name="summary_where">Where the money went</string>
+    <string name="summary_reading">What it says</string>
+    <string name="summary_ask_ai">Ask my AI</string>
+    <string name="summary_set_up_ai">Set up My AI</string>
+    <string name="summary_pdf">PDF report</string>
+    <string name="summary_note">Worked out on this phone from your own entries. Nothing leaves the phone unless you send it.</string>
+
+    <!-- Money in (S35) -->
+    <string name="money_in_title">Money in</string>
+    <string name="money_in_six_months">Six months</string>
+    <string name="money_in_entries">This month\'s credits</string>
+    <string name="money_in_none">No money in this month yet.</string>
+
+    <!-- My AI (#85, #94) -->
+    <string name="my_ai_title">My AI</string>
+    <string name="my_ai_switch">Use my own AI assistant</string>
+    <string name="my_ai_switch_detail">Off until you turn it on. You see every word before it goes.</string>
+    <string name="my_ai_which">Which assistant</string>
+    <string name="my_ai_preview">What will be sent</string>
+    <string name="my_ai_question">Your question</string>
+    <string name="my_ai_preview_note">Card, account and phone numbers, codes and email addresses are taken out. You press Send again inside the AI app.</string>
+    <string name="my_ai_send">Open in %1$s</string>
+    <string name="my_ai_automation">Automation</string>
+    <string name="my_ai_automation_switch">Let other apps start a spend</string>
+    <string name="my_ai_automation_detail">An AI app or an automation app can share text like \"250 food at cafe\" to Aagaaru. Aagaaru opens Add spend filled in, and you save it yourself.</string>
+    <string name="my_ai_privacy">Aagaaru has no internet permission, so it can\'t send anything by itself. Android hands the text to the app you pick.</string>
+
+    <!-- Help (A10) -->
+    <string name="help_title">Help</string>
+    <string name="help_questions">Common questions</string>
+    <string name="help_problem">Problem report</string>
+    <string name="help_no_problem">The app closed normally last time. Nothing to report.</string>
+    <string name="help_has_problem">The app closed unexpectedly last time. The report holds no amounts, names or account numbers.</string>
+    <string name="help_copy">Copy report</string>
+    <string name="help_copied">Copied</string>
+    <string name="help_feedback">Feedback</string>
+    <string name="help_feedback_detail">Opens your mail or chat app with the app version and phone model filled in. Add what you saw, without card or account numbers.</string>
+    <string name="help_send_feedback">Send feedback</string>
+    <string name="faq_sms_q">How does Aagaaru find my spends?</string>
+    <string name="faq_sms_a">It reads bank SMS on this phone as they arrive and adds each spend. Personal messages and anything that isn\'t a bank money message are skipped and not kept.</string>
+    <string name="faq_missed_q">A spend is missing. What do I do?</string>
+    <string name="faq_missed_a">Open More, then Bank SMS. Messages Aagaaru couldn\'t read are listed there. You can also add a spend with the + button.</string>
+    <string name="faq_internet_q">Does my data go online?</string>
+    <string name="faq_internet_a">No. Aagaaru has no internet permission. Your data stays in an encrypted database on this phone, and goes elsewhere only when you share a file yourself.</string>
+    <string name="faq_backup_q">How do I keep a backup?</string>
+    <string name="faq_backup_a">In Settings, set a backup password and pick a folder. Aagaaru writes an encrypted backup there every week. Restore it with Import backup on a new phone.</string>
+    <string name="faq_ai_q">How do I use ChatGPT or Claude with Aagaaru?</string>
+    <string name="faq_ai_a">Turn on My AI in the menu and pick your assistant. You see the summary first, then Android opens your AI app with it.</string>
+    <string name="faq_regular_q">What are Regular and Exceptional?</string>
+    <string name="faq_regular_a">Regular spends come every month, like groceries and bills. Exceptional ones don\'t, like a trip or a phone. Set them per category or per spend.</string>
+    <string name="faq_screenshot_q">Why can\'t I take a screenshot?</string>
+    <string name="faq_screenshot_a">Screenshots are off to protect your figures. Turn them on in Settings, Privacy, Allow screenshots.</string>
+    <string name="faq_pay_q">Can Aagaaru pay a bill?</string>
+    <string name="faq_pay_a">No. Aagaaru only advises. It never pays or moves money.</string>
 </resources>

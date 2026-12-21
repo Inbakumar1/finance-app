@@ -136,6 +136,9 @@ fun AagaaruMeter(inPaise: Long, outPaise: Long, modifier: Modifier = Modifier) {
     val total = (m.inPaise + m.outPaise).coerceAtLeast(1)
     val inShare = m.inPaise.toFloat() / total
     val surplus = m.surplusPaise >= 0
+    // The arc fills and the centre figure counts up once (item 15), unless animations are off.
+    val intro = rememberIntro(m.inPaise to m.outPaise, durationMillis = 900)
+    val shownSurplus = Math.round((if (surplus) m.surplusPaise else -m.surplusPaise) * intro.toDouble() / 100.0) * 100
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth(0.82f).aspectRatio(2f), contentAlignment = Alignment.BottomCenter) {
             Canvas(
@@ -152,10 +155,14 @@ fun AagaaruMeter(inPaise: Long, outPaise: Long, modifier: Modifier = Modifier) {
                     return@Canvas
                 }
                 val gap = if (m.inPaise > 0 && m.outPaise > 0) 1.5f else 0f
+                if (intro < 1f) drawArc(track, 180f, 180f, false, topLeft, arc, style = Stroke(stroke, cap = StrokeCap.Butt))
                 val inSweep = 180f * inShare
-                if (inSweep > 0f) drawArc(inColor, 180f, (inSweep - gap / 2).coerceAtLeast(0.5f), false, topLeft, arc, style = Stroke(stroke))
+                if (inSweep > 0f) drawArc(inColor, 180f, ((inSweep - gap / 2) * intro).coerceAtLeast(0.5f), false, topLeft, arc, style = Stroke(stroke))
                 if (inSweep < 180f) {
-                    drawArc(outColor, 180f + inSweep + gap / 2, (180f - inSweep - gap / 2).coerceAtLeast(0.5f), false, topLeft, arc, style = Stroke(stroke))
+                    drawArc(
+                        outColor, 180f + inSweep + gap / 2, ((180f - inSweep - gap / 2) * intro).coerceAtLeast(0.5f), false,
+                        topLeft, arc, style = Stroke(stroke),
+                    )
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(bottom = 2.dp)) {
@@ -165,7 +172,7 @@ fun AagaaruMeter(inPaise: Long, outPaise: Long, modifier: Modifier = Modifier) {
                     color = if (surplus) inColor else outColor,
                 )
                 Text(
-                    rupeesWhole(if (surplus) m.surplusPaise else -m.surplusPaise),
+                    rupeesWhole(if (intro >= 1f) (if (surplus) m.surplusPaise else -m.surplusPaise) else shownSurplus),
                     style = MaterialTheme.typography.headlineMedium,
                     color = if (surplus) MaterialTheme.colorScheme.onSurface else outColor,
                 )

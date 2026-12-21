@@ -216,7 +216,7 @@ fun SettingsScreen(
                 )
             }
         }
-        item { SectionLabel("Ilakya") }
+        item { SectionLabel("Daily summary for your AI") }
         item {
             Group {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -233,10 +233,10 @@ fun SettingsScreen(
                         }
                     }
                     Text(
-                        "Pick a folder in Google Drive. Each morning around 4:15 AM Aagaaru writes a summary there for Ilakya: " +
+                        "Pick a folder in Google Drive. Each morning around 4:15 AM Aagaaru writes a summary file there that your own AI assistant can read: " +
                             "this month's money in and out, budgets, bills and subscriptions due this week, and bank reminders " +
                             "like points expiring. It never writes card or account numbers, balances or security codes. Aagaaru also reads " +
-                            "the bank email file Ilakya leaves there and adds what each email says to the matching spend.",
+                            "a bank email file your assistant leaves there and adds what each email says to the matching spend.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

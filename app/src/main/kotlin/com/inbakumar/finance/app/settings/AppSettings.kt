@@ -102,7 +102,34 @@ class AppSettings(context: Context) {
         com.inbakumar.finance.app.data.Period.cashIsSpend = cashIsSpend
     }
 
+    /** My AI (#85, #94): off by default; when on, "Ask my AI" can send a read-only summary. */
+    var myAiOn: Boolean
+        get() = prefs.getBoolean(KEY_MY_AI, false)
+        set(value) { prefs.edit().putBoolean(KEY_MY_AI, value).apply() }
+
+    /** Which assistant "Ask my AI" opens: "chatgpt", "claude" or "other" (any app, through the share list). */
+    var myAiApp: String
+        get() = prefs.getString(KEY_MY_AI_APP, AI_CHATGPT) ?: AI_CHATGPT
+        set(value) { prefs.edit().putString(KEY_MY_AI_APP, value).apply() }
+
+    /** Automation actions (#86): off by default; when on, another app can open a filled-in Add spend. */
+    var automationOn: Boolean
+        get() = prefs.getBoolean(KEY_AUTOMATION, false)
+        set(value) { prefs.edit().putBoolean(KEY_AUTOMATION, value).apply() }
+
+    /** The first-run introduction (A7) has been seen. */
+    var firstRunDone: Boolean
+        get() = prefs.getBoolean(KEY_FIRST_RUN, false)
+        set(value) { prefs.edit().putBoolean(KEY_FIRST_RUN, value).apply() }
+
     companion object {
+        const val KEY_MY_AI = "my_ai_on"
+        const val KEY_MY_AI_APP = "my_ai_app"
+        const val KEY_AUTOMATION = "automation_on"
+        const val KEY_FIRST_RUN = "first_run_done"
+        const val AI_CHATGPT = "chatgpt"
+        const val AI_CLAUDE = "claude"
+        const val AI_OTHER = "other"
         val AVERAGE_CHOICES = listOf(3, 6, 12)
         private const val KEY_MONTH_START = "month_start_day"
         private const val KEY_AVERAGE = "average_months"

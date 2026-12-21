@@ -13,6 +13,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -57,7 +64,12 @@ fun TrendChart(
     color: Color,
     modifier: Modifier = Modifier,
     height: Dp = 170.dp,
+    /** Opens the month at this index; with it, touching a point shows its figures and an Open button. */
+    onOpen: ((Int) -> Unit)? = null,
+    openLabel: String = "Open month",
 ) {
+    var picked by remember(totals) { mutableStateOf<Int?>(null) }
+    val intro = rememberIntro(totals.size)
     val measurer = rememberTextMeasurer()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val grid = MaterialTheme.colorScheme.outlineVariant
@@ -66,7 +78,16 @@ fun TrendChart(
     val description = labels.zip(totals).joinToString(", ") { (l, v) -> "$l ${shortRupees(v)}" } +
         if (averagePaise > 0) ", average ${shortRupees(averagePaise)}" else ""
     Column(modifier.fillMaxWidth()) {
-    Canvas(Modifier.fillMaxWidth().height(height).semantics { contentDescription = description }) {
+    val edge = with(LocalDensity.current) { 12.dp.toPx() }
+    fun indexAt(x: Float, width: Float): Int {
+        if (totals.size <= 1) return 0
+        val step = (width - 2 * edge) / (totals.size - 1)
+        return Math.round((x - edge) / step).coerceIn(0, totals.lastIndex)
+    }
+    val touch = if (onOpen != null && totals.isNotEmpty()) {
+        Modifier.chartTouch(totals, ::indexAt, onIndex = { picked = it }, onTap = { picked = it })
+    } else Modifier
+    Canvas(Modifier.fillMaxWidth().height(height).semantics { contentDescription = description }.then(touch)) {
         if (totals.isEmpty()) return@Canvas
         val top = 22.dp.toPx()
         val bottom = size.height - 20.dp.toPx()
@@ -75,7 +96,11 @@ fun TrendChart(
         val max = maxOf(totals.max(), averagePaise, 1L).toFloat()
         val step = if (totals.size > 1) (right - left) / (totals.size - 1) else 0f
         fun x(i: Int) = if (totals.size > 1) left + i * step else (left + right) / 2
-        fun y(v: Long) = bottom - (v / max) * (bottom - top)
+        // Points rise from the baseline as the chart draws in (items 15 and 22).
+        fun y(v: Long) = bottom - (v / max) * (bottom - top) * intro
+        picked?.let { p ->
+            drawLine(grid, Offset(x(p), top), Offset(x(p), bottom), strokeWidth = 1.dp.toPx())
+        }
 
         drawLine(grid, Offset(left, bottom), Offset(right, bottom), strokeWidth = 1.dp.toPx())
         val line = Path().apply {
@@ -98,7 +123,7 @@ fun TrendChart(
         }
         totals.forEachIndexed { i, v ->
             val last = i == totals.lastIndex
-            drawCircle(color, radius = (if (last) 5 else 3).dp.toPx(), center = Offset(x(i), y(v)))
+            drawCircle(color, radius = (if (last || i == picked) 5 else 3).dp.toPx(), center = Offset(x(i), y(v)))
             val text = measurer.measure(shortRupees(v), valueStyle)
             val tx = (x(i) - text.size.width / 2).coerceIn(0f, size.width - text.size.width)
             drawText(text, topLeft = Offset(tx, y(v) - text.size.height - 4.dp.toPx()))
@@ -106,6 +131,27 @@ fun TrendChart(
             val lx = (x(i) - label.size.width / 2).coerceIn(0f, size.width - label.size.width)
             drawText(label, topLeft = Offset(lx, bottom + 4.dp.toPx()))
         }
+    }
+    val p = picked
+    if (onOpen != null && p != null && p in totals.indices) {
+        val v = totals[p]
+        val vsAvg = if (averagePaise > 0) ((v - averagePaise) * 100 / averagePaise) else null
+        ChartReadout(
+            title = labels.getOrElse(p) { "" } + " · " + shortRupees(v),
+            figures = listOfNotNull(
+                vsAvg?.let { "Against average" to (if (it >= 0) "+$it%" else "$it%") },
+                if (p > 0) "Month before" to shortRupees(totals[p - 1]) else null,
+            ),
+            action = openLabel,
+            onAction = { onOpen(p) },
+        )
+    } else if (onOpen != null && totals.isNotEmpty()) {
+        Text(
+            "Touch a month for its figures",
+            style = MaterialTheme.typography.bodySmall,
+            color = muted,
+            modifier = Modifier.padding(start = 12.dp, top = 2.dp),
+        )
     }
     // The average is named under the chart, so its label never sits on top of a point's value.
     if (averagePaise > 0) {
@@ -137,13 +183,40 @@ fun DonutChart(
     description: String = "",
     /** When true, each slice of 6% or more shows its % in white on the ring. */
     percentLabels: Boolean = false,
+    /** Called with the slice a tap lands on (#88); that slice is drawn thicker. */
+    onSlice: ((Int) -> Unit)? = null,
+    selected: Int? = null,
     center: @Composable BoxScope.() -> Unit = {},
 ) {
     val track = MaterialTheme.colorScheme.outlineVariant
+    val intro = rememberIntro(values.size)
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(color = Color.White, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
     Box(modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxWidth().aspectRatio(1f).semantics { contentDescription = description }) {
+        val tap = if (onSlice != null) {
+            Modifier.pointerInput(values) {
+                detectTapGestures { pos ->
+                    val total = values.sum().toFloat()
+                    if (total <= 0f) return@detectTapGestures
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val dist = Math.hypot((pos.x - cx).toDouble(), (pos.y - cy).toDouble())
+                    val outer = size.width / 2.0
+                    val inner = outer - thickness.toPx() * 1.6
+                    if (dist < inner || dist > outer + 8) return@detectTapGestures
+                    // Angle from the top, clockwise, as the slices are drawn.
+                    var angle = Math.toDegrees(Math.atan2((pos.y - cy).toDouble(), (pos.x - cx).toDouble())) + 90.0
+                    if (angle < 0) angle += 360.0
+                    var start = 0.0
+                    values.forEachIndexed { i, v ->
+                        val sweep = v / total * 360.0
+                        if (angle >= start && angle < start + sweep) { onSlice(i); return@detectTapGestures }
+                        start += sweep
+                    }
+                }
+            }
+        } else Modifier
+        Canvas(Modifier.fillMaxWidth().aspectRatio(1f).semantics { contentDescription = description }.then(tap)) {
             val stroke = thickness.toPx()
             val inset = stroke / 2
             val arcSize = Size(size.minDimension - stroke, size.minDimension - stroke)
@@ -156,13 +229,14 @@ fun DonutChart(
             val gap = if (values.size > 1) 1.6f else 0f
             var start = -90f
             values.forEachIndexed { i, v ->
-                val sweep = v / total * 360f
+                // The ring sweeps round as it draws in (items 15 and 22).
+                val sweep = v / total * 360f * intro
                 drawArc(
                     colors.getOrElse(i) { track }, start + gap / 2, (sweep - gap).coerceAtLeast(0.5f), false,
-                    topLeft, arcSize, style = Stroke(stroke),
+                    topLeft, arcSize, style = Stroke(if (i == selected) stroke * 1.25f else stroke),
                 )
                 val pct = Math.round(v * 100f / total)
-                if (percentLabels && pct >= 6) {
+                if (percentLabels && pct >= 6 && intro >= 1f) {
                     val mid = Math.toRadians((start + sweep / 2).toDouble())
                     val r = arcSize.width / 2
                     val cx = topLeft.x + r + (r * Math.cos(mid)).toFloat()

@@ -17,9 +17,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -33,8 +36,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -78,7 +79,7 @@ fun QuestionsCard(questions: List<Question>, onAnswer: (Question, String) -> Uni
 
 /** This month in a few lines (item 21): budget, projection, top category, one-offs and last month. */
 @Composable
-fun InsightsCard(lines: List<InsightLine>) {
+fun InsightsCard(lines: List<InsightLine>, onLine: ((InsightLine) -> Unit)? = null) {
     if (lines.isEmpty()) return
     Group {
         Column(Modifier.padding(16.dp).testTag("insights-card"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -89,10 +90,20 @@ fun InsightsCard(lines: List<InsightLine>) {
                     InsightLine.Tone.WARN -> aagaaru.outflow
                     InsightLine.Tone.PLAIN -> MaterialTheme.colorScheme.onSurfaceVariant
                 }
-                Row(verticalAlignment = Alignment.Top) {
+                // Each line opens what it talks about (#89).
+                Row(
+                    Modifier.fillMaxWidth().clickable(enabled = onLine != null) { onLine?.invoke(line) },
+                    verticalAlignment = Alignment.Top,
+                ) {
                     Box(Modifier.padding(top = 6.dp).size(8.dp).background(color, RoundedCornerShape(4.dp)))
                     Spacer(Modifier.width(10.dp))
-                    Text(line.text, style = MaterialTheme.typography.bodyMedium)
+                    Text(line.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    if (onLine != null) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
         }
@@ -111,8 +122,13 @@ fun CombinationChart(
     selected: YearMonth,
     onMonth: (YearMonth) -> Unit,
     modifier: Modifier = Modifier,
+    /** Opens that month's spends; shown as "See spends" beside the touched month's figures (#83, #89). */
+    onOpenMonth: ((YearMonth) -> Unit)? = null,
 ) {
     if (splits.isEmpty()) return
+    var picked by remember(splits) { mutableStateOf<Int?>(null) }
+    val intro = rememberIntro(splits.size)
+    val edgePx = with(androidx.compose.ui.platform.LocalDensity.current) { 8.dp.toPx() }
     val regular = MaterialTheme.colorScheme.primary
     val exceptional = aagaaru.outflow
     val unclassified = MaterialTheme.colorScheme.outlineVariant
@@ -126,14 +142,15 @@ fun CombinationChart(
         Canvas(
             Modifier.fillMaxWidth().height(200.dp).testTag("combination-chart")
                 .semantics { contentDescription = "Monthly spending by class: $description" }
-                .pointerInput(splits) {
-                    detectTapGestures { pos ->
-                        val left = 8.dp.toPx()
-                        val slot = (size.width - 2 * left) / splits.size
-                        val i = ((pos.x - left) / slot).toInt().coerceIn(0, splits.lastIndex)
-                        onMonth(splits[i].month)
-                    }
-                },
+                .chartTouch(
+                    splits,
+                    indexAt = { x, width ->
+                        val slot = (width - 2 * edgePx) / splits.size
+                        ((x - edgePx) / slot).toInt().coerceIn(0, splits.lastIndex)
+                    },
+                    onIndex = { picked = it },
+                    onTap = { picked = it; onMonth(splits[it].month) },
+                ),
         ) {
             val top = 12.dp.toPx()
             val bottom = size.height - 18.dp.toPx()
@@ -143,7 +160,8 @@ fun CombinationChart(
             val max = maxOf(
                 splits.maxOf { it.totalPaise }, averagePaise, splits.mapNotNull { it.budgetPaise }.maxOrNull() ?: 0L, 1L,
             ).toFloat()
-            fun y(v: Long) = bottom - (v / max) * (bottom - top)
+            // Bars grow from the baseline as the chart draws in (items 15 and 22).
+            fun y(v: Long) = bottom - (v / max) * (bottom - top) * intro
             splits.forEachIndexed { i, s ->
                 val x = left + i * slot + (slot - barWidth) / 2
                 var base = bottom
@@ -154,8 +172,8 @@ fun CombinationChart(
                         base -= h
                     }
                 }
-                if (s.month == selected) {
-                    drawRect(muted.copy(alpha = 0.12f), Offset(left + i * slot, top), Size(slot, bottom - top))
+                if (s.month == selected || i == picked) {
+                    drawRect(muted.copy(alpha = if (i == picked) 0.20f else 0.12f), Offset(left + i * slot, top), Size(slot, bottom - top))
                 }
                 val label = measurer.measure(trendLabels(listOf(s.month)).first(), if (s.month == selected) selectedStyle else labelStyle)
                 drawText(label, topLeft = Offset(left + i * slot + (slot - label.size.width) / 2, bottom + 3.dp.toPx()))
@@ -174,6 +192,30 @@ fun CombinationChart(
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())),
                 )
             }
+        }
+        val p = picked
+        if (p != null && p in splits.indices) {
+            val m = splits[p]
+            val vsAvg = if (averagePaise > 0) (m.totalPaise - averagePaise) * 100 / averagePaise else null
+            ChartReadout(
+                title = monthTitle(m.month) + " · " + shortRupees(m.totalPaise),
+                figures = listOfNotNull(
+                    "Regular" to shortRupees(m.regularPaise),
+                    "Exceptional" to shortRupees(m.exceptionalPaise),
+                    "Unclassified" to shortRupees(m.unclassifiedPaise),
+                    m.budgetPaise?.let { "Budget" to shortRupees(it) },
+                    vsAvg?.let { "Against average" to (if (it >= 0) "+$it%" else "$it%") },
+                ),
+                action = if (onOpenMonth != null) "See spends" else null,
+                onAction = onOpenMonth?.let { open -> { open(m.month) } },
+            )
+        } else {
+            Text(
+                "Touch or slide across the bars for each month's figures",
+                style = MaterialTheme.typography.bodySmall,
+                color = muted,
+                modifier = Modifier.padding(start = 12.dp, top = 4.dp),
+            )
         }
         Row(Modifier.padding(start = 8.dp, top = 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Legend(regular, "Regular", dashed = false)

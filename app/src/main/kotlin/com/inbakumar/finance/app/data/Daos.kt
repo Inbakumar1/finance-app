@@ -150,6 +150,20 @@ interface TransactionDao {
     )
     suspend fun classTotalsNow(spendKinds: List<String>, fromMillis: Long, toMillis: Long): List<ClassTotal>
 
+    /**
+     * Counted spends and money in from [fromMillis] on, each with its Regular or Exceptional class,
+     * for the summary screen and the PDF report (#84, #93).
+     */
+    @Query(
+        "SELECT timeMillis, amountPaise, kind, category, merchant, " + REGULARITY_SQL + " AS regularity FROM transactions " +
+            "WHERE excluded = 0 AND timeMillis >= :fromMillis AND ((kind IN (:spendKinds)" + COUNTED_ONLY + ") OR kind IN (:inKinds))",
+    )
+    suspend fun summaryRows(spendKinds: List<String>, inKinds: List<String>, fromMillis: Long): List<SummaryRow>
+
+    /** Money in from [fromMillis] up to [toMillis], newest first, for the money-in screen (S35). */
+    @Query("SELECT * FROM transactions WHERE excluded = 0 AND kind IN (:inKinds) AND timeMillis >= :fromMillis AND timeMillis < :toMillis ORDER BY timeMillis DESC")
+    fun moneyInRows(inKinds: List<String>, fromMillis: Long, toMillis: Long): Flow<List<TransactionEntity>>
+
     @Query("UPDATE transactions SET regularityOwn = :regularity WHERE id = :id")
     suspend fun setRegularityOwn(id: Long, regularity: String?)
 
