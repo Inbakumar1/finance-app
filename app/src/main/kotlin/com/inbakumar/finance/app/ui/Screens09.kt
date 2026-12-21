@@ -195,10 +195,16 @@ private fun SummaryHeadline(s: PeriodSummary.Summary) {
                 val rest = 1f - intro
                 if (rest > 0.001f) Spacer(Modifier.weight(rest))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val legend: @Composable () -> Unit = {
                 Legend(regular, "Regular", s.regularPaise)
                 Legend(exceptional, "Exceptional", s.exceptionalPaise)
                 if (s.unclassifiedPaise > 0) Legend(unclassified, "Review", s.unclassifiedPaise)
+            }
+            // Very large text (A14): one per line, so no word breaks.
+            if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { legend() }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { legend() }
             }
             Row(Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {

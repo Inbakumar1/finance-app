@@ -139,6 +139,9 @@ fun AagaaruMeter(inPaise: Long, outPaise: Long, modifier: Modifier = Modifier) {
     // The arc fills and the centre figure counts up once (item 15), unless animations are off.
     val intro = rememberIntro(m.inPaise to m.outPaise, durationMillis = 900)
     val shownSurplus = Math.round((if (surplus) m.surplusPaise else -m.surplusPaise) * intro.toDouble() / 100.0) * 100
+    // With very large text (A14) the line under the figure moves below the arc, and the two
+    // amounts stack, so nothing overlaps or breaks inside a number.
+    val bigText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth(0.82f).aspectRatio(2f), contentAlignment = Alignment.BottomCenter) {
             Canvas(
@@ -176,23 +179,37 @@ fun AagaaruMeter(inPaise: Long, outPaise: Long, modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.headlineMedium,
                     color = if (surplus) MaterialTheme.colorScheme.onSurface else outColor,
                 )
-                m.percentSpent?.let { pct ->
-                    Text(
-                        "Spent $pct% of money in",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                if (!bigText) {
+                    m.percentSpent?.let { pct ->
+                        Text(
+                            "Spent $pct% of money in",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Column(Modifier.weight(1f)) {
+        if (bigText) {
+            m.percentSpent?.let { pct ->
+                Text("Spent $pct% of money in", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text("Money in", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(rupeesWhole(m.inPaise), style = MaterialTheme.typography.titleMedium, color = inColor)
-            }
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                 Text("Money out", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(rupeesWhole(m.outPaise), style = MaterialTheme.typography.titleMedium, color = outColor, textAlign = TextAlign.End)
+                Text(rupeesWhole(m.outPaise), style = MaterialTheme.typography.titleMedium, color = outColor)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Money in", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(rupeesWhole(m.inPaise), style = MaterialTheme.typography.titleMedium, color = inColor)
+                }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                    Text("Money out", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(rupeesWhole(m.outPaise), style = MaterialTheme.typography.titleMedium, color = outColor, textAlign = TextAlign.End)
+                }
             }
         }
     }

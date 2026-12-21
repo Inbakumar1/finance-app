@@ -150,7 +150,13 @@ private fun HomeCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Group {
-        Row(
+        if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f) {
+            // Very large text (A14): the date goes under the title, so the title never breaks mid-word.
+            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                if (trailing != null) Text(trailing, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
