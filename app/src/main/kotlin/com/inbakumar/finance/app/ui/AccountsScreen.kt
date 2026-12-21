@@ -4,6 +4,32 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.input.KeyboardType
+import com.inbakumar.finance.app.data.AccountSummary
+import com.inbakumar.finance.core.accounts.AccountKind
+import com.inbakumar.finance.core.accounts.MyAccount
+import com.inbakumar.finance.core.accounts.MyAccounts
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,9 +47,46 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import java.time.ZoneId
 
+/** One line on Accounts: an account seen in SMS or entries, one Don set up, or the cash wallet. */
+private data class AccountLine(
+    val key: String,
+    val name: String,
+    val kind: AccountKind,
+    val bank: String?,
+    val last4: String?,
+    val mine: MyAccount?,
+    val summary: AccountSummary?,
+)
+
+private fun accountLines(state: AccountsState): List<AccountLine> {
+    val lines = ArrayList<AccountLine>()
+    val used = HashSet<String>()
+    for (a in state.rows) {
+        val l4 = a.accountLast4?.takeLast(4)
+        val mine = state.mine.find(a.bank, l4)
+        mine?.let { used += it.id }
+        val bank = a.bank?.trim()?.ifEmpty { null }
+        lines += AccountLine(
+            key = "r:" + (bank ?: "") + ":" + (l4 ?: ""),
+            name = mine?.name ?: listOfNotNull(bank ?: "Unknown bank", l4?.let { "••$it" }).joinToString(" "),
+            kind = mine?.accountKind ?: guessKind(bank, l4, state.cards),
+            bank = mine?.bank ?: bank, last4 = l4, mine = mine, summary = a,
+        )
+    }
+    for (m in state.mine.accounts) {
+        if (m.id in used) continue
+        lines += AccountLine("m:" + m.id, m.name, m.accountKind, m.bank, m.last4?.takeLast(4), m, null)
+    }
+    if (lines.none { it.kind == AccountKind.CASH }) {
+        lines += AccountLine("cash", "Cash", AccountKind.CASH, "Cash", null, null, null)
+    }
+    return lines
+}
+
 /**
- * Each bank account, card and cash, from the transactions that name them, with this month's
- * spend, and the newest balance or card limit a bank SMS gave (sheet row 23).
+ * Accounts (#108, #112 to #117): every bank account, card, cash and wallet, each with its own colour
+ * and badge, what is available, what a card owes and when, a Check balance button where Don set
+ * up the bank's balance SMS, and Add account. Figures come from bank SMS and his own entries.
  */
 @Composable
 fun AccountsScreen(
@@ -32,82 +95,254 @@ fun AccountsScreen(
     modifier: Modifier = Modifier,
     /** Opens this account's or card's spends (#89), by its last 4 digits. */
     onOpenAccount: (String) -> Unit = {},
+    onSaveAccount: (MyAccount) -> Unit = {},
+    onRemoveAccount: (String) -> Unit = {},
+    /** Opens the SMS app with the bank's number and words typed in; Don presses Send (#113). */
+    onCheckBalance: (to: String, text: String) -> Unit = { _, _ -> },
 ) {
+    var editing by remember { mutableStateOf<MyAccount?>(null) }
+    val lines = remember(state) { accountLines(state) }
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { LargeTitle("Accounts") }
-        if (state.rows.isEmpty()) {
-            item { Group { GroupRow("Accounts appear here once bank SMS are read or your backup file is imported.", "", divider = false) } }
-        } else {
-            state.pocket?.let { p -> item { PocketCreditCard(p) } }
-            item { SectionLabel("Used in the last 90 days") }
-            item {
-                val top = state.rows.maxOf { it.monthSpendPaise }.coerceAtLeast(1)
-                Group {
-                    state.rows.forEachIndexed { i, a ->
-                        val last4 = a.accountLast4?.takeLast(4)
-                        androidx.compose.foundation.layout.Row(
-                            Modifier.fillMaxWidth()
-                                .clickable(enabled = last4 != null) { last4?.let(onOpenAccount) }
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        ) {
-                            IconTile(
-                                if (last4 != null && last4 in state.cards) androidx.compose.material.icons.Icons.Rounded.CreditCard
-                                else accountIcon(a.bank, a.accountLast4),
-                                if (last4 != null && last4 in state.cards) aagaaru.outflow else MaterialTheme.colorScheme.primary,
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            androidx.compose.foundation.layout.Column(
-                                Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                androidx.compose.foundation.layout.Row {
-                                    Text(
-                                        listOfNotNull(a.bank?.trim()?.ifEmpty { null } ?: "Unknown bank", a.accountLast4?.let { "••$it" })
-                                            .joinToString(" "),
-                                        maxLines = 1,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text(rupeesWhole(a.monthSpendPaise), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                ShareBar(a.monthSpendPaise.toFloat() / top, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
-                                Text(
-                                    "${a.count} transactions · last ${shortDate(a.lastMillis, zone)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                a.accountLast4?.takeLast(4)?.let { state.balances[it] }?.let { b ->
-                                    val parts = listOfNotNull(
-                                        b.balancePaise?.let { "Balance " + rupeesWhole(it) },
-                                        b.availableLimitPaise?.let { "Card limit left " + rupeesWhole(it) },
-                                    )
-                                    if (parts.isNotEmpty()) {
-                                        Text(
-                                            parts.joinToString(" · ") + " · from SMS " + shortDate(b.atMillis, zone),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        if (i < state.rows.lastIndex) {
-                            androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 64.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                        }
+        state.pocket?.let { p -> item { PocketCreditCard(p) } }
+        item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Your accounts", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = { editing = MyAccount(id = "a" + System.currentTimeMillis(), name = "") }) {
+                    Icon(Icons.Rounded.Add, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Add account")
+                }
+            }
+        }
+        item {
+            val top = (state.rows.maxOfOrNull { it.monthSpendPaise } ?: 0L).coerceAtLeast(1)
+            Group {
+                lines.forEachIndexed { i, line ->
+                    AccountRow(line, state, zone, top, onOpenAccount, onCheckBalance) {
+                        editing = line.mine ?: MyAccount(
+                            id = if (line.kind == AccountKind.CASH) MyAccounts.CASH_ID else "a" + System.currentTimeMillis(),
+                            name = line.name, kind = line.kind.name, bank = line.bank, last4 = line.last4,
+                        )
+                    }
+                    if (i < lines.lastIndex) {
+                        HorizontalDivider(Modifier.padding(start = 64.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             }
-            item {
-                Text(
-                    "Balances and card limits come from your bank SMS. Each shows the newest one Aagaaru read, with its date.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 32.dp),
-                )
-            }
+        }
+        item {
+            Text(
+                "Balances, card limits and dues come from your bank SMS, each with its date. Figures more than 3 days old are marked. " +
+                    "Check balance opens your SMS app with the bank's balance request typed in; you press Send, and the reply is read here.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 32.dp),
+            )
         }
         item { Spacer(Modifier.height(32.dp)) }
     }
+    editing?.let { a ->
+        AccountEditor(
+            initial = a,
+            canRemove = state.mine.accounts.any { it.id == a.id },
+            onSave = { onSaveAccount(it); editing = null },
+            onRemove = { onRemoveAccount(a.id); editing = null },
+            onDismiss = { editing = null },
+        )
+    }
+}
+
+private val dayMonth = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH)
+
+@Composable
+private fun AccountRow(
+    line: AccountLine,
+    state: AccountsState,
+    zone: ZoneId,
+    top: Long,
+    onOpenAccount: (String) -> Unit,
+    onCheckBalance: (String, String) -> Unit,
+    onEdit: () -> Unit,
+) {
+    val now = System.currentTimeMillis()
+    fun asOf(millis: Long): String = "SMS " + shortDate(millis, zone) + if (now - millis > 3 * 86_400_000L) " · may be old" else ""
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BankBadge(line.bank, line.kind)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(line.name, maxLines = 1)
+                Text(line.kind.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            line.summary?.let { Text(rupeesWhole(it.monthSpendPaise), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Column(Modifier.padding(start = 48.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            line.summary?.let { s ->
+                ShareBar(s.monthSpendPaise.toFloat() / top, bankColor(line.bank).copy(alpha = 0.7f))
+            }
+            val b = line.last4?.let { state.balances[it] }
+            when (line.kind) {
+                AccountKind.CARD -> {
+                    if (b?.availableLimitPaise != null) Fact("Available credit " + rupeesWhole(b.availableLimitPaise) + " · " + asOf(b.atMillis))
+                    line.mine?.limitPaise?.let { Fact("Card limit " + rupeesWhole(it)) }
+                    line.last4?.let { state.cardBills[it] }?.let { bill ->
+                        val due = java.time.LocalDate.ofEpochDay(bill.nextDueEpochDay)
+                        val today = java.time.LocalDate.now(zone).toEpochDay()
+                        val paid = bill.lastPaidAtMillis != null && bill.nextDueEpochDay - today > 5
+                        Fact(
+                            if (paid) "Paid · next due " + dayMonth.format(due)
+                            else "Due " + (bill.amountPaise?.let { rupeesWhole(it) + " " } ?: "") + "by " + dayMonth.format(due),
+                            strong = !paid,
+                        )
+                    }
+                }
+                AccountKind.CASH, AccountKind.WALLET -> {
+                    val held = line.mine?.let { state.inHand[it.id] }
+                    if (held != null) {
+                        Fact(
+                            rupeesWhole(held) + " in hand" + (line.mine?.openingAtMillis?.let { " · counted " + shortDate(it, zone) } ?: "") +
+                                if (line.kind == AccountKind.CASH) ", then ATM and cash spends" else "",
+                        )
+                    } else Fact("Tap Set up to count your " + if (line.kind == AccountKind.CASH) "cash" else "wallet")
+                }
+                else -> if (b?.balancePaise != null) Fact("Available " + rupeesWhole(b.balancePaise) + " · " + asOf(b.atMillis))
+            }
+            line.summary?.let { s -> Fact("${s.count} transactions · last ${shortDate(s.lastMillis, zone)}", muted = true) }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val to = line.mine?.balanceSmsTo
+                if (!to.isNullOrBlank()) {
+                    TextButton(onClick = { onCheckBalance(to, line.mine?.balanceSmsText.orEmpty()) }) { Text("Check balance") }
+                }
+                TextButton(onClick = onEdit) { Text(if (line.mine == null) "Set up" else "Edit") }
+                line.last4?.let { l4 -> TextButton(onClick = { onOpenAccount(l4) }) { Text("Spends") } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Fact(text: String, strong: Boolean = false, muted: Boolean = false) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = when {
+            strong -> aagaaru.outflow
+            muted -> MaterialTheme.colorScheme.onSurfaceVariant
+            else -> MaterialTheme.colorScheme.primary
+        },
+    )
+}
+
+/** ₹ text to paise, or null when empty or not a number. */
+private fun paiseOf(text: String): Long? =
+    text.trim().replace(",", "").ifEmpty { null }?.toBigDecimalOrNull()?.movePointRight(2)?.toLong()
+
+private fun rupeesText(paise: Long?): String =
+    paise?.let { java.math.BigDecimal.valueOf(it).movePointLeft(2).stripTrailingZeros().toPlainString() }.orEmpty()
+
+/** #115 to #117: add or change an account. Only Don's own words and figures; nothing leaves the phone. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AccountEditor(
+    initial: MyAccount,
+    canRemove: Boolean,
+    onSave: (MyAccount) -> Unit,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember { mutableStateOf(initial.name) }
+    var kind by remember { mutableStateOf(initial.accountKind) }
+    var bank by remember { mutableStateOf(initial.bank.orEmpty()) }
+    var last4 by remember { mutableStateOf(initial.last4.orEmpty()) }
+    var limit by remember { mutableStateOf(rupeesText(initial.limitPaise)) }
+    var dueDay by remember { mutableStateOf(initial.dueDay?.toString().orEmpty()) }
+    var opening by remember { mutableStateOf(rupeesText(initial.openingPaise)) }
+    var smsTo by remember { mutableStateOf(initial.balanceSmsTo.orEmpty()) }
+    var smsText by remember { mutableStateOf(initial.balanceSmsText.orEmpty()) }
+    val ok = name.isNotBlank() && (last4.isEmpty() || last4.length == 4)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (canRemove) "Edit account" else "Add account") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it.take(30) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("Type", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AccountKind.entries.forEach { k ->
+                        FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.label) })
+                    }
+                }
+                if (kind != AccountKind.CASH) {
+                    OutlinedTextField(bank, { bank = it.take(30) }, label = { Text("Bank or company") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        last4, { last4 = it.filter(Char::isDigit).take(4) }, label = { Text("Last 4 digits (optional)") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (kind == AccountKind.CARD) {
+                    OutlinedTextField(
+                        limit, { limit = it.take(12) }, label = { Text("Card limit, ₹ (optional)") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        dueDay, { dueDay = it.filter(Char::isDigit).take(2) }, label = { Text("Due day of the month (optional)") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (kind == AccountKind.CASH || kind == AccountKind.WALLET) {
+                    OutlinedTextField(
+                        opening, { opening = it.take(12) }, label = { Text("Amount you have now, ₹") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (kind == AccountKind.CASH) {
+                        Text(
+                            "From now, ATM withdrawals add to it and spends paid in cash take from it.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (kind != AccountKind.CASH && kind != AccountKind.WALLET) {
+                    Text("Balance SMS (optional)", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        "Copy the number and words from your bank's own website. Aagaaru only types them into your SMS app; you press Send.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        smsTo, { smsTo = it.filter { c -> c.isDigit() || c == '+' }.take(15) }, label = { Text("Send to number") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(smsText, { smsText = it.take(40) }, label = { Text("Message words") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                if (canRemove) {
+                    TextButton(onClick = onRemove) { Text("Remove this account", color = aagaaru.outflow) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = ok, onClick = {
+                val isCash = kind == AccountKind.CASH || kind == AccountKind.WALLET
+                val newOpening = if (isCash) paiseOf(opening) else null
+                onSave(
+                    initial.copy(
+                        name = name.trim(),
+                        kind = kind.name,
+                        bank = if (kind == AccountKind.CASH) "Cash" else bank.trim().ifEmpty { null },
+                        last4 = last4.ifEmpty { null },
+                        limitPaise = if (kind == AccountKind.CARD) paiseOf(limit) else null,
+                        dueDay = if (kind == AccountKind.CARD) dueDay.toIntOrNull()?.takeIf { it in 1..31 } else null,
+                        openingPaise = newOpening,
+                        openingAtMillis = if (newOpening == null) null
+                        else if (newOpening == initial.openingPaise) initial.openingAtMillis ?: System.currentTimeMillis()
+                        else System.currentTimeMillis(),
+                        balanceSmsTo = smsTo.ifEmpty { null },
+                        balanceSmsText = smsText.trim().ifEmpty { null },
+                    ),
+                )
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /**
@@ -179,6 +414,14 @@ fun PocketCreditCard(p: com.inbakumar.finance.core.accounts.PocketCredit.Result)
             }
             p.reasons.forEach { line ->
                 Text("• $line", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // #112: the score is plain rules; Don can read every one of them.
+            var how by remember { mutableStateOf(false) }
+            TextButton(onClick = { how = !how }) { Text(if (how) "Hide how the score works" else "How the score works") }
+            if (how) {
+                com.inbakumar.finance.core.accounts.PocketCredit.RULES.forEach {
+                    Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }

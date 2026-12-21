@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -261,10 +262,23 @@ fun MoneyInScreen(
     onMonth: (YearMonth) -> Unit,
     onOpen: (TransactionEntity) -> Unit,
     modifier: Modifier = Modifier,
+    /** #110: the day Don's month starts, shown here with a link to change it. */
+    monthStartDay: Int = 1,
+    onChangeMonthStart: () -> Unit = {},
 ) {
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("money-in")) {
         item { LargeTitle(stringResource(R.string.money_in_title)) }
         item { MonthSwitcher(state.month, onMonth) }
+        item {
+            val range = com.inbakumar.finance.core.period.FinMonth.rangeLabel(state.month, monthStartDay)
+            Text(
+                (if (range != null) "Your month: $range" else "Your month runs 1st to last day") + " · Change",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onChangeMonthStart).heightIn(min = Space.minTouch)
+                    .padding(horizontal = 20.dp).wrapContentHeight(),
+            )
+        }
         item {
             Group {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

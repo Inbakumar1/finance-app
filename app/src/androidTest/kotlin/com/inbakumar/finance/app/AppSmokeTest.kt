@@ -88,7 +88,7 @@ class AppSmokeTest {
         menu("Categories")
         waitFor("Categories appear here")
         menu("Accounts")
-        waitFor("Accounts appear here")
+        waitFor("Add account")
         menu("Bank SMS")
         waitFor("Add spends from bank SMS")
         menu("Best card to use")

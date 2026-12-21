@@ -200,6 +200,17 @@ interface TransactionDao {
     )
     suspend fun history(spendKinds: List<String>, fromMillis: Long, limit: Int): List<HistoryRow>
 
+    /** #116: cash taken out at ATMs since [fromMillis]. */
+    @Query("SELECT COALESCE(SUM(amountPaise), 0) FROM transactions WHERE excluded = 0 AND kind = :atmKind AND timeMillis >= :fromMillis")
+    suspend fun withdrawnSince(atmKind: String, fromMillis: Long): Long
+
+    /** #116: spends paid in cash since [fromMillis]. */
+    @Query(
+        "SELECT COALESCE(SUM(amountPaise), 0) FROM transactions WHERE excluded = 0 AND kind IN (:spendKinds) " +
+            "AND LOWER(TRIM(bank)) = 'cash' AND timeMillis >= :fromMillis",
+    )
+    suspend fun cashSpentSince(spendKinds: List<String>, fromMillis: Long): Long
+
     /** Every entry's id, shop and note, for the one-time shop name clean-up (#97). */
     @Query("SELECT id, merchant, note FROM transactions WHERE merchant IS NOT NULL")
     suspend fun shopFields(): List<ShopField>

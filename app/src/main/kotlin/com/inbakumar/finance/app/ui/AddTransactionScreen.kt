@@ -184,7 +184,7 @@ fun AddTransactionScreen(
                             Modifier.fillMaxWidth().clickable { accountOpen = true }.heightIn(min = Space.minTouch),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            IconTile(accountIcon(account.bank, account.last4), MaterialTheme.colorScheme.primary, 28.dp)
+                            BankBadge(account.bank, guessKind(account.bank, account.last4), 28.dp)
                             Spacer(Modifier.width(10.dp))
                             Text(account.label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Icon(Icons.Rounded.ExpandMore, contentDescription = "Pick account")
@@ -193,7 +193,7 @@ fun AddTransactionScreen(
                             accounts.forEachIndexed { i, a ->
                                 DropdownMenuItem(
                                     text = { Text(a.label) },
-                                    leadingIcon = { IconTile(accountIcon(a.bank, a.last4), MaterialTheme.colorScheme.primary, 28.dp) },
+                                    leadingIcon = { BankBadge(a.bank, guessKind(a.bank, a.last4), 28.dp) },
                                     onClick = { accountIndex = i; accountOpen = false },
                                 )
                             }

@@ -1324,6 +1324,33 @@ class FinanceRepository(
         com.inbakumar.finance.core.rewards.RewardRuleLoader.catalogue()
     }
 
+    // ---- #115 to #117: accounts Don sets up himself, sealed on the phone ----
+
+    private val myAccountsFile get() = java.io.File(context.filesDir, "my-accounts.json")
+
+    fun myAccounts(): com.inbakumar.finance.core.accounts.MyAccounts =
+        com.inbakumar.finance.core.accounts.MyAccounts.fromJson(SealedText.read(myAccountsFile))
+
+    suspend fun saveMyAccount(a: com.inbakumar.finance.core.accounts.MyAccount) = withContext(Dispatchers.IO) {
+        SealedText.write(myAccountsFile, com.inbakumar.finance.core.accounts.MyAccounts.toJson(myAccounts().put(a)))
+    }
+
+    suspend fun removeMyAccount(id: String) = withContext(Dispatchers.IO) {
+        SealedText.write(myAccountsFile, com.inbakumar.finance.core.accounts.MyAccounts.toJson(myAccounts().remove(id)))
+    }
+
+    /** #116: cash in hand: the amount Don counted, plus ATM withdrawals and less cash spends since. */
+    suspend fun cashInHand(a: com.inbakumar.finance.core.accounts.MyAccount): Long? = withContext(Dispatchers.IO) {
+        val opening = a.openingPaise ?: return@withContext null
+        val since = a.openingAtMillis ?: return@withContext opening
+        val t = database().transactions()
+        com.inbakumar.finance.core.accounts.CashWallet.balance(
+            opening,
+            if (a.accountKind == com.inbakumar.finance.core.accounts.AccountKind.CASH) t.withdrawnSince(TxnKind.ATM.name, since) else 0L,
+            if (a.accountKind == com.inbakumar.finance.core.accounts.AccountKind.CASH) t.cashSpentSince(SPEND_KINDS, since) else 0L,
+        )
+    }
+
     private val myCardsFile get() = java.io.File(context.filesDir, "my-cards.json")
 
     /** The cards the user picked by name or typed in, kept on this phone. */

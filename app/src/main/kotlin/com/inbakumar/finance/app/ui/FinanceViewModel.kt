@@ -312,6 +312,21 @@ data class AccountsState(
     val pocket: com.inbakumar.finance.core.accounts.PocketCredit.Result? = null,
     /** Last 4 digits of the accounts that are credit cards. */
     val cards: Set<String> = emptySet(),
+    /** Accounts Don set up or changed himself (#115 to #117). */
+    val mine: com.inbakumar.finance.core.accounts.MyAccounts = com.inbakumar.finance.core.accounts.MyAccounts(),
+    /** Card bills by last 4 digits, for each card's due (#113). */
+    val cardBills: Map<String, com.inbakumar.finance.app.data.BillEntity> = emptyMap(),
+    /** Cash and wallet amounts by account id (#116). */
+    val inHand: Map<String, Long> = emptyMap(),
+)
+
+/** The five inputs of the Accounts screen, gathered before the work that needs suspending. */
+data class AccountsInputs(
+    val rows: List<AccountSummary>,
+    val balances: List<com.inbakumar.finance.app.data.AccountBalanceEntity>,
+    val links: List<com.inbakumar.finance.app.data.CardLinkEntity>,
+    val bills: List<com.inbakumar.finance.app.data.BillEntity>,
+    val inOut: Pair<Long, Long>,
 )
 
 /** Bank SMS reading: whether it's allowed, what it has done, and SMS it couldn't read. */
@@ -613,6 +628,9 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     private val _notice = MutableStateFlow<String?>(null)
     val notice: StateFlow<String?> = _notice.asStateFlow()
     fun noticeShown() { _notice.value = null }
+
+    /** A short line for the snackbar. */
+    fun notice(text: String) { _notice.value = text }
 
     private data class HomeParts(
         val count: Int,
@@ -988,34 +1006,85 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     /** One entry by id, for the editor a question opens. */
     suspend fun transactionById(id: Long): TransactionEntity? = repository.transaction(id)
 
-    val accounts: StateFlow<AccountsState> = dbFlow
-        .flatMapLatest { db ->
-            if (db == null) flowOf(AccountsState()) else combine(
-                db.transactions().accounts(SPEND_KINDS, monthRange(Instant.now(), repository.zone).first, activeSince()),
-                db.extras().balances(),
-                db.extras().cardLinks(),
-            ) { rows, balanceRows, links ->
-                val balances = balanceRows.associateBy { it.last4 }
-                val linked = links.mapNotNull { it.last4 }.toSet()
-                fun isCard(a: AccountSummary): Boolean {
-                    val l4 = a.accountLast4?.takeLast(4)
-                    return com.inbakumar.finance.core.accounts.PocketCredit.looksLikeCard(
-                        a.bank, l4?.let { balances[it]?.availableLimitPaise } != null, l4 != null && l4 in linked,
-                    )
-                }
-                val cards = rows.filter(::isCard).mapNotNull { it.accountLast4?.takeLast(4) }.toSet()
-                val savings = balances.values.filter { it.last4 !in cards && it.balancePaise != null }
-                    .takeIf { it.isNotEmpty() }?.sumOf { it.balancePaise ?: 0L }
-                val room = balances.values.filter { it.availableLimitPaise != null }
-                    .takeIf { it.isNotEmpty() }?.sumOf { it.availableLimitPaise ?: 0L }
-                val pocket = if (rows.isEmpty()) null else com.inbakumar.finance.core.accounts.PocketCredit.of(
-                    rows.map { com.inbakumar.finance.core.accounts.PocketCredit.Spend(it.monthSpendPaise, isCard(it)) }, savings, room,
-                )
-                AccountsState(rows, balances, pocket, cards)
+    private val myAccounts = MutableStateFlow(com.inbakumar.finance.core.accounts.MyAccounts())
+
+    val accounts: StateFlow<AccountsState> = combine(dbFlow, myAccounts) { db, mine -> db to mine }
+        .flatMapLatest { (db, mine) ->
+            if (db == null) flowOf(AccountsState(mine = mine)) else {
+                val (from, to) = monthRange(Instant.now(), repository.zone)
+                val money = combine(
+                    db.transactions().moneyBetween(MONEY_IN_KINDS, from, to),
+                    db.transactions().spendBetween(SPEND_KINDS, from, to),
+                ) { inn, out -> (inn.totalPaise ?: 0L) to (out.totalPaise ?: 0L) }
+                combine(
+                    db.transactions().accounts(SPEND_KINDS, from, activeSince()),
+                    db.extras().balances(),
+                    db.extras().cardLinks(),
+                    db.bills().all(),
+                    money,
+                ) { rows, balanceRows, links, bills, inOut -> AccountsInputs(rows, balanceRows, links, bills, inOut) }
+                    .mapLatest { (rows, balanceRows, links, bills, inOut) ->
+                        val balances = balanceRows.associateBy { it.last4 }
+                        val linked = links.mapNotNull { it.last4 }.toSet()
+                        fun isCard(a: AccountSummary): Boolean {
+                            val l4 = a.accountLast4?.takeLast(4)
+                            mine.find(a.bank, l4)?.let { return it.accountKind == com.inbakumar.finance.core.accounts.AccountKind.CARD }
+                            return com.inbakumar.finance.core.accounts.PocketCredit.looksLikeCard(
+                                a.bank, l4?.let { balances[it]?.availableLimitPaise } != null, l4 != null && l4 in linked,
+                            )
+                        }
+                        val cards = (rows.filter(::isCard).mapNotNull { it.accountLast4?.takeLast(4) } +
+                            mine.accounts.filter { it.accountKind == com.inbakumar.finance.core.accounts.AccountKind.CARD }
+                                .mapNotNull { it.last4?.takeLast(4) }).toSet()
+                        val savings = balances.values.filter { it.last4 !in cards && it.balancePaise != null }
+                            .takeIf { it.isNotEmpty() }?.sumOf { it.balancePaise ?: 0L }
+                        val room = balances.values.filter { it.availableLimitPaise != null }
+                            .takeIf { it.isNotEmpty() }?.sumOf { it.availableLimitPaise ?: 0L }
+                        val limits = mine.accounts.filter { it.accountKind == com.inbakumar.finance.core.accounts.AccountKind.CARD && it.limitPaise != null }
+                            .takeIf { it.isNotEmpty() }?.sumOf { it.limitPaise ?: 0L }
+                        val cardBills = bills.filter { it.active && it.accountLast4 != null && it.accountLast4.takeLast(4) in cards }
+                            .associateBy { it.accountLast4!!.takeLast(4) }
+                        val today = LocalDate.now(repository.zone).toEpochDay()
+                        val dues = cardBills.values.filter { b -> !(b.lastPaidAtMillis != null && b.nextDueEpochDay - today > 5) }
+                            .mapNotNull { it.amountPaise }.takeIf { it.isNotEmpty() }?.sum()
+                        val pocket = if (rows.isEmpty()) null else com.inbakumar.finance.core.accounts.PocketCredit.of(
+                            rows.map { com.inbakumar.finance.core.accounts.PocketCredit.Spend(it.monthSpendPaise, isCard(it)) }, savings, room,
+                            cardLimitPaise = limits, cardDuePaise = dues,
+                            moneyInPaise = inOut.first.takeIf { it > 0 }, spentPaise = inOut.second,
+                        )
+                        val inHand = mine.accounts.mapNotNull { a ->
+                            runCatching { repository.cashInHand(a) }.getOrNull()?.let { a.id to it }
+                        }.toMap()
+                        AccountsState(rows, balances, pocket, cards, mine, cardBills, inHand)
+                    }
             }
         }
         .orOnError(AccountsState(), "Accounts screen")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountsState())
+
+    /** Reads Don's own account list (#115 to #117); called when Accounts opens. */
+    fun loadMyAccounts() {
+        viewModelScope.launch {
+            runCatching { repository.myAccounts() }.onSuccess { myAccounts.value = it }
+                .onFailure { if (it is CancellationException) throw it; crashLog.record("Accounts not loaded", it) }
+        }
+    }
+
+    fun saveMyAccount(a: com.inbakumar.finance.core.accounts.MyAccount) {
+        viewModelScope.launch {
+            runCatching { repository.saveMyAccount(a); repository.myAccounts() }
+                .onSuccess { myAccounts.value = it; _notice.value = "${a.name} saved" }
+                .onFailure { if (it is CancellationException) throw it; crashLog.record("Account not saved", it); _notice.value = "Couldn't save the account." }
+        }
+    }
+
+    fun removeMyAccount(id: String) {
+        viewModelScope.launch {
+            runCatching { repository.removeMyAccount(id); repository.myAccounts() }
+                .onSuccess { myAccounts.value = it }
+                .onFailure { if (it is CancellationException) throw it; crashLog.record("Account not removed", it) }
+        }
+    }
 
     fun setCategory(transactionId: Long, category: String) = dataWork("Category changed") {
         repository.setTransactionCategory(transactionId, category)

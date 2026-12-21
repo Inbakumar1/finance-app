@@ -526,6 +526,16 @@ private fun MainContent(
         go(Route.TRANSACTIONS)
     }
 
+    // #113: opens the SMS app with the bank's balance request typed in; Don presses Send himself.
+    val checkBalance: (String, String) -> Unit = { to, text ->
+        runCatching {
+            context.startActivity(
+                android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + android.net.Uri.encode(to)))
+                    .putExtra("sms_body", text),
+            )
+        }.onFailure { vm.notice("No SMS app could open the balance request.") }
+    }
+
     // Before Android asks for SMS access, say plainly what is read and what isn't (A7).
     var smsNote by remember { mutableStateOf(false) }
     val askSms: () -> Unit = { smsNote = true }
@@ -620,6 +630,7 @@ private fun MainContent(
             Route.BEST_CARD -> vm.openBestCard()
             Route.SUBSCRIPTIONS -> vm.loadSubscriptions()
             Route.ADD -> { vm.loadTagNotes(); vm.loadHistory() }
+            Route.ACCOUNTS, Route.CARDS -> vm.loadMyAccounts()
             Route.COMPARE -> vm.loadComparison()
             Route.SUMMARY, Route.MY_AI -> vm.loadSummaries()
             else -> {}
@@ -848,6 +859,7 @@ private fun MainContent(
                 )
                 Route.ACCOUNTS -> AccountsScreen(
                     accounts, zone, modifier = m,
+                    onSaveAccount = vm::saveMyAccount, onRemoveAccount = vm::removeMyAccount, onCheckBalance = checkBalance,
                     onOpenAccount = { last4 ->
                         vm.setQuery("")
                         vm.setSearchFilters(SearchFilters(last4 = last4))
@@ -970,6 +982,7 @@ private fun MainContent(
                     }
                     AccountsScreen(
                         accounts, zone, modifier = Modifier.weight(1f),
+                        onSaveAccount = vm::saveMyAccount, onRemoveAccount = vm::removeMyAccount, onCheckBalance = checkBalance,
                         onOpenAccount = { last4 ->
                             vm.setQuery("")
                             vm.setSearchFilters(SearchFilters(last4 = last4))
@@ -1019,6 +1032,7 @@ private fun MainContent(
                 )
                 Route.MONEY_IN -> MoneyInScreen(
                     state = moneyIn, zone = zone, onMonth = vm::setMoneyInMonth, onOpen = { openTransaction = it }, modifier = m,
+                    monthStartDay = settings.monthStartDay, onChangeMonthStart = { go(Route.SETTINGS) },
                 )
                 Route.MY_AI -> MyAiScreen(
                     state = myAi,

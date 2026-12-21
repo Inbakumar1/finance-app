@@ -32,10 +32,35 @@ object PocketCredit {
     /** Above this share of the card limit, card use starts to cost score (lenders watch 30%). */
     const val SAFE_CARD_USE = 30
 
-    fun of(spends: List<Spend>, savingsPaise: Long?, cardRoomPaise: Long?): Result {
+    /** How the score works, in plain words, for the screen (#112). */
+    val RULES = listOf(
+        "Starts at 100.",
+        "Cards over $SAFE_CARD_USE% used: up to 50 off. Used is worked out from your card limits and the latest SMS when you entered limits, otherwise from this month's card spend.",
+        "Card dues (or, without dues, this month's card spend) more than your savings: 30 off.",
+        "Spent more than came in this month: 20 off.",
+        "90% or more of spending on cards: 10 off.",
+        "75 and up is Balanced, 50 to 74 Watch, under 50 Stretched.",
+    )
+
+    /**
+     * [cardLimitPaise] is the sum of the limits Don entered (#113); with it and [cardRoomPaise] the
+     * real amount used is known. [cardDuePaise] is from statement SMS. [moneyInPaise] and
+     * [spentPaise] are this month's. Each extra figure is optional; without it the older estimate holds.
+     */
+    fun of(
+        spends: List<Spend>,
+        savingsPaise: Long?,
+        cardRoomPaise: Long?,
+        cardLimitPaise: Long? = null,
+        cardDuePaise: Long? = null,
+        moneyInPaise: Long? = null,
+        spentPaise: Long? = null,
+    ): Result {
         val pocket = spends.filter { !it.isCard }.sumOf { it.amountPaise }
         val credit = spends.filter { it.isCard }.sumOf { it.amountPaise }
-        val use = cardRoomPaise?.let { room ->
+        val use = if (cardLimitPaise != null && cardLimitPaise > 0 && cardRoomPaise != null) {
+            (((cardLimitPaise - cardRoomPaise).coerceAtLeast(0) * 100) / cardLimitPaise).toInt()
+        } else cardRoomPaise?.let { room ->
             val limit = room + credit
             if (limit > 0) ((credit * 100) / limit).toInt() else null
         }
@@ -45,9 +70,18 @@ object PocketCredit {
             score -= (use - SAFE_CARD_USE).coerceAtMost(50)
             reasons += "Cards are about $use% used; under $SAFE_CARD_USE% is healthy."
         }
-        if (savingsPaise != null && credit > savingsPaise) {
+        if (savingsPaise != null && cardDuePaise != null) {
+            if (cardDuePaise > savingsPaise) {
+                score -= 30
+                reasons += "Card dues are more than your savings balance."
+            }
+        } else if (savingsPaise != null && credit > savingsPaise) {
             score -= 30
             reasons += "This month's card spend is more than your savings balance."
+        }
+        if (moneyInPaise != null && spentPaise != null && moneyInPaise > 0 && spentPaise > moneyInPaise) {
+            score -= 20
+            reasons += "You spent more than came in this month."
         }
         val total = pocket + credit
         if (total > 0) {

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.CreditCard
@@ -94,6 +95,57 @@ fun IconTile(icon: ImageVector, tint: Color, size: Dp = 36.dp) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size * 0.56f))
     }
 }
+
+/** #108: one steady colour per bank, so each account is known at a glance everywhere. */
+private val bankPalette = listOf(
+    Color(0xFF1F6F78), Color(0xFFB4532A), Color(0xFF2F6FDB), Color(0xFF7A4FB5),
+    Color(0xFF2E7D4F), Color(0xFFC2185B), Color(0xFF8D6E00), Color(0xFF00838F),
+)
+
+fun bankColor(bank: String?): Color {
+    val key = bank?.trim()?.lowercase()?.ifEmpty { null } ?: return Color(0xFF607D8B)
+    if (key == "cash") return Color(0xFF2E7D4F)
+    return bankPalette[Math.floorMod(key.hashCode(), bankPalette.size)]
+}
+
+/**
+ * #108, #114: an account's badge: the bank's colour with its first letter; the shape tells the
+ * kind (round for savings, a card shape for credit cards); cash and wallets get their own icon.
+ */
+@Composable
+fun BankBadge(bank: String?, kind: com.inbakumar.finance.core.accounts.AccountKind, size: Dp = 36.dp) {
+    val color = bankColor(bank)
+    val shape = when (kind) {
+        com.inbakumar.finance.core.accounts.AccountKind.SAVINGS, com.inbakumar.finance.core.accounts.AccountKind.CURRENT -> CircleShape
+        else -> RoundedCornerShape(size * 0.22f)
+    }
+    Box(Modifier.size(size).background(color, shape), contentAlignment = Alignment.Center) {
+        when (kind) {
+            com.inbakumar.finance.core.accounts.AccountKind.CASH ->
+                Icon(Icons.Rounded.Payments, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.56f))
+            com.inbakumar.finance.core.accounts.AccountKind.WALLET ->
+                Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.56f))
+            else -> Text(
+                (bank?.trim()?.firstOrNull { it.isLetterOrDigit() } ?: '?').uppercaseChar().toString(),
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        if (kind == com.inbakumar.finance.core.accounts.AccountKind.CARD) {
+            Icon(
+                Icons.Rounded.CreditCard, contentDescription = null, tint = Color.White,
+                modifier = Modifier.align(Alignment.BottomEnd).size(size * 0.36f),
+            )
+        }
+    }
+}
+
+/** A kind for an account seen in SMS or picked in Add (#108). */
+fun guessKind(bank: String?, last4: String?, cards: Set<String> = emptySet()): com.inbakumar.finance.core.accounts.AccountKind =
+    com.inbakumar.finance.core.accounts.MyAccounts.guessKind(
+        bank, (last4 != null && last4.takeLast(4) in cards) || bank?.contains("card", ignoreCase = true) == true,
+    )
 
 /** A small coloured dot with a label and figure, for chart legends. */
 @Composable
