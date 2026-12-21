@@ -225,7 +225,7 @@ private fun ColumnPick(label: String, header: List<String>, picked: Int?, onPick
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, modifier = Modifier.weight(1f))
         Box {
-            TextButton(onClick = { open = true }) { Text(picked?.let { header.getOrNull(it) }?.ifBlank { "Column ${it + 1}" } ?: "None") }
+            TextButton(onClick = { open = true }) { Text(picked?.let { i -> header.getOrNull(i)?.ifBlank { "Column ${i + 1}" } } ?: "None") }
             androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 androidx.compose.material3.DropdownMenuItem(text = { Text("None") }, onClick = { onPick(null); open = false })
                 header.forEachIndexed { i, h ->
