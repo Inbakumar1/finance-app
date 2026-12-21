@@ -74,22 +74,6 @@ fun ImportScreen(
             }
         }
 
-        item {
-            Group {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Bank statement or app export (CSV)", fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Any CSV with a date, an amount and a description. You check which column is which before anything is added. " +
-                            "Entries already here are skipped.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    androidx.compose.material3.OutlinedButton(onClick = onPickStatement, enabled = statement?.working != true) {
-                        Text("Choose CSV file")
-                    }
-                }
-            }
-        }
-        if (statement != null) item { StatementMapper(statement, onMapping, onImportStatement, onCancelStatement) }
 
         when (importUi) {
             ImportUi.Idle -> Unit
@@ -135,6 +119,23 @@ fun ImportScreen(
                 }
             }
         }
+        // After the backup results, so a finished import shows its figures first.
+        item {
+            Group {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Bank statement or app export (CSV)", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Any CSV with a date, an amount and a description. You check which column is which before anything is added. " +
+                            "Entries already here are skipped.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    androidx.compose.material3.OutlinedButton(onClick = onPickStatement, enabled = statement?.working != true) {
+                        Text("Choose CSV file")
+                    }
+                }
+            }
+        }
+        if (statement != null) item { StatementMapper(statement, onMapping, onImportStatement, onCancelStatement) }
     }
 
     if (confirmReplace) {

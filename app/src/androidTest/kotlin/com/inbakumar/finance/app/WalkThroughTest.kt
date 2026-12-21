@@ -77,7 +77,7 @@ class WalkThroughTest {
 
     @Test
     fun picturesOfEveryScreen() {
-        compose.waitUntil(60_000) { has("View charts") }
+        compose.waitUntil(120_000) { has("Aagaaru") && !has("Opening your data") && !has("Welcome to Aagaaru") }
         shot("home")
         listOf(
             "Expenses", "Transactions", "Money in", "Budgets", "Bills", "Accounts", "Best card to use", "Subscriptions",

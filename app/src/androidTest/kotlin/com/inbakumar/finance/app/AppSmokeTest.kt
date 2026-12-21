@@ -93,7 +93,11 @@ class AppSmokeTest {
         waitFor("Shop name")
         // No card rules on a fresh install: the page asks for the rules file, below the fold on a small screen.
         val page = hasScrollToIndexAction() and hasAnyDescendant(hasText("Shop name (optional)"))
-        compose.waitUntil(15_000) { runCatching { compose.onNode(page).performScrollToNode(hasText("Choose card rules file")) }.isSuccess }
+        try {
+            compose.waitUntil(15_000) { runCatching { compose.onNode(page).performScrollToNode(hasText("Choose card rules file")) }.isSuccess }
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError("\"Choose card rules file\" never showed. Screen was:\n" + compose.onRoot().printToString(), e)
+        }
         menu("Subscriptions")
         waitFor("No subscriptions found yet")
         menu("Settings")
