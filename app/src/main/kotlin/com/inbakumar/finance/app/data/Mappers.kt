@@ -136,8 +136,22 @@ fun linkDuplicatePairs(
  */
 fun spendKey(t: TransactionEntity): String = listOf(
     t.timeMillis, t.amountPaise, t.kind, t.bank.orEmpty().trim().uppercase(), t.accountLast4.orEmpty(),
-    t.merchant.orEmpty().trim().lowercase(), t.referenceNo.orEmpty().trim(),
+    shopKeyPart(t.merchant), t.referenceNo.orEmpty().trim(),
 ).joinToString("|")
+
+/**
+ * The shop part of a [spendKey]: the tidied name (#97), lower case, so a key made before 0.10.0's
+ * name clean-up and one made after it agree once [tidySpendKey] has rewritten the old one.
+ */
+fun shopKeyPart(merchant: String?): String =
+    com.inbakumar.finance.core.names.ShopName.tidy(merchant)?.trim()?.lowercase().orEmpty()
+
+/** Rewrites a key saved before 0.10.0 with the tidied shop part; other keys come back unchanged. */
+fun tidySpendKey(key: String): String {
+    val parts = key.split("|")
+    if (parts.size != 7) return key
+    return parts.toMutableList().also { it[5] = shopKeyPart(parts[5]) }.joinToString("|")
+}
 
 fun pairKey(first: TransactionEntity, second: TransactionEntity): String = spendKey(first) + "#" + spendKey(second)
 

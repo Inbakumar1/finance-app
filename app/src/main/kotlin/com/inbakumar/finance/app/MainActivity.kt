@@ -416,7 +416,7 @@ private fun CrashReportDialog(report: String, onCopy: () -> Unit, onLater: () ->
 
 /** Where the app can go. Home is always at the bottom of the back stack. */
 private enum class Route(val menuLabel: String?) {
-    HOME("Home"), EXPENSES("Expenses"), TRANSACTIONS("Transactions"), MONEY_IN("Money in"), BUDGETS("Budgets"), BILLS("Bills"),
+    HOME("Home"), EXPENSES("Expenses"), TRANSACTIONS("Spends"), MONEY_IN("Money in"), BUDGETS("Budgets"), BILLS("Bills"),
     ACCOUNTS("Accounts"), BEST_CARD("Best card to use"), SUBSCRIPTIONS("Subscriptions"), SUMMARY("Summary"),
     REPORT("Monthly report"), CATEGORIES("Categories"), REVIEW("Review duplicates"), COMPARE("Compare with another app"), SMS("Bank SMS"),
     MY_AI("My AI"), IMPORT("Import backup"), SETUP("Setup checklist"), SETTINGS("Settings"), HELP("Help"),
@@ -655,7 +655,8 @@ private fun MainContent(
                         }
                     },
                     navigationIcon = {
-                        if (route == Route.HOME) {
+                        // E10: every bottom tab opens the menu from the same top-left place as Home.
+                        if (TABS.any { it.first == route }) {
                             IconButton(onClick = { scope.launch { drawer.open() } }) {
                                 Icon(Icons.Rounded.Menu, contentDescription = "Open menu")
                             }
@@ -674,11 +675,12 @@ private fun MainContent(
                         if (route == Route.HOME || route == Route.EXPENSES) {
                             IconButton(onClick = { go(Route.TRANSACTIONS) }) { Icon(Icons.Rounded.Search, contentDescription = "Search transactions") }
                         }
-                        // On Transactions the + sits up here, so it never covers a row's amount (#75).
-                        if (route == Route.TRANSACTIONS && home.transactionCount > 0) {
+                        // E7: the + sits up here on every screen that adds a spend, so it never covers a
+                        // row's amount or a question's buttons, as in iPhone apps.
+                        if (route in setOf(Route.HOME, Route.EXPENSES, Route.CATEGORY, Route.TRANSACTIONS) && home.transactionCount > 0) {
                             IconButton(onClick = { go(Route.ADD) }) { Icon(Icons.Rounded.Add, contentDescription = "Add a spend") }
                         }
-                        if (route != Route.HOME) {
+                        if (TABS.none { it.first == route }) {
                             IconButton(onClick = { scope.launch { drawer.open() } }) {
                                 Icon(Icons.Rounded.Menu, contentDescription = "Open menu")
                             }
@@ -699,16 +701,6 @@ private fun MainContent(
                             )
                         }
                     }
-                }
-            },
-            floatingActionButton = {
-                val showAdd = route in setOf(Route.HOME, Route.EXPENSES, Route.CATEGORY) && home.transactionCount > 0
-                AnimatedVisibility(visible = showAdd && fabVisible.value, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
-                    FloatingActionButton(
-                        onClick = { go(Route.ADD) },
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ) { Icon(Icons.Rounded.Add, contentDescription = "Add a spend") }
                 }
             },
         ) { padding ->
@@ -1055,7 +1047,7 @@ private fun MainContent(
             t = t,
             zone = zone,
             original = original,
-            onSave = { amount, merchant, time, kind -> vm.editTransaction(t, amount, merchant, time, kind); editingTransaction = null },
+            onSave = { amount, merchant, time, kind, renameAll -> vm.editTransaction(t, amount, merchant, time, kind, renameAll); editingTransaction = null },
             onDismiss = { editingTransaction = null },
         )
     }

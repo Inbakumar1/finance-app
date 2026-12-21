@@ -55,7 +55,7 @@ fun ImportScreen(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item { LargeTitle("Import") }
+        item { LargeTitle("Import backup") }
         item {
             Group {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

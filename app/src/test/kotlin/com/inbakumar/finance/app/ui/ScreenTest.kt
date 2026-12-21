@@ -308,7 +308,7 @@ class ScreenTest {
     @Test fun meterAddsUp() {
         compose.setContent { FinanceTheme { AagaaruMeter(94_260_40, 81_823_49) } }
         compose.onNodeWithText("₹12,437").assertExists()
-        compose.onNodeWithText("Spent 87% of money in").assertExists()
+        compose.onNodeWithText("Spent 87% of money in · the line is 100%").assertExists()
     }
 
     @Config(qualifiers = "+night")

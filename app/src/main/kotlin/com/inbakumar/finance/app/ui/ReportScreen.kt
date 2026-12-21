@@ -47,7 +47,15 @@ fun ReportScreen(
     LaunchedEffect(Unit) { if (hasTransactions) onOpen() }
 
     LazyColumn(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { LargeTitle("What went wrong") }
+        item { LargeTitle("Monthly report") }
+        item {
+            Text(
+                "What went wrong this month",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+        }
         if (!hasTransactions) {
             item { Note("Start from your bank SMS or import your backup file, and this will explain each month's spending.") }
             return@LazyColumn

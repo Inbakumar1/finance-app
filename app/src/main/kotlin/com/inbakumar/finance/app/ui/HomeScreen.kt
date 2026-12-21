@@ -2,6 +2,9 @@ package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -98,6 +101,7 @@ fun HomeScreen(
             else -> {
                 if (questions.isNotEmpty()) item { QuestionsCard(questions, onAnswer) }
                 if (state.moneyInPaise > 0 || state.monthSpendPaise > 0) item { MeterCard(state, onMoneyIn) }
+                state.safe?.let { safe -> item { SafeCard(state, safe, onViewBills) } }
                 item { ExpensesCard(state, onViewCharts, onExpensesMonth) }
                 state.split?.let { split -> if (split.totalPaise > 0) item { SplitCard(split, onClassify, state.refundsPaise) } }
                 if (state.insights.isNotEmpty()) item { InsightsCard(state.insights, onInsight) }
@@ -192,7 +196,7 @@ private fun MeterCard(state: HomeState, onMoneyIn: (() -> Unit)?) {
         "Aagaaru meter", trailing = monthName(state),
         action = if (onMoneyIn != null) "See money in" else null, onAction = { onMoneyIn?.invoke() },
     ) {
-        AagaaruMeter(state.moneyInPaise, state.monthSpendPaise, Modifier.padding(top = 4.dp))
+        AagaaruMeter(state.moneyInPaise, state.monthSpendPaise, Modifier.padding(top = 4.dp), weeks = state.weeks)
         if (state.moneyInPaise == 0L) {
             Text(
                 "No money in recorded this month yet. Salary and refunds show here once a bank SMS or import has them.",
@@ -202,6 +206,67 @@ private fun MeterCard(state: HomeState, onMoneyIn: (() -> Unit)?) {
             )
         }
         KuralLine(Modifier.padding(top = 4.dp, bottom = 14.dp))
+    }
+}
+
+/**
+ * C1 (0.10.0): one number for the month, what can still be spent after the bills still due, with
+ * the month-end forecast and a small calendar of the bills left this month.
+ */
+@Composable
+private fun SafeCard(state: HomeState, safe: com.inbakumar.finance.core.insights.SafeToSpend.Result, onViewBills: () -> Unit) {
+    val over = safe.safePaise < 0
+    HomeCard("Safe to spend", trailing = "${safe.daysLeft} days left", action = "View bills", onAction = onViewBills) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                if (over) "${rupeesWhole(-safe.safePaise)} over" else rupeesWhole(safe.safePaise),
+                style = MaterialTheme.typography.headlineMedium,
+                color = if (over) aagaaru.outflow else aagaaru.good,
+            )
+            Text(
+                if (over) {
+                    "Spending and the bills still due are past " + (if (safe.fromBudget) "your monthly budget." else "this month's money in.")
+                } else {
+                    "About ${rupeesWhole(safe.perDayPaise)} a day. " +
+                        (if (safe.fromBudget) "From your monthly budget, as no money in is recorded yet" else "From money in") +
+                        (if (safe.billsDuePaise > 0) ", after ${rupeesWhole(safe.billsDuePaise)} of bills still due." else ".")
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            safe.forecastSpentPaise?.let { f ->
+                val ahead = f + safe.billsDuePaise - safe.basePaise
+                Text(
+                    "At this pace the month ends near ${rupeesWhole(f)} spent" +
+                        (if (ahead > 0) ", ${rupeesWhole(ahead)} more than " + (if (safe.fromBudget) "your budget." else "money in.") else ", within " + (if (safe.fromBudget) "your budget." else "money in.")),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (ahead > 0) aagaaru.outflow else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (state.monthBills.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                state.monthBills.forEach { b ->
+                    val due = java.time.LocalDate.ofEpochDay(b.nextDueEpochDay)
+                    Column(
+                        Modifier.background(MaterialTheme.colorScheme.surfaceVariant, androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                            .clickable(onClick = onViewBills).padding(horizontal = 12.dp, vertical = 8.dp)
+                            .semantics(mergeDescendants = true) {},
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(due.dayOfMonth.toString(), style = MaterialTheme.typography.titleMedium)
+                        Text(due.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH), style = MaterialTheme.typography.labelSmall)
+                        Text(b.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 96.dp))
+                        b.amountPaise?.let { Text(rupeesWhole(it), style = MaterialTheme.typography.labelSmall, color = aagaaru.outflow) }
+                    }
+                }
+            }
+        } else {
+            Spacer(Modifier.height(12.dp))
+        }
     }
 }
 

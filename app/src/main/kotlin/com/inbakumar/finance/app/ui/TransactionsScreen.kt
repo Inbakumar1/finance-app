@@ -109,6 +109,29 @@ fun paymentMethod(t: TransactionEntity): String? {
     }
 }
 
+/**
+ * The name a row shows (#97): the shop when there is a readable one, otherwise plain words for
+ * what the entry is, never bank wording, a UPI handle or the category.
+ */
+fun shopTitle(t: TransactionEntity): String {
+    com.inbakumar.finance.core.names.ShopName.clean(t.merchant)?.let { return it }
+    val bank = t.bank?.trim()?.takeIf { it.isNotEmpty() && !it.equals("UPI", true) && !it.equals("Card", true) && !it.equals("Cash", true) }
+    return when (t.kind) {
+        "TRANSFER" -> if (bank != null) "Transfer, $bank" else "Transfer between your accounts"
+        "INCOME" -> if (bank != null) "Money into $bank" else "Money in"
+        "REFUND" -> "Refund"
+        "CASHBACK" -> "Cashback"
+        "CARD_PAYMENT" -> "Card bill payment"
+        "ATM" -> "Cash withdrawal"
+        else -> when (paymentMethod(t)) {
+            "UPI" -> "UPI payment"
+            "Card" -> "Card spend"
+            "Cash" -> "Cash spend"
+            else -> "Spend"
+        }
+    }
+}
+
 /** Settings > Fade out: transfers, card payments and other moves are dimmed in lists. */
 val LocalFadeNonSpend = androidx.compose.runtime.staticCompositionLocalOf { false }
 
@@ -138,15 +161,10 @@ fun TransactionRow(
         CategoryBadge(category, 40.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    t.merchant?.trim()?.ifEmpty { null } ?: if (t.kind == "TRANSFER") "Transfer" else category,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                )
-                if (regularity != null) {
-                    Spacer(Modifier.width(6.dp))
-                    RegularityTag(regularity)
-                }
+            // E9: the shop name gets the whole line; the Regular or Review tag sits on the line below.
+            Text(shopTitle(t), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (regularity != null) {
+                Row(Modifier.padding(vertical = 2.dp)) { RegularityTag(regularity) }
             }
             Text(
                 listOfNotNull(category, paymentMethod(t), account.ifEmpty { null }).joinToString(" · "),
@@ -203,7 +221,7 @@ fun TransactionsScreen(
         state.rows.groupBy { Instant.ofEpochMilli(it.timeMillis).atZone(zone).toLocalDate() }.toList()
     }
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("transactions")) {
-        item { LargeTitle("Transactions") }
+        item { LargeTitle("Spends") }
         item {
             OutlinedTextField(
                 value = queryText,
@@ -351,7 +369,11 @@ fun TransactionSheet(
     val current = categoryName(t.category)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(t.merchant?.trim()?.ifEmpty { null } ?: current, style = MaterialTheme.typography.titleMedium)
+            Text(shopTitle(t), style = MaterialTheme.typography.titleMedium)
+            // #97: a UPI handle is not a name, so it shows here as a detail.
+            com.inbakumar.finance.core.names.ShopName.upiHandle(t.merchant)?.let {
+                Text("UPI id $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Text(
                 listOf(rupees(t.amountPaise), longDate(t.timeMillis, zone), accountText(t)).filter { it.isNotEmpty() }.joinToString(" · "),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

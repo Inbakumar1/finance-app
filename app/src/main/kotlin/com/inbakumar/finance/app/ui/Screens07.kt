@@ -232,7 +232,7 @@ fun SetupScreen(
 ) {
     var picking by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).testTag("setup")) {
-        LargeTitle("Setup")
+        LargeTitle("Setup checklist")
         Text(
             "${steps.count { it.done }} of ${steps.size} done. Each step keeps Aagaaru working without you opening it.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -326,7 +326,7 @@ fun CompareScreen(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).testTag("compare")) {
-        LargeTitle("Aagaaru and your other app")
+        LargeTitle("Compare with another app")
         when {
             state.loading -> Note("Comparing…")
             state.error != null -> Note(state.error)

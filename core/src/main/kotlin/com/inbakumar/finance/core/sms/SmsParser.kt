@@ -172,7 +172,9 @@ object SmsParser {
             else -> TxnKind.INCOME
         }
         val upiPath = upiPathRe.find(sms.body)
-        val found = (upiPath?.groupValues?.get(2) ?: findMerchant(text) ?: lineMerchant(sms.body))?.let(::cleanMerchant)
+        val found = (upiPath?.groupValues?.get(2) ?: findMerchant(text) ?: lineMerchant(sms.body))
+            ?.let { raw -> if (accountNumberOnly(raw.trim()) != null) raw else com.inbakumar.finance.core.names.ShopName.tidy(raw) }
+            ?.let(::cleanMerchant)
         val last4 = (last4Re.find(text)?.groupValues?.get(1) ?: maskedDigitsRe.find(text)?.groupValues?.get(1))?.takeLast(4)
         val ref = upiPath?.groupValues?.get(1) ?: refRe.findAll(text).map { it.groupValues[1] }.firstOrNull { it.any(Char::isDigit) }
         // A "merchant" that is only a masked account number ("X5050") is an account, never a shop.

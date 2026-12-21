@@ -161,6 +161,12 @@ data class HomeState(
     val lastImport: ImportEntity? = null,
     /** Salary, refunds and cashback this month, for the Aagaaru meter. */
     val moneyInPaise: Long = 0,
+    /** C1: what's safe to spend this month after bills, with the month-end forecast; null with nothing to measure against. */
+    val safe: com.inbakumar.finance.core.insights.SafeToSpend.Result? = null,
+    /** C1: unpaid bills due from today to the month's end, for the bill calendar. */
+    val monthBills: List<BillEntity> = emptyList(),
+    /** Money in and money out for each week of this month, for the meter's strip (#98). */
+    val weeks: List<Pair<Long, Long>> = emptyList(),
     /** Don's one fixed monthly budget for this month, or null when he hasn't set one. */
     val monthlyBudgetPaise: Long? = null,
     /** This month split into Regular, Exceptional and Unclassified. */
@@ -673,8 +679,22 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                             health = healthIssues(p.count),
                             periodLabel = com.inbakumar.finance.core.period.FinMonth.rangeLabel(month, Period.startDay),
                             refundsPaise = refunds,
+                            weeks = runCatching { repository.weeklyInOut(from, minOf(to, System.currentTimeMillis())) }.getOrDefault(emptyList()),
                         )
+                        val today = LocalDate.now(repository.zone)
+                        val monthEnd = com.inbakumar.finance.core.period.FinMonth.endExclusive(month, Period.startDay).toEpochDay()
+                        val monthBills = m.bills.filter { it.active && it.nextDueEpochDay in today.toEpochDay() until monthEnd }
+                            .sortedBy { it.nextDueEpochDay }
                         base.copy(
+                            monthBills = monthBills,
+                            safe = com.inbakumar.finance.core.insights.SafeToSpend.of(
+                                moneyInPaise = base.moneyInPaise,
+                                monthlyBudgetPaise = base.monthlyBudgetPaise,
+                                spentPaise = base.monthSpendPaise,
+                                billsDuePaise = monthBills.sumOf { it.amountPaise ?: 0 },
+                                today = today,
+                                startDay = Period.startDay,
+                            ),
                             insightCategory = p.byCategory.maxByOrNull { it.totalPaise }?.category,
                             insights = com.inbakumar.finance.core.insights.MonthInsights.build(
                                 spentPaise = base.monthSpendPaise,
@@ -1030,8 +1050,14 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Saves Don's correction to any field of one transaction. */
-    fun editTransaction(t: TransactionEntity, amountPaise: Long, merchant: String, timeMillis: Long, kind: String) =
-        dataWork("Changes saved") { repository.editTransaction(t.id, amountPaise, merchant, timeMillis, kind, t.category.orEmpty()) }
+    fun editTransaction(t: TransactionEntity, amountPaise: Long, merchant: String, timeMillis: Long, kind: String, renameAll: Boolean = false) =
+        dataWork(if (renameAll) "Changes saved, shop renamed everywhere" else "Changes saved") {
+            repository.editTransaction(t.id, amountPaise, merchant, timeMillis, kind, t.category.orEmpty())
+            val old = t.merchant?.trim().orEmpty()
+            if (renameAll && old.isNotEmpty() && merchant.isNotBlank() && !old.equals(merchant.trim(), ignoreCase = false)) {
+                repository.renameShop(old, merchant)
+            }
+        }
 
     /** What [t] was before Don's first change to it, or null. */
     suspend fun originalOf(t: TransactionEntity): String? = runCatching { repository.originalOf(t) }.getOrNull()
@@ -1735,6 +1761,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { repository.database() }
                 .onSuccess {
                     database.value = it
+                    runCatching { repository.tidyOnce() }.onFailure { e -> crashLog.record("Name clean-up stopped", e) }
                     runCatching { repository.checkMoneyInOnce() }.onFailure { e -> crashLog.record("Money-in check stopped", e) }
                     runCatching { repository.checkBillsPaid() }.onFailure { e -> crashLog.record("Bill check stopped", e) }
                     // N21: read a new email file on opening, at most once an hour.

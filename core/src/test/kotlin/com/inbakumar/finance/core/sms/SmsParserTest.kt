@@ -27,7 +27,7 @@ class SmsParserTest {
         assertEquals(125_000L, m.amountPaise)
         assertEquals("HDFC Bank", m.bank)
         assertEquals("1234", m.last4)
-        assertEquals("SWIGGY", m.merchant)
+        assertEquals("Swiggy", m.merchant)
         assertTrue(m.viaCard)
     }
 
@@ -39,7 +39,7 @@ class SmsParserTest {
         assertEquals(TxnKind.EXPENSE, m.kind)
         assertEquals(50_000L, m.amountPaise)
         assertEquals("1234", m.last4)
-        assertEquals("ZOMATO LTD", m.merchant)
+        assertEquals("Zomato Ltd", m.merchant)
         assertEquals("612345678901", m.referenceNo)
     }
 
@@ -63,7 +63,7 @@ class SmsParserTest {
         assertEquals(TxnKind.EXPENSE, m.kind)
         assertEquals(249_900L, m.amountPaise)
         assertEquals("5678", m.last4)
-        assertEquals("AMAZON PAY IN", m.merchant)
+        assertEquals("Amazon Pay In", m.merchant)
     }
 
     @Test fun iciciAccountDebitNamesWhoWasPaid() {
@@ -74,14 +74,14 @@ class SmsParserTest {
         assertEquals(TxnKind.EXPENSE, m.kind)
         assertEquals(120_000L, m.amountPaise)
         assertEquals("123", m.last4)
-        assertEquals("CORNER BAKERY", m.merchant)
+        assertEquals("Corner Bakery", m.merchant)
         assertEquals("612345678901", m.referenceNo)
     }
 
     @Test fun iciciRefundIsMoneyIn() {
         val m = money("VM-ICICIT", "Refund of Rs.499.00 from AMAZON has been credited to your ICICI Bank Card XX5678 on 17-Dec-26.")
         assertEquals(TxnKind.REFUND, m.kind)
-        assertEquals("AMAZON", m.merchant)
+        assertEquals("Amazon", m.merchant)
         assertEquals("5678", m.last4)
     }
 
@@ -98,7 +98,7 @@ class SmsParserTest {
         assertEquals(TxnKind.EXPENSE, spend.kind)
         assertEquals("SBI Card", spend.bank)
         assertEquals("4321", spend.last4)
-        assertEquals("FLIPKART", spend.merchant)
+        assertEquals("Flipkart", spend.merchant)
         val paid = money(
             "BP-SBICRD",
             "We have received payment of Rs.15,000.00 towards your SBI Credit Card ending 4321 on 15/12/26. Your available limit is Rs.1,50,000.00.",
@@ -116,7 +116,7 @@ class SmsParserTest {
         assertEquals(25_000L, m.amountPaise)
         assertEquals("SBI", m.bank)
         assertEquals("9876", m.last4)
-        assertEquals("RAJU TEA STALL", m.merchant)
+        assertEquals("Raju Tea Stall", m.merchant)
         assertEquals("612345678901", m.referenceNo)
     }
 
@@ -128,7 +128,7 @@ class SmsParserTest {
         assertEquals(199_900L, m.amountPaise)
         assertEquals("Axis Bank", m.bank)
         assertEquals("7890", m.last4)
-        assertEquals("AMAZON", m.merchant)
+        assertEquals("Amazon", m.merchant)
     }
 
     @Test fun axisUpiPath() {
@@ -138,7 +138,7 @@ class SmsParserTest {
         )
         assertEquals(TxnKind.EXPENSE, m.kind)
         assertEquals("1234", m.last4)
-        assertEquals("SWIGGY", m.merchant)
+        assertEquals("Swiggy", m.merchant)
         assertEquals("612345678901", m.referenceNo)
     }
 
@@ -151,14 +151,14 @@ class SmsParserTest {
         val card = money("VM-KOTAKB", "Rs.1500.00 spent on your Kotak Credit Card x4567 at CITY CINEMAS on 18/12/2026. Avl limit Rs.45,000.00")
         assertEquals(150_000L, card.amountPaise)
         assertEquals("4567", card.last4)
-        assertEquals("CITY CINEMAS", card.merchant)
+        assertEquals("City Cinemas", card.merchant)
     }
 
     @Test fun indusIndCard() {
         val m = money("VM-INDUSB", "INR 2,000.00 spent on IndusInd Card XX3456 on 18-12-2026 18:30:00 at EAZYDINER. Avl Lmt: INR 1,00,000.00")
         assertEquals("IndusInd Bank", m.bank)
         assertEquals("3456", m.last4)
-        assertEquals("EAZYDINER", m.merchant)
+        assertEquals("Eazydiner", m.merchant)
     }
 
     @Test fun cardBillPaidFromAccountIsNotASpend() {

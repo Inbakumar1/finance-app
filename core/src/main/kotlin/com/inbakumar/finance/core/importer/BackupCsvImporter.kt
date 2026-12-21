@@ -73,7 +73,8 @@ class BackupCsvImporter(private val zone: ZoneId = ZoneId.of("Asia/Kolkata")) {
                                 rawType = type,
                                 bank = f("bank_name").ifEmpty { null },
                                 accountLast4 = last4,
-                                merchant = f("merchant_details").ifEmpty { null },
+                                // #97: bank wording the other app copied into the shop field is cut away.
+                                merchant = com.inbakumar.finance.core.names.ShopName.tidy(f("merchant_details")),
                                 note = f("note").ifEmpty { null },
                                 category = f("category").ifEmpty { null },
                                 referenceNo = f("trxn#").ifEmpty { null },

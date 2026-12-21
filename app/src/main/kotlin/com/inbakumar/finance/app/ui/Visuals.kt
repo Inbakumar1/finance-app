@@ -3,6 +3,13 @@ package com.inbakumar.finance.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -123,50 +130,97 @@ fun accountIcon(bank: String?, last4: String?): ImageVector = when {
 }
 
 /**
- * The Aagaaru meter: a half circle split between money in (left, teal) and money out (right),
- * with the surplus or deficit in the middle and how much of money in was spent. Each figure is
- * rounded to the rupee once, so the three always add up on screen. Named after Kural 478.
+ * The Aagaaru meter (#98, 0.10.0): a gauge of how much of this month's money in has been spent.
+ * The arc runs from 0% on the left to 150% on the right, with a marked line at 100%, the line
+ * Kural 478 says not to cross. Teal up to the line, terracotta past it. The needle sweeps in and
+ * settles, the figure counts up, and the 100% line pulses once when spending has passed it. A tap
+ * plays it again and opens a strip of money in and out for each week. With animations off it
+ * simply shows the result. Each figure is rounded to the rupee once, so the figures add up.
  */
 @Composable
-fun AagaaruMeter(inPaise: Long, outPaise: Long, modifier: Modifier = Modifier) {
+fun AagaaruMeter(inPaise: Long, outPaise: Long, modifier: Modifier = Modifier, weeks: List<Pair<Long, Long>> = emptyList()) {
     val m = MeterFigures.of(inPaise, outPaise)
     val inColor = aagaaru.good
     val outColor = aagaaru.outflow
     val track = MaterialTheme.colorScheme.outlineVariant
-    val total = (m.inPaise + m.outPaise).coerceAtLeast(1)
-    val inShare = m.inPaise.toFloat() / total
+    val ink = MaterialTheme.colorScheme.onSurface
     val surplus = m.surplusPaise >= 0
-    // The arc fills and the centre figure counts up once (item 15), unless animations are off.
-    val intro = rememberIntro(m.inPaise to m.outPaise, durationMillis = 900)
-    val shownSurplus = Math.round((if (surplus) m.surplusPaise else -m.surplusPaise) * intro.toDouble() / 100.0) * 100
-    // With very large text (A14) the line under the figure moves below the arc, and the two
-    // amounts stack, so nothing overlaps or breaks inside a number.
+    // Share of money in spent; with no money in, a spend fills the gauge.
+    val share = when {
+        m.inPaise > 0 -> m.outPaise.toFloat() / m.inPaise
+        m.outPaise > 0 -> MAX_SHARE
+        else -> 0f
+    }.coerceIn(0f, MAX_SHARE)
+    val reduce = reduceMotion()
+    var replay by remember { mutableIntStateOf(0) }
+    var showWeeks by remember { mutableStateOf(false) }
+    val needle = remember(m.inPaise to m.outPaise, replay) { androidx.compose.animation.core.Animatable(if (reduce) share else 0f) }
+    val pulse = remember(m.inPaise to m.outPaise, replay) { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(m.inPaise to m.outPaise, replay, reduce) {
+        if (reduce) { needle.snapTo(share); return@LaunchedEffect }
+        needle.animateTo(
+            share,
+            androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = androidx.compose.animation.core.Spring.StiffnessVeryLow),
+        )
+        if (share >= 1f) {
+            pulse.animateTo(1f, androidx.compose.animation.core.tween(260))
+            pulse.animateTo(0f, androidx.compose.animation.core.tween(420))
+        }
+    }
+    val shown = needle.value.coerceIn(0f, MAX_SHARE)
+    val countUp = if (share > 0f) (shown / share).coerceIn(0f, 1f) else 1f
+    val shownSurplus = Math.round((if (surplus) m.surplusPaise else -m.surplusPaise) * countUp.toDouble() / 100.0) * 100
     val bigText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth(0.82f).aspectRatio(2f), contentAlignment = Alignment.BottomCenter) {
+        Box(
+            Modifier.fillMaxWidth(0.82f).aspectRatio(2f)
+                .clickable(onClickLabel = "Play the meter again and show weeks") {
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    replay++
+                    showWeeks = !showWeeks
+                },
+            contentAlignment = Alignment.BottomCenter,
+        ) {
             Canvas(
                 Modifier.fillMaxWidth().aspectRatio(2f).semantics {
-                    contentDescription = "Money in ${rupeesWhole(m.inPaise)}, money out ${rupeesWhole(m.outPaise)}"
+                    contentDescription = "Money in ${rupeesWhole(m.inPaise)}, money out ${rupeesWhole(m.outPaise)}" +
+                        (m.percentSpent?.let { ", spent $it% of money in" } ?: "")
                 },
             ) {
                 val stroke = size.width * 0.09f
                 val d = size.width - stroke
                 val topLeft = Offset(stroke / 2, stroke / 2)
                 val arc = Size(d, d)
-                if (m.inPaise + m.outPaise <= 0) {
-                    drawArc(track, 180f, 180f, false, topLeft, arc, style = Stroke(stroke, cap = StrokeCap.Butt))
-                    return@Canvas
-                }
-                val gap = if (m.inPaise > 0 && m.outPaise > 0) 1.5f else 0f
-                if (intro < 1f) drawArc(track, 180f, 180f, false, topLeft, arc, style = Stroke(stroke, cap = StrokeCap.Butt))
-                val inSweep = 180f * inShare
-                if (inSweep > 0f) drawArc(inColor, 180f, ((inSweep - gap / 2) * intro).coerceAtLeast(0.5f), false, topLeft, arc, style = Stroke(stroke))
-                if (inSweep < 180f) {
-                    drawArc(
-                        outColor, 180f + inSweep + gap / 2, ((180f - inSweep - gap / 2) * intro).coerceAtLeast(0.5f), false,
-                        topLeft, arc, style = Stroke(stroke),
-                    )
-                }
+                val centre = Offset(size.width / 2, stroke / 2 + d / 2)
+                val radius = d / 2
+                drawArc(track, 180f, 180f, false, topLeft, arc, style = Stroke(stroke, cap = StrokeCap.Butt))
+                val lineAngle = 180f * (1f / MAX_SHARE)
+                val sweep = 180f * (shown / MAX_SHARE)
+                if (sweep > 0f) drawArc(inColor, 180f, minOf(sweep, lineAngle), false, topLeft, arc, style = Stroke(stroke))
+                if (sweep > lineAngle) drawArc(outColor, 180f + lineAngle, sweep - lineAngle, false, topLeft, arc, style = Stroke(stroke))
+                // The 100% line, across the arc; it pulses once when spending passes it.
+                val a = Math.toRadians((180f + lineAngle).toDouble())
+                val inner = radius - stroke * (0.75f + 0.35f * pulse.value)
+                val outer = radius + stroke * (0.75f + 0.35f * pulse.value)
+                drawLine(
+                    ink,
+                    Offset(centre.x + (inner * kotlin.math.cos(a)).toFloat(), centre.y + (inner * kotlin.math.sin(a)).toFloat()),
+                    Offset(centre.x + (outer * kotlin.math.cos(a)).toFloat(), centre.y + (outer * kotlin.math.sin(a)).toFloat()),
+                    strokeWidth = stroke * (0.16f + 0.12f * pulse.value),
+                    cap = StrokeCap.Round,
+                )
+                // The needle, from the centre to the arc.
+                val n = Math.toRadians((180f + 180f * (shown / MAX_SHARE)).toDouble())
+                val tip = radius - stroke * 0.9f
+                drawLine(
+                    if (shown > 1f) outColor else ink,
+                    centre,
+                    Offset(centre.x + (tip * kotlin.math.cos(n)).toFloat(), centre.y + (tip * kotlin.math.sin(n)).toFloat()),
+                    strokeWidth = stroke * 0.14f,
+                    cap = StrokeCap.Round,
+                )
+                drawCircle(if (shown > 1f) outColor else ink, radius = stroke * 0.22f, center = centre)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(bottom = 2.dp)) {
                 Text(
@@ -175,25 +229,21 @@ fun AagaaruMeter(inPaise: Long, outPaise: Long, modifier: Modifier = Modifier) {
                     color = if (surplus) inColor else outColor,
                 )
                 Text(
-                    rupeesWhole(if (intro >= 1f) (if (surplus) m.surplusPaise else -m.surplusPaise) else shownSurplus),
+                    rupeesWhole(if (countUp >= 1f) (if (surplus) m.surplusPaise else -m.surplusPaise) else shownSurplus),
                     style = MaterialTheme.typography.headlineMedium,
                     color = if (surplus) MaterialTheme.colorScheme.onSurface else outColor,
                 )
-                if (!bigText) {
-                    m.percentSpent?.let { pct ->
-                        Text(
-                            "Spent $pct% of money in",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
             }
         }
+        m.percentSpent?.let { pct ->
+            Text(
+                "Spent $pct% of money in · the line is 100%",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
         if (bigText) {
-            m.percentSpent?.let { pct ->
-                Text("Spent $pct% of money in", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text("Money in", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(rupeesWhole(m.inPaise), style = MaterialTheme.typography.titleMedium, color = inColor)
@@ -210,6 +260,37 @@ fun AagaaruMeter(inPaise: Long, outPaise: Long, modifier: Modifier = Modifier) {
                     Text("Money out", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(rupeesWhole(m.outPaise), style = MaterialTheme.typography.titleMedium, color = outColor, textAlign = TextAlign.End)
                 }
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(visible = showWeeks && weeks.isNotEmpty()) {
+            WeekStrip(weeks, inColor, outColor)
+        }
+    }
+}
+
+/** The meter goes up to one and a half times money in; past that the needle rests at the end. */
+private const val MAX_SHARE = 1.5f
+
+/** Money in and out for each week of the month, side by side (#98). */
+@Composable
+private fun WeekStrip(weeks: List<Pair<Long, Long>>, inColor: Color, outColor: Color) {
+    val top = weeks.maxOf { maxOf(it.first, it.second) }.coerceAtLeast(1)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Each week: money in, money out", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        weeks.forEachIndexed { i, (inP, outP) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Week ${i + 1}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(64.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    ShareBar(inP.toFloat() / top, inColor)
+                    ShareBar(outP.toFloat() / top, outColor)
+                }
+                Text(
+                    rupeesWhole(outP),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = outColor,
+                    modifier = Modifier.padding(start = 8.dp).width(72.dp),
+                    textAlign = TextAlign.End,
+                )
             }
         }
     }

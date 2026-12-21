@@ -80,7 +80,7 @@ class WalkThroughTest {
         compose.waitUntil(120_000) { has("Aagaaru") && !has("Opening your data") && !has("Welcome to Aagaaru") }
         shot("home")
         listOf(
-            "Expenses", "Transactions", "Money in", "Budgets", "Bills", "Accounts", "Best card to use", "Subscriptions",
+            "Expenses", "Spends", "Money in", "Budgets", "Bills", "Accounts", "Best card to use", "Subscriptions",
             "Summary", "Monthly report", "Categories", "Review duplicates", "Compare with another app", "Bank SMS",
             "My AI", "Import backup", "Setup checklist", "Settings", "Help",
         ).forEach { name ->

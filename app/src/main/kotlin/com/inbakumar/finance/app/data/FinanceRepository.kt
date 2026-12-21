@@ -878,6 +878,7 @@ class FinanceRepository(
                     database.transactions().applyPayeeRules(SPEND_KINDS)
                     checkMoneyIn(database, sinceMillis = (fresh.firstOrNull()?.timeMillis ?: nowMillis) - MoneyInCheck.TWO_DAYS)
                     closePaidBills(database, nowMillis)
+                    applyShopNames(database)
                 }
                 if (rereading) settings.smsRulesVersion = SmsParser.VERSION
                 SmsSyncResult(added, duplicates, notUnderstood)
@@ -954,10 +955,77 @@ class FinanceRepository(
         return closed
     }
 
+    /** Money in and money out for each 7-day week from [fromMillis] to [toMillis], for the meter's strip (#98). */
+    suspend fun weeklyInOut(fromMillis: Long, toMillis: Long): List<Pair<Long, Long>> = withContext(Dispatchers.IO) {
+        val t = database().transactions()
+        val week = 7L * 86_400_000L
+        generateSequence(fromMillis) { it + week }.takeWhile { it < toMillis }.map { start ->
+            val end = minOf(start + week, toMillis)
+            (t.moneyBetweenNow(MONEY_IN_KINDS, start, end).totalPaise ?: 0) to (t.spendBetweenNow(SPEND_KINDS, start, end).totalPaise ?: 0)
+        }.toList()
+    }
+
     /** Checks bills against payments now, for the Bills screen and after an import. */
     suspend fun checkBillsPaid(nowMillis: Long = System.currentTimeMillis()): Int = withContext(Dispatchers.IO) {
         val database = database()
         smsLock.withLock { database.withTransaction { closePaidBills(database, nowMillis) } }
+    }
+
+    private val shopNamesFile get() = java.io.File(context.filesDir, "shop-names.json")
+
+    /** Shops Don renamed (#97): old name, lower case, to his name. Applied to new entries too. */
+    private fun shopNames(): Map<String, String> = runCatching {
+        val o = org.json.JSONObject(SealedText.read(shopNamesFile) ?: return emptyMap())
+        o.keys().asSequence().associateWith { o.getString(it) }
+    }.getOrDefault(emptyMap())
+
+    /** Renames [oldName] to [newName] on every entry, now and when new ones arrive. Returns how many changed. */
+    suspend fun renameShop(oldName: String, newName: String): Int = withContext(Dispatchers.IO) {
+        val oldKey = oldName.trim().lowercase()
+        val clean = newName.trim().take(60)
+        require(oldKey.isNotEmpty() && clean.isNotEmpty()) { "Enter a shop name." }
+        val names = shopNames().toMutableMap()
+        names[oldKey] = clean
+        names.entries.filter { it.value.equals(oldName.trim(), ignoreCase = true) }.forEach { names[it.key] = clean }
+        SealedText.write(shopNamesFile, org.json.JSONObject(names as Map<*, *>).toString())
+        database().transactions().renameShop(oldKey, clean)
+    }
+
+    private suspend fun applyShopNames(database: FinanceDatabase) {
+        shopNames().forEach { (old, new) -> database.transactions().renameShop(old, new) }
+    }
+
+    /**
+     * Once, when 0.10.0 first opens: cleans bank wording out of saved shop names (#97), keeping the
+     * old text in the note when a name was left; and seals the small files kept beside the database
+     * (audit E13).
+     */
+    suspend fun tidyOnce() = withContext(Dispatchers.IO) {
+        if (settings.tidyVersion >= 1) return@withContext
+        listOf(taughtFile, cardRulesFile, myCardsFile).forEach { runCatching { SealedText.sealIfPlain(it) } }
+        val database = database()
+        smsLock.withLock {
+            database.withTransaction {
+                for (r in database.transactions().shopFields()) {
+                    val raw = r.merchant ?: continue
+                    val tidy = com.inbakumar.finance.core.names.ShopName.tidy(raw)
+                    if (tidy == raw) continue
+                    val wordingCut = tidy != null && !tidy.equals(raw.trim(), ignoreCase = true)
+                    val note = if (wordingCut) listOfNotNull(r.note, "Bank text: " + raw.take(60)).joinToString(" · ") else r.note
+                    database.transactions().setShop(r.id, tidy, note)
+                }
+                // Saved corrections are found by a key that holds the shop name, so their keys are tidied too.
+                for (e in database.edits().all()) {
+                    val key = tidySpendKey(e.spendKey)
+                    val edited = e.editedKey?.let(::tidySpendKey)
+                    if (key != e.spendKey || edited != e.editedKey) {
+                        database.edits().delete(e.spendKey)
+                        database.edits().upsert(e.copy(spendKey = key, editedKey = edited))
+                    }
+                }
+            }
+        }
+        settings.tidyVersion = 1
     }
 
     /** The one-time money-in check over the last 13 months, the first time 0.10.0 opens. */
@@ -972,7 +1040,7 @@ class FinanceRepository(
 
     /** The SMS wordings the user taught (A5), kept in the app's private folder. */
     fun taughtRules(): List<com.inbakumar.finance.core.sms.TaughtSms.Rule> =
-        runCatching { com.inbakumar.finance.core.sms.TaughtSms.fromJson(taughtFile.readText()) }.getOrDefault(emptyList())
+        runCatching { com.inbakumar.finance.core.sms.TaughtSms.fromJson(SealedText.read(taughtFile)!!) }.getOrDefault(emptyList())
 
     /**
      * Teach me this SMS (A5): keeps the wording of [row] so the next SMS worded the same way is
@@ -991,7 +1059,7 @@ class FinanceRepository(
         val taught = com.inbakumar.finance.core.sms.TaughtSms
         val rule = taught.teach(bank, body, amountIndex, moneyIn, merchant)
         val rules = taughtRules().filterNot { it.bank == bank && taught.likeness(it.words, rule.words) >= 0.95 } + rule
-        taughtFile.writeText(taught.toJson(rules))
+        SealedText.write(taughtFile, taught.toJson(rules))
         val db = database()
         db.withTransaction {
             val kind = if (moneyIn) TxnKind.INCOME else TxnKind.EXPENSE
@@ -1082,6 +1150,7 @@ class FinanceRepository(
             code == QuestionFinder.TRANSFER -> database.transactions().markTransfer(q.entryId)
             code == QuestionFinder.CARD_BILL -> database.transactions().setKind(q.entryId, TxnKind.CARD_PAYMENT.name)
             code == QuestionFinder.SAME -> deleteSpend(q.entryId)
+            code == QuestionFinder.HIDE_SECOND -> database.transactions().setExcluded(q.entryId, true)
             code == QuestionFinder.EXCEPTIONAL -> setRegularity(q.entryId, REGULARITY_EXCEPTIONAL, false, nowMillis)
             code == QuestionFinder.USE_USUAL -> q.usualCategory?.let { setTransactionCategory(q.entryId, it, nowMillis) }
             code.startsWith(QuestionFinder.CATEGORY_PREFIX) -> {
@@ -1203,7 +1272,7 @@ class FinanceRepository(
 
     /** Don's card rules, kept only on this phone; null until he adds his rules file. */
     suspend fun cardRules(): com.inbakumar.finance.core.rewards.RewardRuleBook? = withContext(Dispatchers.IO) {
-        val file = cardRulesFile.takeIf { it.exists() }?.readText()?.let(com.inbakumar.finance.core.rewards.RewardRuleLoader::parse)
+        val file = SealedText.read(cardRulesFile)?.let(com.inbakumar.finance.core.rewards.RewardRuleLoader::parse)
         myCards().merge(file, cardCatalogue)
     }
 
@@ -1216,10 +1285,10 @@ class FinanceRepository(
 
     /** The cards the user picked by name or typed in, kept on this phone. */
     fun myCards(): com.inbakumar.finance.core.rewards.MyCards =
-        com.inbakumar.finance.core.rewards.MyCards.fromJson(myCardsFile.takeIf { it.exists() }?.readText())
+        com.inbakumar.finance.core.rewards.MyCards.fromJson(SealedText.read(myCardsFile))
 
     suspend fun saveMyCards(cards: com.inbakumar.finance.core.rewards.MyCards) = withContext(Dispatchers.IO) {
-        myCardsFile.writeText(com.inbakumar.finance.core.rewards.MyCards.toJson(cards))
+        SealedText.write(myCardsFile, com.inbakumar.finance.core.rewards.MyCards.toJson(cards))
     }
 
     /** Reads the card rules file Don picked, checks it, and keeps a copy on this phone. */
@@ -1228,7 +1297,7 @@ class FinanceRepository(
         val text = bytes.toString(Charsets.UTF_8)
         val book = com.inbakumar.finance.core.rewards.RewardRuleLoader.parse(text)
         require(book.cards.isNotEmpty()) { "That file has no cards." }
-        cardRulesFile.writeText(text)
+        SealedText.write(cardRulesFile, text)
         book
     }
 

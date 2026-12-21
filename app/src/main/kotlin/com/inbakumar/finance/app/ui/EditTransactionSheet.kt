@@ -76,11 +76,12 @@ fun EditTransactionSheet(
     t: TransactionEntity,
     zone: ZoneId,
     original: String?,
-    onSave: (amountPaise: Long, merchant: String, timeMillis: Long, kind: String) -> Unit,
+    onSave: (amountPaise: Long, merchant: String, timeMillis: Long, kind: String, renameAll: Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var amount by remember { mutableStateOf(Money.format(t.amountPaise).removePrefix("₹").replace(",", "").removeSuffix(".00")) }
-    var merchant by remember { mutableStateOf(t.merchant.orEmpty()) }
+    var merchant by remember { mutableStateOf(com.inbakumar.finance.core.names.ShopName.clean(t.merchant) ?: t.merchant.orEmpty()) }
+    var renameAll by remember { mutableStateOf(true) }
     var kind by remember { mutableStateOf(t.kind) }
     var atMillis by remember { mutableLongStateOf(t.timeMillis) }
     var kindOpen by remember { mutableStateOf(false) }
@@ -96,7 +97,7 @@ fun EditTransactionSheet(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onDismiss) { Text("Cancel") }
                 Text("Edit transaction", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
-                TextButton(enabled = paise != null, onClick = { paise?.let { onSave(it, merchant, atMillis, kind) } }) { Text("Save") }
+                TextButton(enabled = paise != null, onClick = { paise?.let { onSave(it, merchant, atMillis, kind, renameAll && merchant.trim() != t.merchant?.trim()) } }) { Text("Save") }
             }
             if (original != null) {
                 Text(
@@ -121,6 +122,16 @@ fun EditTransactionSheet(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            // #97: a new name can go on every entry from this shop, and on new ones as they arrive.
+            if (!t.merchant.isNullOrBlank() && merchant.isNotBlank() && merchant.trim() != t.merchant?.trim()) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { renameAll = !renameAll }.heightIn(min = Space.minTouch),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.Checkbox(checked = renameAll, onCheckedChange = { renameAll = it })
+                    Text("Use this name for every spend at this shop")
+                }
+            }
             Text("Type", style = MaterialTheme.typography.labelLarge)
             Box {
                 Row(

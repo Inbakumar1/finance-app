@@ -192,6 +192,17 @@ interface TransactionDao {
     @Query("UPDATE transactions SET kind = :kind WHERE id = :id")
     suspend fun setKind(id: Long, kind: String)
 
+    /** Every entry's id, shop and note, for the one-time shop name clean-up (#97). */
+    @Query("SELECT id, merchant, note FROM transactions WHERE merchant IS NOT NULL")
+    suspend fun shopFields(): List<ShopField>
+
+    @Query("UPDATE transactions SET merchant = :merchant, note = :note WHERE id = :id")
+    suspend fun setShop(id: Long, merchant: String?, note: String?)
+
+    /** Renames a shop on every entry that has it (#97 Rename); returns how many changed. */
+    @Query("UPDATE transactions SET merchant = :newName WHERE LOWER(TRIM(merchant)) = :oldKey")
+    suspend fun renameShop(oldKey: String, newName: String): Int
+
     /** Spends on one card or account (by its last digits) from [sinceMillis] on, for Best card's cycle. */
     @Query(
         "SELECT * FROM transactions WHERE excluded = 0 AND kind IN (:spendKinds) AND accountLast4 IS NOT NULL " +
@@ -486,7 +497,13 @@ interface TransactionEditDao {
 
     @Query("SELECT * FROM transaction_edits WHERE spendKey = :key OR editedKey = :key LIMIT 1")
     suspend fun find(key: String): TransactionEditEntity?
+
+    @Query("DELETE FROM transaction_edits WHERE spendKey = :key")
+    suspend fun delete(key: String)
 }
+
+/** One entry's shop and note, for the shop name clean-up. */
+data class ShopField(val id: Long, val merchant: String?, val note: String?)
 
 /** The duplicate window in milliseconds, for SQL. Same as DuplicateDetector.WINDOW_MILLIS. */
 const val DUPLICATE_WINDOW_MS: Long = 600_000

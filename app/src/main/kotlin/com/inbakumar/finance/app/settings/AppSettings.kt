@@ -36,6 +36,11 @@ class AppSettings(context: Context) {
         get() = prefs.getStringSet("money_in_checked", emptySet())!!.mapNotNull { it.toLongOrNull() }.toSet()
         set(value) { prefs.edit().putStringSet("money_in_checked", value.map { it.toString() }.toSet()).apply() }
 
+    /** 0 until the one-time 0.10.0 tidy (shop names, sealed files) has run. */
+    var tidyVersion: Int
+        get() = prefs.getInt("tidy_version", 0)
+        set(value) { prefs.edit().putInt("tidy_version", value).apply() }
+
     /** 0 until the one-time money-in check over past months has run (0.10.0). */
     var moneyInCheckVersion: Int
         get() = prefs.getInt("money_in_check_version", 0)

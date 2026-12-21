@@ -17,7 +17,7 @@ data class QEntry(
     val last4: String?,
 )
 
-enum class QuestionKind { FUTURE_DATE, SAME_SPEND_TWICE, SPEND_OR_TRANSFER, UNUSUAL_CATEGORY, BIG_SPEND, SHOP_CATEGORY }
+enum class QuestionKind { FUTURE_DATE, SAME_SPEND_TWICE, SPEND_OR_TRANSFER, UNUSUAL_CATEGORY, BIG_SPEND, SHOP_CATEGORY, DOUBLE_CHARGE, FEE }
 
 /** One tap answer. [code] is what the app acts on; [label] is the button's words. */
 data class QAnswer(val code: String, val label: String)
@@ -55,6 +55,8 @@ object QuestionFinder {
     const val DIFFERENT = "DIFFERENT"
     const val EXCEPTIONAL = "EXCEPTIONAL"
     const val USE_USUAL = "USE_USUAL"
+    /** Hide the second of two identical charges (C2): it stays in the data, marked as a duplicate. */
+    const val HIDE_SECOND = "HIDE_SECOND"
     /** Prefix of a shop question's category answer: "CATEGORY:Food". */
     const val CATEGORY_PREFIX = "CATEGORY:"
     const val PICK = "PICK"
@@ -123,6 +125,38 @@ object QuestionFinder {
             )
         }
 
+        // C2: the bank charged the same amount at the same shop twice within minutes.
+        val charges = recent.filter { it.origin != "manual" && it.kind in spendKinds && !it.merchant.isNullOrBlank() && it.amountPaise >= DOUBLE_MIN_PAISE }
+            .sortedBy { it.timeMillis }
+        charges.zipWithNext().forEach { (a, b) ->
+            if (a.amountPaise == b.amountPaise && a.merchant!!.trim().equals(b.merchant!!.trim(), ignoreCase = true) &&
+                (a.last4 == null || b.last4 == null || a.last4 == b.last4) && b.timeMillis - a.timeMillis <= DOUBLE_WINDOW_MILLIS
+            ) {
+                add(
+                    Question(
+                        "double:${a.id}:${b.id}", QuestionKind.DOUBLE_CHARGE, b.id,
+                        "Charged twice${at(b)}?",
+                        "${rupees(b.amountPaise)} was taken twice within ${(b.timeMillis - a.timeMillis) / 60_000 + 1} minutes on ${day(b.timeMillis)}. " +
+                            "If you paid once, ask the shop or bank for the second back.",
+                        listOf(QAnswer(HIDE_SECOND, "Paid once: hide one"), QAnswer(DIFFERENT, "Two spends")),
+                        otherId = a.id,
+                    ),
+                )
+            }
+        }
+
+        // C2: a fee, penalty or interest charge, worth checking or asking to have waived.
+        recent.filter { it.kind in spendKinds && it.origin != "manual" && feeWords.containsMatchIn(it.merchant.orEmpty()) }.forEach { e ->
+            add(
+                Question(
+                    "fee:${e.id}", QuestionKind.FEE, e.id,
+                    "A fee of ${rupees(e.amountPaise)} on ${day(e.timeMillis)}",
+                    "\"${e.merchant!!.trim()}\" looks like a bank fee or charge. Banks often waive a first late or annual fee if you ask.",
+                    listOf(QAnswer(KEEP, "I know about it"), QAnswer(EDIT, "Fix it")),
+                ),
+            )
+        }
+
         // Money out with no shop named: the SMS can't say whether it was a spend or a transfer.
         recent.filter { it.kind in spendKinds && it.origin == "sms" && it.merchant.isNullOrBlank() }.forEach { e ->
             add(
@@ -184,6 +218,13 @@ object QuestionFinder {
 
         return out.sortedBy { it.kind.ordinal }.take(limit)
     }
+
+    /** Two charges of at least ₹50, this close together, at one shop, are asked about (C2). */
+    const val DOUBLE_MIN_PAISE = 5_000L
+    const val DOUBLE_WINDOW_MILLIS = 15L * 60_000L
+    private val feeWords = Regex(
+        """(?i)\b(late\s*(payment)?\s*fee|annual\s*fee|joining\s*fee|renewal\s*fee|penalty|finance\s*charges?|interest\s*charged|over\s*limit|overlimit|cash\s*advance\s*fee|surcharge|bounce\s*charges?|processing\s*fee|service\s*charges?|gst\s*on\s*fee)\b""",
+    )
 
     /** A spend at least this many times its category's median, and at least ₹2,000, gets a question. */
     const val BIG_TIMES = 5

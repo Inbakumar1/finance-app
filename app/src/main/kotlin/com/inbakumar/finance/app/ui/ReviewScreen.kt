@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.background
@@ -42,7 +44,7 @@ fun ReviewScreen(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item { LargeTitle("Review") }
+        item { LargeTitle("Review duplicates") }
         // Signature moment: once every pair is decided, say so plainly.
         if (state.pending.isEmpty() && state.decided.isNotEmpty()) {
             item {
@@ -78,9 +80,14 @@ fun ReviewScreen(
                     SpendLine(item.first, zone)
                     HorizontalDivider(color = MaterialTheme.colorScheme.background)
                     SpendLine(item.second, zone)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { onDecide(item.pair.id, true) }) { Text("Same spend") }
-                        OutlinedButton(onClick = { onDecide(item.pair.id, false) }) { Text("Different") }
+                    // E8 and N14: the buttons share the width and never break a word; on a very
+                    // narrow screen or with large text they stack instead.
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(onClick = { onDecide(item.pair.id, true) }) { Text("Same spend", maxLines = 1, softWrap = false) }
+                        OutlinedButton(onClick = { onDecide(item.pair.id, false) }) { Text("Different", maxLines = 1, softWrap = false) }
                     }
                 }
             }
@@ -140,4 +147,4 @@ private fun SpendLine(t: TransactionEntity?, zone: ZoneId) {
     }
 }
 
-private fun spendTitle(t: TransactionEntity?): String = t?.merchant ?: t?.category ?: t?.rawType ?: "Spend"
+private fun spendTitle(t: TransactionEntity?): String = t?.let(::shopTitle) ?: "Spend"
