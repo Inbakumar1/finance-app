@@ -165,6 +165,8 @@ jobs:
           echo "WALKTHROUGH_SHOTS $n"
           test "$n" -ge 20 || { echo "The walk-through saved $n pictures, expected 20 or more"; exit 1; }
           mkdir -p walkthrough && find app/build/outputs/connected_android_test_additional_output -path '*walkthrough*' -name '*.png' -exec cp {} walkthrough/ \;
+          # Printed too, so the pictures can be looked at from the log.
+          for f in walkthrough/*.png; do echo "WALK_FILE $(basename "$f")"; base64 -w0 "$f"; echo; echo "WALK_END"; done
       - uses: actions/upload-artifact@v4
         if: matrix.api == 36
         with:
