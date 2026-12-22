@@ -1406,7 +1406,7 @@ class FinanceRepository(
                 runCatching {
                     val log = com.inbakumar.finance.core.health.ChangeLog
                     val list = SealedText.read(changeFile)?.let { log.fromJson(it) } ?: emptyList()
-                    SealedText.write(changeFile, log.toJson(log.with(list, log.Entry(nowMillis, by, what.take(120), count))))
+                    SealedText.write(changeFile, log.toJson(log.with(list, com.inbakumar.finance.core.health.ChangeLog.Entry(nowMillis, by, what.take(120), count))))
                 }
             }
         }
