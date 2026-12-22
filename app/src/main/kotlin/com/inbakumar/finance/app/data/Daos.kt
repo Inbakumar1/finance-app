@@ -731,6 +731,14 @@ interface SmsDao {
     @Query("DELETE FROM sms_seen WHERE outcome = 'NOT_UNDERSTOOD' AND dismissed = 0 AND smsId IN (:ids)")
     suspend fun forgetNotUnderstood(ids: List<Long>)
 
+    /** Of [ids], the bank SMS read before and skipped as not money (reminders, offers, statements). */
+    @Query("SELECT smsId FROM sms_seen WHERE outcome = 'IGNORED' AND smsId IN (:ids)")
+    suspend fun skipped(ids: List<Long>): List<Long>
+
+    /** Drops the old rows of SMS that a newer read found to be money, so the new rows take their place. */
+    @Query("DELETE FROM sms_seen WHERE smsId IN (:ids)")
+    suspend fun forget(ids: List<Long>)
+
     @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)
     suspend fun insertLeftovers(rows: List<SmsLeftoverEntity>)
 

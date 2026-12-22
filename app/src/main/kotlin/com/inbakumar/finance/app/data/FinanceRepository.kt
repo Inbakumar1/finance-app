@@ -761,9 +761,12 @@ class FinanceRepository(
         val usual = database.sms().lastReceivedMillis()?.let { it - 3_600_000L }
             ?: database.transactions().latestImportedMillis()?.let { it - 86_400_000L }
             ?: (nowMillis - 60L * 86_400_000L)
-        // Newer SMS rules: go back far enough to read the "Not understood" SMS again.
+        // Newer SMS rules: go back far enough to read the "Not understood" SMS again, and the bank SMS
+        // skipped in the last 60 days (0.13.1, U1: reminder words had dropped real spends).
         if (settings.smsRulesVersion < SmsParser.VERSION) {
-            database.sms().earliestNotUnderstood()?.let { return minOf(usual, it - 1) }
+            val skippedFrom = nowMillis - SmsParser.REREAD_SKIPPED_DAYS * 86_400_000L
+            val notUnderstood = database.sms().earliestNotUnderstood()?.let { it - 1 } ?: usual
+            return minOf(usual, skippedFrom, notUnderstood)
         }
         return usual
     }
@@ -781,7 +784,14 @@ class FinanceRepository(
             smsLock.withLock {
                 val rereading = settings.smsRulesVersion < SmsParser.VERSION
                 if (rereading) messages.map { it.id }.chunked(500).forEach { database.sms().forgetNotUnderstood(it) }
-                val seen = messages.map { it.id }.chunked(500).flatMap { database.sms().seen(it) }.toSet()
+                // Bank SMS skipped in the last 60 days get one more read with the newer rules (U1). Their old
+                // row stays unless the new read finds money; spends already held are still caught as duplicates.
+                val skippedFrom = nowMillis - SmsParser.REREAD_SKIPPED_DAYS * 86_400_000L
+                val skipped = if (rereading) {
+                    messages.filter { it.timeMillis >= skippedFrom }.map { it.id }.chunked(500)
+                        .flatMap { database.sms().skipped(it) }.toSet()
+                } else emptySet()
+                val seen = messages.map { it.id }.chunked(500).flatMap { database.sms().seen(it) }.toSet() - skipped
                 val fresh = messages.filter { it.id !in seen }.sortedBy { it.timeMillis }
                 if (fresh.isEmpty()) {
                     if (rereading) settings.smsRulesVersion = SmsParser.VERSION
@@ -800,8 +810,15 @@ class FinanceRepository(
                     val rows = ArrayList<SmsSeenEntity>()
                     val leftovers = ArrayList<SmsLeftoverEntity>()
                     val statements = ArrayList<SmsResult.Statement>()
+                    val reread = ArrayList<Long>()
                     for (sms in fresh) {
-                        when (val r = SmsParser.parse(sms)) {
+                        val r = SmsParser.parse(sms)
+                        if (sms.id in skipped) {
+                            // Still not money: keep the row it already has.
+                            if (r is SmsResult.Ignored || r is SmsResult.Statement || r == SmsResult.NotBank) continue
+                            reread += sms.id
+                        }
+                        when (r) {
                             is SmsResult.Money -> {
                                 keepBalance(database, r, sms.timeMillis)
                                 // Money in to one of Don's accounts just as the same amount left another
@@ -883,6 +900,7 @@ class FinanceRepository(
                             SmsResult.NotBank -> {}
                         }
                     }
+                    reread.chunked(500).forEach { database.sms().forget(it) }
                     database.sms().insert(rows)
                     database.sms().insertLeftovers(leftovers)
                     statements.forEach { keepCardBill(database, it, nowMillis) }

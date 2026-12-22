@@ -65,8 +65,15 @@ object SmsParser {
      * 3: transfers to an account number (NEFT, IMPS, RTGS, "to A/c XX1234") read as transfers, not spends.
      * 4: card statements read as bills, balances and available limits read (0.8.0); rules in a data file.
      * 5: payments credited to a credit card read as card payments, not money in (0.10.0, #100).
+     * 6: reminder words no longer drop a real payment (0.13.1, U1). Words match whole words only, an OTP
+     *    is skipped only when it carries a code, and a reminder after the payment's own sentence
+     *    ("never share your OTP", "it will show in your statement") leaves the payment in. Bank SMS
+     *    skipped in the last [REREAD_SKIPPED_DAYS] days are read again once.
      */
-    const val VERSION = 5
+    const val VERSION = 6
+
+    /** How far back a rules update reads again the bank SMS it skipped before (0.13.1, U1). */
+    const val REREAD_SKIPPED_DAYS = 60
 
     /**
      * Bank SMS that are not money but are worth passing on to Don's assistant: what each
@@ -80,7 +87,28 @@ object SmsParser {
     private val rules = SmsRules.bundled()
     private val banks = rules.banks.map { it.code to it.bank }
 
-    private val ignore = rules.reminders.map { it.phrase to it.kind }
+    /** Each reminder phrase as a whole-word match: "otp" never matches inside "HOTPOT" (U1). */
+    private val ignore = rules.reminders.map { wholeWords(it.phrase) to it.kind }
+
+    private fun wholeWords(phrase: String) = Regex("""(?<![a-z0-9])""" + Regex.escape(phrase) + """(?![a-z0-9])""")
+
+    private const val OTP_KIND = "one-time password"
+    private val failureKinds = setOf("declined payment", "failed payment")
+    private const val CODE_WORDS =
+        """(?:otp|one time password|one-time password|verification code|passcode|security code|login code|authentication code)"""
+
+    /** An SMS that carries a one-time code. Only these are skipped as OTPs; a warning about OTPs is not one. */
+    private val otpCodeRes = listOf(
+        Regex("""\b$CODE_WORDS\b\s*(?:is|:|-|=)?\s*:?\s*\d{4,8}\b"""),
+        Regex("""\b\d{4,8}\b\s*(?:is|as)\s+(?:your|the)\b(?:[^.]|\.(?=\d)){0,30}?\b$CODE_WORDS\b"""),
+        Regex("""\b$CODE_WORDS\b(?:[^.]|\.(?=\d)){0,60}?\bis\s*:?\s*\d{4,8}\b"""),
+    )
+
+    /** "If the txn failed…", "in case of a failed payment…": a failure word that only says what would happen. */
+    private val conditionalBefore = Regex("""\b(?:if|in case|incase|case of|for any)\b[^.]{0,30}$""")
+
+    /** A sentence break in the SMS text. "Rs. 450" is not one: a capital letter must follow. */
+    private val sentenceBreak = Regex("""(?<=[A-Za-z0-9)\]])[.!?]\s+(?=[A-Z])""")
 
     private val amountRe = Regex(
         """(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)|(?:debited|credited)\s+(?:by|with|for)\s+(?:rs\.?|inr|₹)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""",
@@ -135,13 +163,33 @@ object SmsParser {
         val bank = bankOf(sms.sender) ?: return SmsResult.NotBank
         val text = sms.body.replace(Regex("""\s+"""), " ").trim()
         val lower = text.lowercase()
-        if (pointsExpiryRe.containsMatchIn(lower)) return SmsResult.Ignored(bank, "reward points expiring")
-        statementOf(bank, text, lower)?.let { return it }
-        ignore.firstOrNull { lower.contains(it.first) }?.let { return SmsResult.Ignored(bank, it.second) }
+        // Only an SMS that carries a code is an OTP; it is skipped and its text never kept.
+        if (otpCodeRes.any { it.containsMatchIn(lower) }) return SmsResult.Ignored(bank, OTP_KIND)
 
         val amountMatch = amountRe.find(text)
-        val outAt = outWords.find(text)?.range?.first ?: cardTxnRe.find(text)?.let { 0 }
-        val inAt = inWords.find(text)?.range?.first
+        val outMatch = outWords.find(text)
+        val inMatch = inWords.find(text)
+        val cardTxn = cardTxnRe.find(text)
+        val outAt = outMatch?.range?.first ?: cardTxn?.let { 0 }
+        val inAt = inMatch?.range?.first
+
+        // A payment (an amount and a direction) is judged by its own sentence only: a reminder, offer or
+        // warning after it doesn't drop it (U1). Anything else is judged by its whole text, as before.
+        val head = if (amountMatch != null && (outAt != null || inAt != null)) {
+            val directionEnd = listOfNotNull(outMatch?.range?.last, inMatch?.range?.last, cardTxn?.range?.last).min()
+            val from = maxOf(amountMatch.range.last, directionEnd)
+            lower.substring(0, sentenceBreak.find(text, from)?.range?.first ?: text.length)
+        } else lower
+        val tail = lower.substring(head.length)
+
+        if (pointsExpiryRe.containsMatchIn(head)) return SmsResult.Ignored(bank, "reward points expiring")
+        statementOf(bank, text, lower)?.let { return it }
+        ignore.firstOrNull { (re, kind) -> kind != OTP_KIND && found(re, kind, head) }
+            ?.let { return SmsResult.Ignored(bank, it.second) }
+        // A payment that says further on that it failed or was declined: Don checks it, rather than it being dropped or counted.
+        if (tail.isNotEmpty() && ignore.any { (re, kind) -> kind in failureKinds && found(re, kind, tail) }) {
+            return SmsResult.NotUnderstood(bank, "payment may have failed")
+        }
         if (amountMatch == null) {
             return if (outAt != null || inAt != null) SmsResult.NotUnderstood(bank, "no amount found")
             else SmsResult.Ignored(bank, "no amount")
@@ -190,7 +238,11 @@ object SmsParser {
         )
     }
 
-    private const val AMOUNT = """(?:rs\.?|inr|₹)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
+    /** [re] found in [part], leaving out a failure word that only says what would happen ("if it failed"). */
+    private fun found(re: Regex, kind: String, part: String): Boolean =
+        re.findAll(part).any { m -> kind !in failureKinds || !conditionalBefore.containsMatchIn(part.substring(0, m.range.first)) }
+
+    private const val AMOUNT ="""(?:rs\.?|inr|₹)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)"""
     private val balanceRe = Regex(
         """\b(?:(?:avl|avbl|available|avail|clear|closing)\.?\s*)?bal(?:ance)?\.?\s*(?:is|:|-)?\s*(?:in\s+a/c[^:]{0,20}:?)?\s*""" + AMOUNT,
         RegexOption.IGNORE_CASE,

@@ -333,4 +333,57 @@ class SmsParserTest {
         assertTrue(rules.reminders.any { it.phrase == "otp" })
         assertEquals("Kotak", SmsParser.bankOf("VM-KOTAKB"))
     }
+
+    // ---- 0.13.1 (U1): reminder words no longer drop real payments. All messages are made up. ----
+
+    @Test fun wordsInsideShopNamesDontDropASpend() {
+        // "otp" inside HOTPOT, "statement" style words inside names: whole words only.
+        assertEquals(45_000L, money("VM-HDFCBK-S", "Spent Rs.450.00 On HDFC Bank Card 1234 At HOTPOT KITCHEN On 2026-12-18").amountPaise)
+        assertEquals(129_900L, money("VM-HDFCBK-S", "Spent Rs.1,299.00 On HDFC Bank Card 1234 At FOOTPRINT SHOES On 2026-12-18").amountPaise)
+    }
+
+    @Test fun aReminderAfterThePaymentLeavesItIn() {
+        val tails = listOf(
+            "Never share your OTP with anyone.",
+            "You are eligible for an EMI offer on this purchase.",
+            "It will appear in your next statement.",
+            "If txn failed, amount will be reversed in 5 days.",
+            "In case of a failed transaction call us.",
+            "Your 500 points will expire on 31-12-2026.",
+        )
+        tails.forEach { tail ->
+            val m = money("VM-ICICIT", "INR 750.00 spent on ICICI Bank Card XX4321 at ABC STORE on 18-Dec-26. $tail")
+            assertEquals(75_000L, m.amountPaise, tail)
+            assertEquals(TxnKind.EXPENSE, m.kind, tail)
+        }
+    }
+
+    @Test fun anOtpIsSkippedOnlyWhenItCarriesACode() {
+        val withCode = listOf(
+            "OTP 482913 for txn of Rs.2,000 at SHOP on your card XX1234. Do not share.",
+            "Your one time password is 482913 for payment of Rs 2,000.",
+            "OTP for txn of Rs.2,000 debited on card XX1234 is 482913. Valid 5 mins.",
+            "482913 is the verification code for Rs.2,000 paid on card XX1234.",
+        )
+        withCode.forEach { body ->
+            assertEquals(SmsResult.Ignored("HDFC Bank", "one-time password"), parse("VM-HDFCBK", body), body)
+        }
+        // A phone number after "OTP" is not a code.
+        val m = money("VM-HDFCBK", "Rs.300.00 debited from A/c XX1234 to SHOP on 18-12-26. Not you? Never share OTP 18002586161 is our helpline.")
+        assertEquals(30_000L, m.amountPaise)
+    }
+
+    @Test fun aFailureMentionedAfterThePaymentGoesToReview() {
+        val r = parse("VM-HDFCBK", "Rs.900.00 debited from A/c XX1234 to SHOP on 18-12-26. Transaction failed, amount will be refunded.")
+        assertTrue(r is SmsResult.NotUnderstood, "got $r")
+        // In the payment's own sentence it is still a declined payment.
+        val declined = parse("VM-HDFCBK", "Rs.900.00 debit on card XX1234 declined at SHOP.")
+        assertEquals(SmsResult.Ignored("HDFC Bank", "declined payment"), declined)
+    }
+
+    @Test fun messagesThatAreNotPaymentsAreStillSkipped() {
+        assertEquals(SmsResult.Ignored("HDFC Bank", "offer"), parse("VM-HDFCBK", "You are eligible for a pre-approved loan of Rs 5,00,000. Apply now."))
+        assertEquals(SmsResult.Ignored("HDFC Bank", "future debit notice"), parse("VM-HDFCBK", "Rs 1,500 will be debited from A/c XX1234 on 05-01-27 for your SIP."))
+        assertEquals(SmsResult.Ignored("HDFC Bank", "payment request"), parse("VM-HDFCBK", "ABC has requested money of Rs 200 on UPI. Pay or decline in your app."))
+    }
 }

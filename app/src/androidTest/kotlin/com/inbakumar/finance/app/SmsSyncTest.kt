@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.inbakumar.finance.app.data.ORIGIN_IMPORT
+import com.inbakumar.finance.app.data.SMS_IGNORED
+import com.inbakumar.finance.app.data.SmsSeenEntity
+import com.inbakumar.finance.app.settings.AppSettings
 import com.inbakumar.finance.app.data.TransactionEntity
 import com.inbakumar.finance.core.sms.SmsMessage
 import kotlinx.coroutines.flow.first
@@ -75,5 +78,32 @@ class SmsSyncTest {
         db.sms().markReplaced()
         assertEquals(3, db.transactions().count().first())
         assertTrue(repo.smsReadFrom() >= t)
+    }
+
+    /**
+     * 0.13.1 (U1): bank SMS that older rules skipped in the last 60 days are read once more. A real spend
+     * comes back once; a reminder keeps its row; an older skipped SMS is left alone; nothing doubles on a second read.
+     */
+    @Test
+    fun skippedSpendsComeBackOnce() = runBlocking {
+        val repo = (context as FinanceApp).repository
+        val db = repo.database()
+        val now = System.currentTimeMillis()
+        val day = 86_400_000L
+        val spend = SmsMessage(901, "VM-HDFCBK-S", "Spent Rs.450.00 On HDFC Bank Card 1234 At HOTPOT KITCHEN On 2026-12-18", now - 10 * day)
+        val reminder = SmsMessage(902, "VM-HDFCBK", "You are eligible for a pre-approved loan of Rs 5,00,000. Apply now.", now - 9 * day)
+        val old = SmsMessage(903, "VM-HDFCBK-S", "Spent Rs.650.00 On HDFC Bank Card 1234 At HOTPOT CAFE On 2026-09-01", now - 90 * day)
+        db.sms().insert(listOf(spend, reminder, old).map { SmsSeenEntity(it.id, it.timeMillis, "HDFC Bank", SMS_IGNORED, null, null) })
+        AppSettings(context).smsRulesVersion = 5
+        assertTrue(repo.smsReadFrom(now) <= now - 60 * day)
+
+        val before = db.transactions().count().first()
+        val first = repo.syncSms(listOf(old, spend, reminder), now)
+        assertEquals(1, first.added)
+        assertEquals(before + 1, db.transactions().count().first())
+
+        val again = repo.syncSms(listOf(old, spend, reminder), now)
+        assertEquals(0, again.added + again.duplicates + again.notUnderstood)
+        assertEquals(before + 1, db.transactions().count().first())
     }
 }
