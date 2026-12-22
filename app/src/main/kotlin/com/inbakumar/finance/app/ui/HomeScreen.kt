@@ -27,7 +27,6 @@ import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -124,6 +123,14 @@ fun HomeScreen(
             state.loading -> item { Group { GroupRow("Opening your data…", "", divider = false) } }
             state.transactionCount == 0 -> item { EmptyHome(onImport, onSetup) }
             else -> {
+                // O14: everything that waits on Don, in one place at the top.
+                val waiting = listOf(questions.size, state.pendingDuplicates, smsNotUnderstood, state.billsDueSoon).sum()
+                if (waiting > 0) item {
+                    NeedsYouCard(
+                        questions = questions.size, duplicates = state.pendingDuplicates, notUnderstood = smsNotUnderstood,
+                        billsDue = state.billsDueSoon, onReview = onReview, onOpenSms = onOpenSms, onViewBills = onViewBills,
+                    )
+                }
                 if (questions.isNotEmpty()) item { QuestionsCard(questions, onAnswer) }
                 if (state.moneyInPaise > 0 || state.monthSpendPaise > 0) item { MeterCard(state, onMoneyIn) }
                 state.safe?.let { safe -> item { SafeCard(state, safe, onViewBills) } }
@@ -135,7 +142,6 @@ fun HomeScreen(
                 if (smsCanRead) item { SmsLastReadRow(smsLastRead, smsReading, zone, onReadSmsNow) }
                 item { TilesRow(state, onCash, onAccounts) }
                 item { BillsCard(state, zone, onViewBills, onBillPaid) }
-                if (smsNotUnderstood > 0) item { NotUnderstoodRow(smsNotUnderstood, onOpenSms) }
                 item { FooterLinks(state, zone, onImport, onReview) }
             }
         }
@@ -554,23 +560,30 @@ private fun SmsLastReadRow(lastRead: Long?, reading: Boolean, zone: ZoneId, onRe
     }
 }
 
+/**
+ * O14: one inbox for everything that waits on Don: questions (doubtful entries, email entries to keep),
+ * possible duplicates, bank SMS not understood and bills due soon. Each line opens where it's answered.
+ */
 @Composable
-private fun NotUnderstoodRow(count: Int, onOpen: () -> Unit) {
+private fun NeedsYouCard(
+    questions: Int,
+    duplicates: Int,
+    notUnderstood: Int,
+    billsDue: Int,
+    onReview: () -> Unit,
+    onOpenSms: () -> Unit,
+    onViewBills: () -> Unit,
+) {
+    val rows = buildList {
+        if (questions > 0) add(Triple(if (questions == 1) "1 question about an entry" else "$questions questions about entries", "Below", null))
+        if (duplicates > 0) add(Triple(if (duplicates == 1) "1 possible duplicate" else "$duplicates possible duplicates", "Check", onReview))
+        if (notUnderstood > 0) add(Triple(if (notUnderstood == 1) "1 bank SMS not understood" else "$notUnderstood bank SMS not understood", "Teach", onOpenSms))
+        if (billsDue > 0) add(Triple(if (billsDue == 1) "1 bill due soon or late" else "$billsDue bills due soon or late", "Bills", onViewBills))
+    }
+    SectionLabel("Needs you")
     Group {
-        Row(
-            Modifier.fillMaxWidth().clickable(onClick = onOpen).heightIn(min = Space.minTouch).padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconTile(Icons.Rounded.Sms, aagaaru.warn, 36.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(if (count == 1) "1 bank SMS not understood" else "$count bank SMS not understood")
-                Text(
-                    "Their money isn't counted yet. Open to see them.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        rows.forEachIndexed { i, (title, action, open) ->
+            GroupRow(title, action, divider = i < rows.lastIndex, onClick = open)
         }
     }
 }
