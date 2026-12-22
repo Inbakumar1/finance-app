@@ -109,7 +109,6 @@ internal object DatabaseKey {
         context: Context,
         databaseExists: Boolean,
         keyFileName: String = FILE,
-        nowMillis: Long = System.currentTimeMillis(),
         onKeyLost: () -> Unit,
     ): ByteArray {
         val file = File(context.noBackupFilesDir, keyFileName)
@@ -118,11 +117,14 @@ internal object DatabaseKey {
             read.getOrNull()?.let { return it }
             val error = read.exceptionOrNull() ?: IllegalStateException("key read failed")
             if (classify(error) == Failure.TEMPORARY) throw KeyUnavailableException(error)
-            // The key is gone for good. Its file is set aside first, then the database, so a
-            // failure part-way leaves something the next start can finish; nothing is deleted.
-            setAside(file, nowMillis)
+            // The key is gone for good. [onKeyLost] sets the key file and the database aside as
+            // one journaled job (second audit Y1); nothing is deleted.
+            onKeyLost()
+        } else if (databaseExists) {
+            onKeyLost()
         }
-        if (databaseExists) onKeyLost()
+        // Never write a new key over one that is still there.
+        check(!file.exists()) { "The old database key is still there; nothing was replaced" }
         return newKey(file)
     }
 
@@ -140,7 +142,8 @@ internal object DatabaseKey {
         }
         val tmp = File(file.path + ".tmp")
         tmp.writeBytes(wrapped)
-        check(tmp.renameTo(file)) { "Could not save the database key" }
+        check(tmp.readBytes().contentEquals(wrapped)) { "Could not save the database key" }
+        com.inbakumar.finance.core.datasafety.MoveJournal.rename(tmp, file)
         return passphrase
     }
 

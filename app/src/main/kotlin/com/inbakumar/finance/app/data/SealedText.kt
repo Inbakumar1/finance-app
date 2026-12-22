@@ -29,13 +29,30 @@ internal object SealedText {
         return bytes.toString(Charsets.UTF_8)
     }
 
-    /** Seals [text] into [file], replacing it in one step. */
+    /**
+     * Seals [text] into [file], replacing it in one step. The new copy is written beside the old
+     * one, read back and opened, then moved over it with one rename. The old file is never deleted
+     * first (second audit Y2): if the move fails both copies stay and this throws.
+     */
     fun write(file: File, text: String) {
         val tmp = File(file.path + ".tmp")
-        tmp.writeBytes(MAGIC + DatabaseKey.seal(text.toByteArray(Charsets.UTF_8)))
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            check(tmp.renameTo(file)) { "Could not save ${file.name}" }
+        val sealed = MAGIC + DatabaseKey.seal(text.toByteArray(Charsets.UTF_8))
+        tmp.writeBytes(sealed)
+        check(tmp.readBytes().contentEquals(sealed)) { "Could not save ${file.name}: the new copy did not read back" }
+        replaceWith(tmp, file)
+    }
+
+    /** Moves [from] over [to] in one rename, never deleting [to] first; throws when it can't. */
+    fun replaceWith(from: File, to: File) {
+        try {
+            java.nio.file.Files.move(
+                from.toPath(), to.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            )
+        } catch (e: java.io.IOException) {
+            throw java.io.IOException("Could not save ${to.name}; the old copy and the new one are both kept", e)
+        } catch (e: UnsupportedOperationException) {
+            throw java.io.IOException("Could not save ${to.name}; the old copy and the new one are both kept", e)
         }
     }
 

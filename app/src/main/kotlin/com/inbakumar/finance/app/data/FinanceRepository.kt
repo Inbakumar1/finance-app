@@ -1038,15 +1038,13 @@ class FinanceRepository(
                 val oldKey = java.io.File(keyFile.path + ending)
                 val oldDb = java.io.File(dbFile.path + ending)
                 check(oldKey.exists() && oldDb.exists()) { "The earlier data is no longer there" }
-                val stamp = System.currentTimeMillis()
-                DatabaseKey.setAside(keyFile, stamp)
-                FinanceDatabase.setAsideDatabase(dbFile, stamp)
-                for (suffix in listOf("-wal", "-shm", "-journal")) {
-                    val f = java.io.File(dbFile.path + suffix + ending)
-                    if (f.exists()) check(f.renameTo(java.io.File(dbFile.path + suffix))) { "Could not move " + f.name }
-                }
-                check(oldDb.renameTo(dbFile)) { "Could not move the earlier database back" }
-                check(oldKey.renameTo(keyFile)) { "Could not move the earlier key back" }
+                // One journaled job (second audit Y1): today's data and key go aside under a free
+                // ending, then the earlier ones come back. A stop part-way is finished on the next start.
+                val files = FinanceDatabase.dataFiles(dbFile, keyFile)
+                val now = com.inbakumar.finance.core.datasafety.MoveJournal.freeEnding(files, System.currentTimeMillis(), DatabaseKey.SET_ASIDE)
+                val moves = files.map { com.inbakumar.finance.core.datasafety.MoveJournal.Move(it, java.io.File(it.path + now)) } +
+                    files.map { com.inbakumar.finance.core.datasafety.MoveJournal.Move(java.io.File(it.path + ending), it) }
+                com.inbakumar.finance.core.datasafety.MoveJournal.run(FinanceDatabase.moveJournal(context), "back", moves)
                 settings.dbSetAsideMillis = 0
             }
         }
@@ -1062,9 +1060,10 @@ class FinanceRepository(
             openLock.withLock {
                 db?.close()
                 db = null
-                val stamp = System.currentTimeMillis()
-                DatabaseKey.setAside(java.io.File(context.noBackupFilesDir, FinanceDatabase.KEY_FILE_NAME), stamp)
-                FinanceDatabase.setAsideDatabase(context.getDatabasePath(FinanceDatabase.FILE_NAME), stamp)
+                val stamp = FinanceDatabase.setAsideAll(
+                    context, context.getDatabasePath(FinanceDatabase.FILE_NAME),
+                    java.io.File(context.noBackupFilesDir, FinanceDatabase.KEY_FILE_NAME), System.currentTimeMillis(),
+                )
                 settings.dbSetAsideMillis = stamp
             }
         }

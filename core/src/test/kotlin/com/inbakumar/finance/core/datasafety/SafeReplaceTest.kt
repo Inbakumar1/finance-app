@@ -97,4 +97,21 @@ class SafeReplaceTest {
         assertTrue(f.byName(SafeReplace.writingName(today)).isEmpty())
         assertArrayEquals(new, f.byName(today).single())
     }
+
+    @Test fun anEarlierCheckedCopyStaysWhenTodaysWriteFails() {
+        // Second audit Y3: the leftover "-writing" copy from a failed run is that day's only good backup.
+        val f = FakeFolder().apply { add(SafeReplace.writingName(today), old) }
+        f.failWrite = { true }
+        assertThrows<java.io.IOException> { SafeReplace.write(f, today, new) }
+        assertArrayEquals(old, f.byName(SafeReplace.writingName(today)).single())
+    }
+
+    @Test fun anEarlierCheckedCopyStaysWhenTheFinalWriteFails() {
+        val f = FakeFolder().apply { add(SafeReplace.writingName(today), old) }
+        f.failWrite = { it == today }
+        assertThrows<java.io.IOException> { SafeReplace.write(f, today, new) }
+        val copies = f.byName(SafeReplace.writingName(today))
+        assertTrue(copies.any { it.contentEquals(old) })
+        assertTrue(copies.any { it.contentEquals(new) })
+    }
 }

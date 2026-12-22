@@ -30,6 +30,7 @@ interface BackupFolder {
  * 4. Remove the "-writing" copy, then keep only the newest [keep] backups.
  *
  * If step 3 fails, the checked "-writing" copy stays in the folder, so a backup is never lost.
+ * A "-writing" copy left by an earlier run is removed only after step 3 has been checked.
  */
 object SafeReplace {
     const val PREFIX = "Aagaaru-backup-"
@@ -45,13 +46,15 @@ object SafeReplace {
     fun write(folder: BackupFolder, name: String, bytes: ByteArray, keep: Int = 5): String {
         val temp = writingName(name)
         val before = folder.list()
-        // A "-writing" file left by an earlier failed run was never checked; it is replaced.
-        before.filter { it.name == temp }.forEach { folder.delete(it.id) }
+        // A "-writing" copy left by an earlier failed run may be the only checked copy of that
+        // day's backup (second audit Y3), so it stays until today's backup is written and checked.
+        val leftovers = before.filter { it.name == temp }
 
         val tempId = writeChecked(folder, temp, bytes)
         before.filter { it.name == name }.forEach { folder.delete(it.id) }
-        val finalId = writeChecked(folder, name, bytes) // on failure the checked temp copy stays
+        val finalId = writeChecked(folder, name, bytes) // on failure the checked temp copies stay
         runCatching { folder.delete(tempId) }
+        leftovers.forEach { runCatching { folder.delete(it.id) } }
 
         before.filter { it.name != name && isDatedBackup(it.name) }
             .sortedByDescending { it.name }.drop(keep - 1)
