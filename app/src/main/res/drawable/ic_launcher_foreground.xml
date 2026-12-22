@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Aagaaru "Thick and thin" mark: a heavy stroke up (money in), a hairline down (money out), a river for the crossbar. -->
+<!-- Aagaaru "Two channels" mark (0.15.0, #126): a wide channel brings money in, a narrow one lets it out, and what is kept stays in the pool between them (Kural 478). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <group android:scaleX="0.66" android:scaleY="0.66" android:translateX="13.74" android:translateY="15.06">
-        <path android:pathData="M60,22 L30,96 L45,96 L60,56 Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="28" android:startY="22" android:endX="92" android:endY="98"><item android:offset="0" android:color="#FFFBE9C0"/><item android:offset="0.55" android:color="#FFD9AA5E"/><item android:offset="1" android:color="#FFA06E2F"/></gradient></aapt:attr></path>
-        <path android:pathData="M60,22 L63,22 L92,96 L87,96 Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="28" android:startY="22" android:endX="92" android:endY="98"><item android:offset="0" android:color="#FFFBE9C0"/><item android:offset="0.55" android:color="#FFD9AA5E"/><item android:offset="1" android:color="#FFA06E2F"/></gradient></aapt:attr></path>
-        <path android:pathData="M49,76 C54,71 58,71 63,74.5 C68,78 73,78 79.5,73" android:strokeWidth="3.6" android:strokeLineCap="round"><aapt:attr name="android:strokeColor"><gradient android:type="linear" android:startX="28" android:startY="22" android:endX="92" android:endY="98"><item android:offset="0" android:color="#FFFBE9C0"/><item android:offset="0.55" android:color="#FFD9AA5E"/><item android:offset="1" android:color="#FFA06E2F"/></gradient></aapt:attr></path>
+    <group android:scaleX="0.66" android:scaleY="0.66" android:translateX="14.4" android:translateY="13.1">
+        <path android:pathData="M28,26 L42,26 L42,66 A23,23 0 0 0 88,66 L88,36 L92,36 L92,66 A32,32 0 0 1 28,66 Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="28" android:startY="26" android:endX="92" android:endY="98"><item android:offset="0" android:color="#FFFBE9C0"/><item android:offset="0.55" android:color="#FFD9AA5E"/><item android:offset="1" android:color="#FFA06E2F"/></gradient></aapt:attr></path>
+        <path android:strokeWidth="3" android:strokeLineCap="round" android:pathData="M50,79 C56,75 61,83 67,79 C73,75 77,82 81,79"><aapt:attr name="android:strokeColor"><gradient android:type="linear" android:startX="28" android:startY="26" android:endX="92" android:endY="98"><item android:offset="0" android:color="#FFFBE9C0"/><item android:offset="0.55" android:color="#FFD9AA5E"/><item android:offset="1" android:color="#FFA06E2F"/></gradient></aapt:attr></path>
     </group>
 </vector>

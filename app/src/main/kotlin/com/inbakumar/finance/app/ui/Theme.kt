@@ -25,7 +25,7 @@ import com.inbakumar.finance.app.R
  * Aagaaru design system. One place for colour, type, shape and spacing; screens use these
  * tokens and never their own colours or sizes.
  *
- * - Colour: onyx and gold come from the "Thick and thin" icon; inside the app teal means good
+ * - Colour: onyx and gold come from the "Two channels" icon; inside the app teal means good
  *   news, terracotta means money going out or something due, amber means a warning.
  *   Text colours pass the 4.5:1 contrast rule on their backgrounds.
  * - Type: Inter on Apple's text sizes (34 / 28 / 22 / 20 / 17 / 16 / 15 / 13 / 12).
