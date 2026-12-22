@@ -289,9 +289,8 @@ fun AagaaruMeter(inPaise: Long, outPaise: Long, modifier: Modifier = Modifier, w
         }
         // #119: the scale's ends and the figures sit under the arc, so the needle never crosses them.
         Row(Modifier.fillMaxWidth(0.82f)) {
+            // The half-way mark is the small line at the top of the arc, so only the ends are labelled here.
             Text("0%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
-            Text("50%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.weight(1f))
             Text("100%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
