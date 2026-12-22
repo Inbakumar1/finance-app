@@ -282,6 +282,18 @@ object SmsParser {
     )
     private val byDateRe = Regex("""\bby\s+(\d{1,2})[-/ .]+([a-z]{3,9}|\d{1,2})[-/ .,]+(\d{2,4})\b""", RegexOption.IGNORE_CASE)
 
+    /**
+     * A card bill from an SMS the user taught as "Bill due" (#127): [totalPaise] is the amount they picked;
+     * the card digits, minimum and due date are read from the text when it gives them.
+     */
+    fun billOf(bank: String, body: String, totalPaise: Long): SmsResult.Statement {
+        val text = body.replace(Regex("""\s+"""), " ").trim()
+        val min = minDueRe.find(text)?.let { toPaise(it.groupValues[1]) }
+        val due = (dueDateRe.find(text) ?: byDateRe.find(text))?.let { m -> dateOf(m.groupValues[1], m.groupValues[2], m.groupValues[3]) }
+        val last4 = (last4Re.find(text)?.groupValues?.get(1) ?: maskedDigitsRe.find(text)?.groupValues?.get(1))?.takeLast(4)
+        return SmsResult.Statement(bank, last4, totalPaise, min, due)
+    }
+
     /** A card statement or card bill with a total due, or null when [text] isn't one. */
     private fun statementOf(bank: String, text: String, lower: String): SmsResult.Statement? {
         if (!lower.contains("statement") && !lower.contains("due")) return null

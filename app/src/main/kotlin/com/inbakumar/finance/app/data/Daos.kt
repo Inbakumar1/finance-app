@@ -724,6 +724,10 @@ interface SmsDao {
     @Query("UPDATE sms_seen SET outcome = 'ADDED', transactionId = :transactionId, maskedText = NULL WHERE smsId = :smsId")
     suspend fun markTaught(smsId: Long, transactionId: Long)
 
+    /** A message taught as not money or as a bill (#127, #128): skipped from now on, its text forgotten. */
+    @Query("UPDATE sms_seen SET outcome = 'IGNORED', maskedText = NULL WHERE smsId = :smsId")
+    suspend fun markNotMoney(smsId: Long)
+
     @Query("SELECT MIN(receivedMillis) FROM sms_seen WHERE outcome = 'NOT_UNDERSTOOD' AND dismissed = 0")
     suspend fun earliestNotUnderstood(): Long?
 

@@ -54,11 +54,11 @@ fun SmsScreen(
     onReadNow: () -> Unit,
     onDismiss: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    onTeach: (SmsSeenEntity, Int, Long, Boolean, String?) -> Unit = { _, _, _, _, _ -> },
+    onTeach: (SmsSeenEntity, Int, Long, Boolean, String?, String) -> Unit = { _, _, _, _, _, _ -> },
 ) {
     var teaching by remember { mutableStateOf<SmsSeenEntity?>(null) }
     teaching?.let { row ->
-        TeachSmsSheet(row, onSave = { i, paise, moneyIn, shop -> onTeach(row, i, paise, moneyIn, shop); teaching = null }, onDismiss = { teaching = null })
+        TeachSmsSheet(row, onSave = { i, paise, moneyIn, shop, kind -> onTeach(row, i, paise, moneyIn, shop, kind); teaching = null }, onDismiss = { teaching = null })
     }
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { LargeTitle(stringResource(R.string.nav_sms)) }
@@ -186,14 +186,18 @@ fun SmsTurnOnCard(onTurnOn: () -> Unit, onOpenSettings: () -> Unit) {
 @Composable
 private fun TeachSmsSheet(
     row: SmsSeenEntity,
-    onSave: (amountIndex: Int, amountPaise: Long, moneyIn: Boolean, shop: String?) -> Unit,
+    onSave: (amountIndex: Int, amountPaise: Long, moneyIn: Boolean, shop: String?, kind: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val text = row.maskedText.orEmpty()
     val amounts = remember(text) { com.inbakumar.finance.core.sms.TaughtSms.amounts(text) }
     var picked by remember { mutableStateOf(0) }
     var amount by remember { mutableStateOf(amounts.firstOrNull()?.let { rupeesPlain(it.paise) } ?: "") }
-    var moneyIn by remember { mutableStateOf(false) }
+    val taught = com.inbakumar.finance.core.sms.TaughtSms
+    // What the message is (#127, #128): a spend, money in, a card bill due, or not money at all.
+    var what by remember { mutableStateOf(if (looksLikeBill(text)) "bill" else "spent") }
+    val moneyIn = what == "in"
+    val kind = when (what) { "bill" -> taught.BILL; "not" -> taught.NOT_MONEY; else -> taught.MONEY }
     var shop by remember { mutableStateOf("") }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -202,8 +206,15 @@ private fun TeachSmsSheet(
         ) {
             Text("Teach me this SMS", style = MaterialTheme.typography.titleLarge)
             Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (amounts.isNotEmpty()) {
-                Text("Which amount is the money?", style = MaterialTheme.typography.titleSmall)
+            Text("What is this message?", style = MaterialTheme.typography.titleSmall)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = what == "spent", onClick = { what = "spent" }, label = { Text("I spent it") })
+                FilterChip(selected = what == "in", onClick = { what = "in" }, label = { Text("Money came in") })
+                FilterChip(selected = what == "bill", onClick = { what = "bill" }, label = { Text("Bill due") })
+                FilterChip(selected = what == "not", onClick = { what = "not" }, label = { Text("Not money") })
+            }
+            if (amounts.isNotEmpty() && kind != taught.NOT_MONEY) {
+                Text(if (kind == taught.BILL) "Which amount is the total due?" else "Which amount is the money?", style = MaterialTheme.typography.titleSmall)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     amounts.forEachIndexed { i, a ->
                         FilterChip(
@@ -214,7 +225,7 @@ private fun TeachSmsSheet(
                     }
                 }
             }
-            OutlinedTextField(
+            if (kind != taught.NOT_MONEY) OutlinedTextField(
                 value = amount,
                 onValueChange = { v -> amount = v.filter { it.isDigit() || it == '.' } },
                 label = { Text("Amount in rupees") },
@@ -222,12 +233,7 @@ private fun TeachSmsSheet(
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Text("Which way did it go?", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !moneyIn, onClick = { moneyIn = false }, label = { Text("I spent it") })
-                FilterChip(selected = moneyIn, onClick = { moneyIn = true }, label = { Text("Money came in") })
-            }
-            OutlinedTextField(
+            if (kind == taught.MONEY) OutlinedTextField(
                 value = shop,
                 onValueChange = { shop = it.take(40) },
                 label = { Text("Shop or person (optional)") },
@@ -235,16 +241,37 @@ private fun TeachSmsSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
             val paise = amount.toBigDecimalOrNull()?.movePointRight(2)?.toLong() ?: 0L
-            Button(onClick = { onSave(picked, paise, moneyIn, shop) }, enabled = paise > 0, modifier = Modifier.fillMaxWidth()) {
-                Text("Add and remember")
+            Button(
+                onClick = { onSave(picked, paise, moneyIn, shop, kind) },
+                enabled = paise > 0 || kind == taught.NOT_MONEY,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    when (kind) {
+                        taught.BILL -> "Save as card bill and remember"
+                        taught.NOT_MONEY -> "Skip messages like this"
+                        else -> "Add and remember"
+                    },
+                )
             }
             Text(
-                "The wording is kept on this phone, without the numbers, so the next message like this is read too.",
+                when (kind) {
+                    taught.BILL -> "Becomes this card's bill reminder with its due date. It is never counted as a spend."
+                    taught.NOT_MONEY -> "Nothing is added. Messages worded like this are skipped from now on."
+                    else -> "The wording is kept on this phone, without the numbers, so the next message like this is read too."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
+}
+
+/** A message that reads like a card bill due: Teach me starts on "Bill due" for it. */
+private fun looksLikeBill(text: String): Boolean {
+    val t = text.lowercase()
+    return Regex("""\bdue\b""").containsMatchIn(t) && Regex("""\bcard\b""").containsMatchIn(t) &&
+        !Regex("""\b(spent|debited|paid|received|credited)\b""").containsMatchIn(t)
 }
 
 private fun rupeesPlain(paise: Long): String =

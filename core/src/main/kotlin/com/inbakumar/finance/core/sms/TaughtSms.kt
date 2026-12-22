@@ -19,7 +19,13 @@ object TaughtSms {
         val amountIndex: Int,
         val moneyIn: Boolean,
         val merchant: String? = null,
+        /** [MONEY] (a spend or money in), [BILL] (a card bill due, #127) or [NOT_MONEY] (skip it, #128). */
+        val kind: String = MONEY,
     )
+
+    const val MONEY = "money"
+    const val BILL = "bill"
+    const val NOT_MONEY = "not money"
 
     data class Amount(val text: String, val paise: Long)
 
@@ -33,8 +39,19 @@ object TaughtSms {
 
     fun words(body: String): List<String> = wordRe.findAll(body).map { it.value.lowercase() }.distinct().toList()
 
-    fun teach(bank: String, body: String, amountIndex: Int, moneyIn: Boolean, merchant: String?): Rule =
-        Rule(bank, words(body), amountIndex, moneyIn, merchant?.trim()?.ifEmpty { null })
+    fun teach(bank: String, body: String, amountIndex: Int, moneyIn: Boolean, merchant: String?, kind: String = MONEY): Rule {
+        require(kind in setOf(MONEY, BILL, NOT_MONEY)) { "Unknown kind $kind" }
+        return Rule(bank, words(body), amountIndex, moneyIn && kind == MONEY, merchant?.trim()?.ifEmpty { null }?.takeIf { kind == MONEY }, kind)
+    }
+
+    /** The best matching rule for [body], whatever its kind, or null. */
+    fun match(bank: String, body: String, rules: List<Rule>): Rule? {
+        val w = words(body)
+        return rules.filter { it.bank == bank }
+            .map { it to likeness(it.words, w) }
+            .filter { it.second >= SAME }
+            .maxByOrNull { it.second }?.first
+    }
 
     /** How alike two word lists are, 0 to 1. */
     fun likeness(a: List<String>, b: List<String>): Double {
@@ -46,11 +63,7 @@ object TaughtSms {
 
     /** The money in [body] by the best matching rule, or null. */
     fun read(bank: String, body: String, rules: List<Rule>): Pair<Rule, Long>? {
-        val w = words(body)
-        val rule = rules.filter { it.bank == bank }
-            .map { it to likeness(it.words, w) }
-            .filter { it.second >= SAME }
-            .maxByOrNull { it.second }?.first ?: return null
+        val rule = match(bank, body, rules) ?: return null
         val amount = amounts(body).getOrNull(rule.amountIndex) ?: return null
         return rule to amount.paise
     }

@@ -39,4 +39,23 @@ class TaughtSmsTest {
         assertEquals("Shop", back[0].merchant)
         assertTrue(TaughtSms.fromJson("not json").isEmpty())
     }
+
+    // 0.14.0 (#127, #128): a wording can be taught as a card bill or as not money. Made-up messages.
+    @Test fun aWordingCanBeTaughtAsABillOrAsNotMoney() {
+        val billText = "Your card XX1111 bill of Rs 900.00 is pending, pay by 05/01/27 to avoid charges"
+        val bill = TaughtSms.teach("Bank", billText, 0, moneyIn = true, merchant = "Shop", kind = TaughtSms.BILL)
+        assertEquals(TaughtSms.BILL, bill.kind)
+        assertEquals(false, bill.moneyIn)
+        assertEquals(null, bill.merchant)
+        val notice = TaughtSms.teach("Bank", "Your card XX1111 limit notice for Rs 10,000 is ready to view", 0, false, null, TaughtSms.NOT_MONEY)
+        val rules = listOf(bill, notice)
+        assertEquals(TaughtSms.BILL, TaughtSms.match("Bank", "Your card XX2222 bill of Rs 1,500.00 is pending, pay by 05/02/27 to avoid charges", rules)?.kind)
+        assertEquals(TaughtSms.NOT_MONEY, TaughtSms.match("Bank", "Your card XX3333 limit notice for Rs 20,000 is ready to view", rules)?.kind)
+        val st = SmsParser.billOf("Bank", billText, 90_000L)
+        assertEquals(java.time.LocalDate.of(2027, 1, 5), st.dueDate)
+        assertEquals("1111", st.last4)
+        // Rules saved before 0.14.0 have no kind: they read as money.
+        val old = TaughtSms.fromJson("""[{"bank":"Bank","words":["spent"],"amountIndex":0,"moneyIn":false}]""")
+        assertEquals(TaughtSms.MONEY, old.single().kind)
+    }
 }

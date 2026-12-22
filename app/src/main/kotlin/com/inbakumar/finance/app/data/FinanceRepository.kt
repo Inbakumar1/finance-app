@@ -858,8 +858,24 @@ class FinanceRepository(
                                 }
                             }
                             is SmsResult.NotUnderstood -> {
+                                // A wording the user taught as a card bill (#127) or as not money (#128).
+                                val taughtRule = com.inbakumar.finance.core.sms.TaughtSms.match(r.bank, sms.body, taught)
+                                if (taughtRule?.kind == com.inbakumar.finance.core.sms.TaughtSms.NOT_MONEY) {
+                                    rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_IGNORED, null, null)
+                                    continue
+                                }
+                                if (taughtRule?.kind == com.inbakumar.finance.core.sms.TaughtSms.BILL) {
+                                    val total = com.inbakumar.finance.core.sms.TaughtSms.amounts(sms.body).getOrNull(taughtRule.amountIndex)?.paise
+                                    if (total != null && total > 0) {
+                                        rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_IGNORED, null, null)
+                                        leftovers += SmsLeftoverEntity(sms.id, sms.timeMillis, r.bank, "statement")
+                                        statements += SmsParser.billOf(r.bank, sms.body, total)
+                                        continue
+                                    }
+                                }
                                 // A wording the user taught (A5) is read the way they showed.
                                 val read = com.inbakumar.finance.core.sms.TaughtSms.read(r.bank, sms.body, taught)
+                                    ?.takeIf { it.first.kind == com.inbakumar.finance.core.sms.TaughtSms.MONEY }
                                 if (read != null) {
                                     val (rule, paise) = read
                                     val kind = if (rule.moneyIn) TxnKind.INCOME else TxnKind.EXPENSE
@@ -1283,15 +1299,33 @@ class FinanceRepository(
         amountPaise: Long,
         moneyIn: Boolean,
         merchant: String?,
+        kind: String = com.inbakumar.finance.core.sms.TaughtSms.MONEY,
+        nowMillis: Long = System.currentTimeMillis(),
     ): Long = withContext(Dispatchers.IO) {
         val body = row.maskedText ?: error("That message is no longer kept.")
-        require(amountPaise > 0) { "Enter the amount." }
-        val bank = row.bank ?: "Bank"
         val taught = com.inbakumar.finance.core.sms.TaughtSms
-        val rule = taught.teach(bank, body, amountIndex, moneyIn, merchant)
+        require(kind == taught.NOT_MONEY || amountPaise > 0) { "Enter the amount." }
+        val bank = row.bank ?: "Bank"
+        val bill = if (kind == taught.BILL) SmsParser.billOf(bank, body, amountPaise) else null
+        require(bill == null || bill.dueDate != null) { "This message gives no due date I can read, so I can't make a bill from it." }
+        val rule = taught.teach(bank, body, amountIndex, moneyIn, merchant, kind)
         val rules = taughtRules().filterNot { it.bank == bank && taught.likeness(it.words, rule.words) >= 0.95 } + rule
         SealedText.write(taughtFile, taught.toJson(rules))
         val db = database()
+        // Not money (#128): skipped from now on, never added. Its text is forgotten now.
+        if (kind == taught.NOT_MONEY) {
+            db.sms().markNotMoney(row.smsId)
+            return@withContext 0L
+        }
+        // A card bill (#127): becomes the card's bill reminder, never a spend.
+        if (kind == taught.BILL) {
+            db.withTransaction {
+                keepCardBill(db, bill!!, nowMillis)
+                db.sms().insertLeftovers(listOf(SmsLeftoverEntity(row.smsId, row.receivedMillis, bank, "statement")))
+                db.sms().markNotMoney(row.smsId)
+            }
+            return@withContext 0L
+        }
         db.withTransaction {
             val kind = if (moneyIn) TxnKind.INCOME else TxnKind.EXPENSE
             val id = db.transactions().insert(

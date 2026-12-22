@@ -1382,9 +1382,15 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissSms(smsId: Long) = dataWork(null) { repository.dismissSms(smsId) }
 
     /** Teach me this SMS (A5). */
-    fun teachSms(row: SmsSeenEntity, amountIndex: Int, amountPaise: Long, moneyIn: Boolean, merchant: String?) =
-        dataWork("Added. Messages worded like this are read from now on.") {
-            repository.teachSms(row, amountIndex, amountPaise, moneyIn, merchant)
+    fun teachSms(row: SmsSeenEntity, amountIndex: Int, amountPaise: Long, moneyIn: Boolean, merchant: String?, kind: String) =
+        dataWork(
+            when (kind) {
+                com.inbakumar.finance.core.sms.TaughtSms.BILL -> "Saved as this card's bill. Messages worded like this update it from now on."
+                com.inbakumar.finance.core.sms.TaughtSms.NOT_MONEY -> "Skipped. Messages worded like this are skipped from now on."
+                else -> "Added. Messages worded like this are read from now on."
+            },
+        ) {
+            repository.teachSms(row, amountIndex, amountPaise, moneyIn, merchant, kind)
         }
 
     // ---- Best card to use ----
