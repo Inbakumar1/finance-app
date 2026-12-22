@@ -176,7 +176,7 @@ object PdfReport {
             val h = chartH * m.totalPaise / max
             val x = M + i * slot
             c.drawRoundRect(RectF(x + 6f, top + chartH - h, x + slot - 6f, top + chartH), 3f, 3f, paint(1f, if (m.totalPaise > avg * 1.15) clay else teal))
-            c.drawText(m.month.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH), x + 6f, top + chartH + 14f, paint(8f, grey))
+            c.drawText(com.inbakumar.finance.core.period.FinMonth.nameMonth(m.month, com.inbakumar.finance.app.data.Period.startDay).month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH), x + 6f, top + chartH + 14f, paint(8f, grey))
         }
         val ay = top + chartH - (chartH * avg / max).toFloat()
         c.drawLine(M, ay, M + width, ay, paint(1f, gold).apply { strokeWidth = 1f; pathEffect = android.graphics.DashPathEffect(floatArrayOf(4f, 4f), 0f) })

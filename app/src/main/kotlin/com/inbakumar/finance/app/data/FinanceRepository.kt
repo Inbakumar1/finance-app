@@ -1810,7 +1810,7 @@ class FinanceRepository(
         }
         return DailySummary(
             writtenAt = now,
-            monthName = month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + month.year,
+            monthName = FinMonth.nameMonth(month, Period.startDay).let { it.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + it.year },
             moneyInPaise = moneyIn.totalPaise ?: 0,
             moneyOutPaise = spent.totalPaise ?: 0,
             spendCount = spent.count,

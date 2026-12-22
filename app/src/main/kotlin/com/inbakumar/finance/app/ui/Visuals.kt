@@ -222,6 +222,7 @@ fun AagaaruMeter(inPaise: Long, outPaise: Long, modifier: Modifier = Modifier, w
         }
     }
     val shown = needle.value.coerceIn(0f, MAX_SHARE)
+    val over = m.inPaise > 0 && m.outPaise > m.inPaise || m.inPaise == 0L && m.outPaise > 0
     val countUp = if (share > 0f) (shown / share).coerceIn(0f, 1f) else 1f
     val shownSurplus = Math.round((if (surplus) m.surplusPaise else -m.surplusPaise) * countUp.toDouble() / 100.0) * 100
     val bigText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f
@@ -249,11 +250,20 @@ fun AagaaruMeter(inPaise: Long, outPaise: Long, modifier: Modifier = Modifier, w
                 val centre = Offset(size.width / 2, stroke / 2 + d / 2)
                 val radius = d / 2
                 drawArc(track, 180f, 180f, false, topLeft, arc, style = Stroke(stroke, cap = StrokeCap.Butt))
-                val lineAngle = 180f * (1f / MAX_SHARE)
+                // #119: the arc runs from nothing spent (left) to all of money in spent (right), like a
+                // fuel gauge. Past 100% the whole arc turns red and the needle rests at the end.
+                val lineAngle = 180f
                 val sweep = 180f * (shown / MAX_SHARE)
-                if (sweep > 0f) drawArc(inColor, 180f, minOf(sweep, lineAngle), false, topLeft, arc, style = Stroke(stroke))
-                if (sweep > lineAngle) drawArc(outColor, 180f + lineAngle, sweep - lineAngle, false, topLeft, arc, style = Stroke(stroke))
-                // The 100% line, across the arc; it pulses once when spending passes it.
+                if (sweep > 0f) drawArc(if (over) outColor else inColor, 180f, minOf(sweep, lineAngle), false, topLeft, arc, style = Stroke(stroke))
+                // A small mark at half way.
+                val h = Math.toRadians(270.0)
+                drawLine(
+                    ink.copy(alpha = 0.35f),
+                    Offset(centre.x + ((radius - stroke * 0.5f) * kotlin.math.cos(h)).toFloat(), centre.y + ((radius - stroke * 0.5f) * kotlin.math.sin(h)).toFloat()),
+                    Offset(centre.x + ((radius + stroke * 0.5f) * kotlin.math.cos(h)).toFloat(), centre.y + ((radius + stroke * 0.5f) * kotlin.math.sin(h)).toFloat()),
+                    strokeWidth = stroke * 0.08f,
+                )
+                // The 100% line at the end of the arc; it pulses once when spending passes it.
                 val a = Math.toRadians((180f + lineAngle).toDouble())
                 val inner = radius - stroke * (0.75f + 0.35f * pulse.value)
                 val outer = radius + stroke * (0.75f + 0.35f * pulse.value)
@@ -268,30 +278,38 @@ fun AagaaruMeter(inPaise: Long, outPaise: Long, modifier: Modifier = Modifier, w
                 val n = Math.toRadians((180f + 180f * (shown / MAX_SHARE)).toDouble())
                 val tip = radius - stroke * 0.9f
                 drawLine(
-                    if (shown > 1f) outColor else ink,
+                    if (over) outColor else ink,
                     centre,
                     Offset(centre.x + (tip * kotlin.math.cos(n)).toFloat(), centre.y + (tip * kotlin.math.sin(n)).toFloat()),
                     strokeWidth = stroke * 0.14f,
                     cap = StrokeCap.Round,
                 )
-                drawCircle(if (shown > 1f) outColor else ink, radius = stroke * 0.22f, center = centre)
+                drawCircle(if (over) outColor else ink, radius = stroke * 0.22f, center = centre)
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(bottom = 2.dp)) {
-                Text(
-                    if (surplus) "Surplus" else "Deficit",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (surplus) inColor else outColor,
-                )
-                Text(
-                    rupeesWhole(if (countUp >= 1f) (if (surplus) m.surplusPaise else -m.surplusPaise) else shownSurplus),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = if (surplus) MaterialTheme.colorScheme.onSurface else outColor,
-                )
-            }
+        }
+        // #119: the scale's ends and the figures sit under the arc, so the needle never crosses them.
+        Row(Modifier.fillMaxWidth(0.82f)) {
+            Text("0%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            Text("50%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            Text("100%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 4.dp)) {
+            Text(
+                if (surplus) "Surplus" else "Over by",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (surplus) inColor else outColor,
+            )
+            Text(
+                rupeesWhole(if (countUp >= 1f) (if (surplus) m.surplusPaise else -m.surplusPaise) else shownSurplus),
+                style = MaterialTheme.typography.headlineMedium,
+                color = if (surplus) MaterialTheme.colorScheme.onSurface else outColor,
+            )
         }
         m.percentSpent?.let { pct ->
             Text(
-                "Spent $pct% of money in · the line is 100%",
+                "Spent $pct% of money in",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),
@@ -322,8 +340,8 @@ fun AagaaruMeter(inPaise: Long, outPaise: Long, modifier: Modifier = Modifier, w
     }
 }
 
-/** The meter goes up to one and a half times money in; past that the needle rests at the end. */
-private const val MAX_SHARE = 1.5f
+/** #119: the meter's arc is all of money in; past that the needle rests at the end and turns red. */
+private const val MAX_SHARE = 1f
 
 /** Money in and out for each week of the month, side by side (#98). */
 @Composable

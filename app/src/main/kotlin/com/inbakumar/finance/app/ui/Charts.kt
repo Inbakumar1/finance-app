@@ -91,7 +91,7 @@ fun TrendChart(
 
 /** "Dec 2026". */
 fun monthYearShort(m: java.time.YearMonth): String =
-    m.month.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH) + " " + m.year
+    shownMonth(m).let { it.month.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH) + " " + it.year }
 
 /**
  * #102: when a chart has more months than fit, a row of arrows above it moves the view one month

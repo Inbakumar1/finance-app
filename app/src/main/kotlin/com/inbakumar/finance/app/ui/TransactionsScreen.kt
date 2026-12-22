@@ -83,13 +83,18 @@ fun whenText(millis: Long, zone: ZoneId): String {
     }
 }
 
-fun monthTitle(month: YearMonth): String = month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + month.year
+fun monthTitle(month: YearMonth): String = shownMonth(month).let { it.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + it.year }
+
+/** #121: the name a spending month shows under, the calendar month holding most of its days. */
+fun shownMonth(month: YearMonth): YearMonth =
+    com.inbakumar.finance.core.period.FinMonth.nameMonth(month, com.inbakumar.finance.app.data.Period.startDay)
 
 /** Money in (income, refund, cashback) shows with a plus; transfers and card payments in grey. */
 @Composable
 private fun amountText(t: TransactionEntity): Pair<String, Color> = when {
     t.kind in SPEND_KINDS -> rupees(t.amountPaise) to MaterialTheme.colorScheme.onSurface
-    t.kind in setOf("INCOME", "REFUND", "CASHBACK", "WALLET_IN") -> "+" + rupees(t.amountPaise) to aagaaru.good
+    // #122: money in always shows as a plus, even if an older backup saved it with a minus sign.
+    t.kind in setOf("INCOME", "REFUND", "CASHBACK", "WALLET_IN") -> "+" + rupees(kotlin.math.abs(t.amountPaise)) to aagaaru.good
     else -> rupees(t.amountPaise) to MaterialTheme.colorScheme.onSurfaceVariant
 }
 
@@ -542,6 +547,7 @@ internal const val MONTH_CHIPS = 12L
 internal fun monthChipLabel(month: YearMonth, thisMonth: YearMonth): String = when (month) {
     thisMonth -> "This month"
     thisMonth.minusMonths(1) -> "Last month"
-    else -> month.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH) +
-        if (month.year == thisMonth.year) "" else " " + month.year
+    else -> shownMonth(month).let { n ->
+        n.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH) + if (n.year == shownMonth(thisMonth).year) "" else " " + n.year
+    }
 }

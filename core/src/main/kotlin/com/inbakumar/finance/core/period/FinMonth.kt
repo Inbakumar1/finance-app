@@ -62,6 +62,19 @@ object FinMonth {
     }
 
     /** Short label for a period that isn't the calendar month: "25 Dec – 24 Jan". */
+    /**
+     * #121: the calendar month a spending month is named after: the one that holds most of its
+     * days. A month that starts on the 26th (26 Nov to 25 Dec) is named December. Only the name
+     * changes; the month's key stays [month], so nothing stored moves.
+     */
+    fun nameMonth(month: YearMonth, startDay: Int): YearMonth {
+        val d = clampDay(startDay)
+        if (d == 1) return month
+        val inStart = month.lengthOfMonth() - d + 1
+        val inNext = d - 1
+        return if (inNext > inStart) month.plusMonths(1) else month
+    }
+
     fun rangeLabel(month: YearMonth, startDay: Int): String? {
         if (clampDay(startDay) == 1) return null
         val f = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH)

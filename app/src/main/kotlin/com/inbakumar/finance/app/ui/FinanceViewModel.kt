@@ -295,6 +295,9 @@ data class MoneyInState(
     val groups: List<Pair<String, Long>> = emptyList(),
     val totalPaise: Long = 0,
     val trend: List<MonthTotal> = emptyList(),
+    /** #120: credits left out of money in this month as Don's own transfers, so none vanish silently. */
+    val leftOutCount: Int = 0,
+    val leftOutPaise: Long = 0,
 )
 
 /** Which money-in group a row belongs to on the money-in screen. */
@@ -1291,8 +1294,10 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                         val (f, t) = monthBounds(m)
                         MonthTotal(m, db.transactions().moneyInBetweenNow(MONEY_IN_KINDS, f, t, Period.salaryEarlyMillis).totalPaise ?: 0L)
                     }
+                    val leftOut = db.transactions().leftOutTransfers(appSettings.moneyInChecked.toList(), from, to)
                     MoneyInState(
                         loading = false, month = month, rows = rows,
+                        leftOutCount = leftOut.size, leftOutPaise = leftOut.sumOf { it.amountPaise },
                         groups = rows.groupBy { moneyInGroup(it) }.map { (g, list) -> g to list.sumOf { it.amountPaise } }
                             .sortedByDescending { it.second },
                         totalPaise = rows.sumOf { it.amountPaise },

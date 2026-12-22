@@ -64,12 +64,15 @@ class BackupCsvImporter(private val zone: ZoneId = ZoneId.of("Asia/Kolkata")) {
                             val rawAccount = f("account")
                             val last4 = maskAccount(rawAccount)
                             if (last4 != null && last4 != rawAccount) report.maskedAccounts++
+                            val kind = TxnKind.fromBackupCsv(type)
                             txns += Transaction(
                                 sourceRow = rowNo,
                                 time = time,
-                                amountPaise = amount,
+                                // #122: the other app writes refunds and cashback with a minus sign. The kind
+                                // already says which way the money went, so money in is kept positive.
+                                amountPaise = if (kind in MONEY_IN && amount < 0) -amount else amount,
                                 currency = f("currency").takeIf { it.length == 3 && it.all(Char::isLetter) } ?: "INR",
-                                kind = TxnKind.fromBackupCsv(type),
+                                kind = kind,
                                 rawType = type,
                                 bank = f("bank_name").ifEmpty { null },
                                 accountLast4 = last4,
@@ -148,6 +151,7 @@ class BackupCsvImporter(private val zone: ZoneId = ZoneId.of("Asia/Kolkata")) {
             else -> null
         }
 
+        private val MONEY_IN = setOf(TxnKind.REFUND, TxnKind.CASHBACK, TxnKind.INCOME, TxnKind.WALLET_IN)
         private val REQUIRED = listOf("date", "note", "category", "amount", "account", "type", "mapping_code", "time_in_millis")
 
         /** The other app writes 0 for unknown times, which shows as 1970. Anything before 2000 is treated as missing. */

@@ -208,12 +208,12 @@ private fun HomeCard(
 }
 
 private fun monthName(state: HomeState): String =
-    state.month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + state.month.year +
+    monthTitle(state.month) +
         (state.periodLabel?.let { " ($it)" } ?: "")
 
 /** Three-letter month names for the trend chart. */
 fun trendLabels(months: List<java.time.YearMonth>): List<String> =
-    months.map { it.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH) }
+    months.map { shownMonth(it).month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH) }
 
 /** The Aagaaru meter: money in against money out this month, with Kural 478 under it. */
 @Composable

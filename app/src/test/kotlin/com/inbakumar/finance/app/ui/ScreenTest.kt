@@ -308,7 +308,15 @@ class ScreenTest {
     @Test fun meterAddsUp() {
         compose.setContent { FinanceTheme { AagaaruMeter(94_260_40, 81_823_49) } }
         compose.onNodeWithText("₹12,437").assertExists()
-        compose.onNodeWithText("Spent 87% of money in · the line is 100%").assertExists()
+        compose.onNodeWithText("Spent 87% of money in").assertExists()
+        // #119: the scale's ends are labelled under the arc.
+        compose.onNodeWithText("100%").assertExists()
+    }
+
+    @Test fun meterOverSpendSaysHowMuchOver() {
+        compose.setContent { FinanceTheme { AagaaruMeter(50_000_00, 60_000_00) } }
+        compose.onNodeWithText("Over by").assertExists()
+        compose.onNodeWithText("₹10,000").assertExists()
     }
 
     @Config(qualifiers = "+night")

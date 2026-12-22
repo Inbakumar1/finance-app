@@ -155,7 +155,7 @@ private fun MonthSwitcher(month: YearMonth, earliest: YearMonth?, onMonth: (Year
         IconButton(onClick = { onMonth(month.minusMonths(1)) }, enabled = earliest == null || month.isAfter(earliest)) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous month")
         }
-        Text(monthName.format(month), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+        Text(monthName.format(shownMonth(month)), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
         IconButton(onClick = { onMonth(month.plusMonths(1)) }, enabled = month.isBefore(current)) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next month")
         }
@@ -164,7 +164,7 @@ private fun MonthSwitcher(month: YearMonth, earliest: YearMonth?, onMonth: (Year
 
 @Composable
 private fun Headline(r: MonthReport) {
-    val name = r.month.month.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)
+    val name = shownMonth(r.month).month.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)
     val period = if (r.isComplete) "in $name" else "so far this month (to ${r.throughDay} $name)"
     val change = r.changePaise
     val compare = when {

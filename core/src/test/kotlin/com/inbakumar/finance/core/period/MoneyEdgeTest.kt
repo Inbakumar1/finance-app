@@ -80,4 +80,14 @@ class MoneyEdgeTest {
         assertEquals("-₹1,23,456.50", Money.format(-12345650))
         assertEquals("₹1,00,00,000.00", Money.format(1_000_000_000))
     }
+
+    @Test fun `a month is named after the calendar month holding most of its days`() {
+        // #121: 26 Nov to 25 Dec is December; 5 Dec to 4 Jan stays December; the 1st changes nothing.
+        assertEquals(YearMonth.of(2026, 12), FinMonth.nameMonth(YearMonth.of(2026, 11), 26))
+        assertEquals(YearMonth.of(2026, 12), FinMonth.nameMonth(YearMonth.of(2026, 12), 5))
+        assertEquals(YearMonth.of(2026, 12), FinMonth.nameMonth(YearMonth.of(2026, 12), 1))
+        assertEquals(YearMonth.of(2027, 1), FinMonth.nameMonth(YearMonth.of(2026, 12), 26))
+        // 16 Nov to 15 Dec: 15 days each side, so it keeps the month it starts in.
+        assertEquals(YearMonth.of(2026, 11), FinMonth.nameMonth(YearMonth.of(2026, 11), 16))
+    }
 }

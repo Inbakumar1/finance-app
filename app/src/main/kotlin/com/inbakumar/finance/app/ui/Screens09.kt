@@ -330,6 +330,18 @@ fun MoneyInScreen(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )
         }
+        if (state.leftOutCount > 0) {
+            item {
+                // #120: what was left out, so a credit never disappears without a word.
+                Text(
+                    "Left out as your own transfers: ${state.leftOutCount} " + (if (state.leftOutCount == 1) "entry" else "entries") +
+                        ", ${rupeesWhole(state.leftOutPaise)}. Open one in Spends and set it back to Income if it was money in.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).testTag("money-in-left-out"),
+                )
+            }
+        }
         when {
             state.loading -> item { Group { GroupRow(stringResource(R.string.summary_loading), "", divider = false) } }
             state.rows.isEmpty() -> item { Group { GroupRow(stringResource(R.string.money_in_none), "", divider = false) } }
