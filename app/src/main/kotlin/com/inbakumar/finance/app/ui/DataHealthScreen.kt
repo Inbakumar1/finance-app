@@ -86,6 +86,18 @@ fun DataHealthScreen(state: DataHealthState, zone: ZoneId, modifier: Modifier = 
                         }
                     }
                 }
+                SectionLabel("Recent changes")
+                Group {
+                    if (h.changes.isEmpty()) GroupRow("No changes noted yet", "", divider = false)
+                    else h.changes.forEachIndexed { i, c ->
+                        GroupRow(
+                            c.what + if (c.count > 1) " (${c.count})" else "",
+                            if (c.by == com.inbakumar.finance.core.health.ChangeLog.YOU) "You" else "Aagaaru",
+                            subtitle = longDate(c.atMillis, zone),
+                            divider = i < h.changes.lastIndex,
+                        )
+                    }
+                }
                 SectionLabel("Your time in Aagaaru")
                 Group {
                     GroupRow("Today", minutes(h.screenSecondsToday))

@@ -187,6 +187,7 @@ class FinanceRepository(
                 database.sms().markReplaced()
                 database.imports().insert(summary)
             }
+            logChange(com.inbakumar.finance.core.health.ChangeLog.YOU, "Imported a backup file (earlier import replaced)", summary.transactions, nowMillis)
             summary
         }
 
@@ -997,6 +998,11 @@ class FinanceRepository(
                     applyShopNames(database)
                 }
                 if (balanceReadings.isNotEmpty()) runCatching { keepBalanceHistory(balanceReadings) }
+                val auto = com.inbakumar.finance.core.health.ChangeLog.AUTO
+                logChange(auto, if (rereading) "Added from bank SMS (read again with newer rules)" else "Added from bank SMS", added, nowMillis)
+                logChange(auto, "Bank SMS already held, not added again", duplicates, nowMillis)
+                logChange(auto, "Bank SMS left in Not understood", notUnderstood, nowMillis)
+                logMoneyInChanges()
                 if (rereading) settings.smsRulesVersion = SmsParser.VERSION
                 SmsSyncResult(added, duplicates, notUnderstood)
             }
@@ -1034,6 +1040,8 @@ class FinanceRepository(
             ownSenders = settings.ownMoneySenders,
         )
         changes.forEach { database.transactions().setKind(it.id, it.newKind) }
+        // Noted in the change history once the database transaction is done (T13).
+        moneyInChanged += changes.size
         if (changes.isNotEmpty()) settings.moneyInChecked = done + changes.map { it.id }
         return changes.size
     }
@@ -1349,6 +1357,7 @@ class FinanceRepository(
             }
         }
         settings.moneyInCheckVersion = 2
+        logMoneyInChanges()
     }
 
     private val taughtFile get() = java.io.File(context.filesDir, "taught-sms.json")
@@ -1356,6 +1365,38 @@ class FinanceRepository(
     // ---- Data health (F26): job run times, balance check (T25), missing SMS (G1), time on screen ----
 
     private val balanceFile get() = java.io.File(context.filesDir, "balance-history.json")
+    private val changeFile get() = java.io.File(context.filesDir, "change-log.json")
+    private val changeLock = kotlinx.coroutines.sync.Mutex()
+    @Volatile private var moneyInChanged = 0
+
+    private suspend fun logMoneyInChanges() {
+        val n = moneyInChanged
+        moneyInChanged = 0
+        logChange(com.inbakumar.finance.core.health.ChangeLog.AUTO, "Money in re-checked: type changed (transfer, salary or refund)", n)
+    }
+
+    /**
+     * Change history (T13): notes what changed entries and who did it. Never stops the change itself:
+     * a note that can't be written is skipped.
+     */
+    suspend fun logChange(by: String, what: String, count: Int = 1, nowMillis: Long = System.currentTimeMillis()) {
+        if (count <= 0) return
+        withContext(Dispatchers.IO) {
+            changeLock.withLock {
+                runCatching {
+                    val log = com.inbakumar.finance.core.health.ChangeLog
+                    val list = SealedText.read(changeFile)?.let { log.fromJson(it) } ?: emptyList()
+                    SealedText.write(changeFile, log.toJson(log.with(list, log.Entry(nowMillis, by, what.take(120), count))))
+                }
+            }
+        }
+    }
+
+    /** The newest [limit] changes, newest first (T13). */
+    suspend fun recentChanges(limit: Int = 30): List<com.inbakumar.finance.core.health.ChangeLog.Entry> = withContext(Dispatchers.IO) {
+        runCatching { SealedText.read(changeFile)?.let { com.inbakumar.finance.core.health.ChangeLog.fromJson(it) } }.getOrNull()
+            .orEmpty().sortedByDescending { it.atMillis }.take(limit)
+    }
 
     private fun balanceHistory(): List<com.inbakumar.finance.core.health.BalanceHistory.Entry> =
         SealedText.read(balanceFile)?.let { com.inbakumar.finance.core.health.BalanceHistory.fromJson(it) } ?: emptyList()
@@ -1400,6 +1441,7 @@ class FinanceRepository(
             balanceAccounts = history.map { it.last4 }.distinct().size,
             screenSecondsToday = screen[today] ?: 0L,
             screenSecondsWeek = screen.filterKeys { it > today.minusDays(7) }.values.sum(),
+            changes = recentChanges(),
         )
     }
 
@@ -2075,6 +2117,8 @@ data class DataHealth(
     val balanceAccounts: Int,
     val screenSecondsToday: Long,
     val screenSecondsWeek: Long,
+    /** The newest changes to entries, newest first (T13). */
+    val changes: List<com.inbakumar.finance.core.health.ChangeLog.Entry> = emptyList(),
 )
 
 /** A stretch where one account's bank balance moved differently from Aagaaru's entries (T25). */

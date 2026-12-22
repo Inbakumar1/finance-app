@@ -54,4 +54,13 @@ class HealthChecksTest {
         assertEquals(list, BalanceHistory.fromJson(BalanceHistory.toJson(list)))
         assertTrue(BalanceHistory.fromJson("oops").isEmpty())
     }
+
+    @Test fun changeLogKeepsTheNewestInOrder() {
+        var log = emptyList<ChangeLog.Entry>()
+        repeat(ChangeLog.MAX + 3) { log = ChangeLog.with(log, ChangeLog.Entry(t + it, ChangeLog.AUTO, "Read bank SMS")) }
+        log = ChangeLog.with(log, ChangeLog.Entry(t - 1, ChangeLog.YOU, "Changed a category"))
+        assertEquals(ChangeLog.MAX, log.size)
+        assertEquals(t + ChangeLog.MAX + 2, log.last().atMillis)
+        assertEquals(log, ChangeLog.fromJson(ChangeLog.toJson(log)))
+    }
 }

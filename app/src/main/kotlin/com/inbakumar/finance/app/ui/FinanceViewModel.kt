@@ -1255,7 +1255,12 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     private fun dataWork(done: String?, block: suspend () -> Unit) {
         viewModelScope.launch {
             runCatching { block() }
-                .onSuccess { if (done != null) _notice.value = done }
+                .onSuccess {
+                    if (done != null) {
+                        _notice.value = done
+                        repository.logChange(com.inbakumar.finance.core.health.ChangeLog.YOU, done)
+                    }
+                }
                 .onFailure {
                     if (it is CancellationException) throw it
                     crashLog.record("Change not saved", it)
