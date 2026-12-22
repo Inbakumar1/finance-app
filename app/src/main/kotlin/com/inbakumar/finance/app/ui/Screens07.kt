@@ -326,16 +326,33 @@ fun CompareScreen(
     onMonth: (java.time.YearMonth) -> Unit,
     onOpen: (TransactionEntity) -> Unit,
     modifier: Modifier = Modifier,
+    onPickFile: () -> Unit = {},
+    onBackToImport: () -> Unit = {},
 ) {
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).testTag("compare")) {
         LargeTitle(stringResource(R.string.nav_compare))
+        // F25: a compare-only check reads the other app's file and changes nothing in Aagaaru.
+        Group {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (state.fromFile) "Compared with the file you picked. Nothing was imported or changed."
+                    else "Pick the other app's backup file to compare it with what Aagaaru read on its own. Nothing is imported or changed.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onPickFile) { Text(if (state.fromFile) "Pick another file" else "Compare with a file") }
+                    if (state.fromFile) TextButton(onClick = onBackToImport) { Text("Back") }
+                }
+            }
+        }
         when {
             state.loading -> Note("Comparing…")
             state.error != null -> Note(state.error)
-            !state.hasOtherApp -> Note("Import a backup file to compare. Without one, Aagaaru's totals are its own.")
+            !state.fromFile && !state.hasOtherApp -> Note("No backup file has been imported, so there is nothing else to compare here.")
             else -> {
                 Text(
-                    "Each month's spending in Aagaaru and in your latest backup file. Tap a month to see what makes the difference.",
+                    if (state.fromFile) "Each month's spending as Aagaaru read it and as the file holds it. Tap a month to see entries only one side has."
+                    else "Each month's spending in Aagaaru and in your latest backup file. Tap a month to see what makes the difference.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
@@ -347,7 +364,9 @@ fun CompareScreen(
                         if (i < state.months.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
-                state.months.firstOrNull { it.month == state.selected }?.let { m -> CompareDetail(m, zone, onOpen) }
+                state.months.firstOrNull { it.month == state.selected }?.let { m ->
+                    if (state.fromFile) FileCompareDetail(m, zone, onOpen) else CompareDetail(m, zone, onOpen)
+                }
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -389,6 +408,28 @@ private fun BarLine(label: String, paise: Long, max: Long, color: Color) {
             Box(Modifier.fillMaxWidth((paise.toFloat() / max).coerceIn(0f, 1f)).height(8.dp).background(color, RoundedCornerShape(4.dp)))
         }
         Text(rupeesWhole(paise), style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(88.dp).padding(start = 8.dp))
+    }
+}
+
+/** F25: entries only one side holds, after pairing equal amounts at close times. */
+@Composable
+private fun FileCompareDetail(m: MonthComparison, zone: ZoneId, onOpen: (TransactionEntity) -> Unit) {
+    SectionLabel(monthTitle(m.month) + ": what only one side has")
+    Group {
+        GroupRow("Found in both", m.paired.toString())
+        GroupRow("Only in Aagaaru", m.onlyInAagaaru.size.toString() + " · " + rupeesWhole(m.onlyInAagaaru.sumOf { it.amountPaise }))
+        GroupRow("Only in the other app", m.onlyInOther.size.toString() + " · " + rupeesWhole(m.onlyInOther.sumOf { it.amountPaise }), divider = false)
+    }
+    val mine = m.onlyInAagaaru.sortedByDescending { it.amountPaise }.take(30)
+    if (mine.isNotEmpty()) {
+        SectionLabel("Only in Aagaaru")
+        Group { mine.forEachIndexed { i, t -> TransactionRow(t, zone, divider = i < mine.lastIndex, onClick = { onOpen(t) }) } }
+    }
+    val other = m.onlyInOther.sortedByDescending { it.amountPaise }.take(30)
+    if (other.isNotEmpty()) {
+        SectionLabel("Only in the other app")
+        // These live only in the file, so there is nothing in Aagaaru to open.
+        Group { other.forEachIndexed { i, t -> TransactionRow(t, zone, divider = i < other.lastIndex, onClick = {}) } }
     }
 }
 

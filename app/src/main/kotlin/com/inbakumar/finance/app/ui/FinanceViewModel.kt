@@ -419,6 +419,8 @@ data class ComparisonState(
     val selected: YearMonth? = null,
     val hasOtherApp: Boolean = true,
     val error: String? = null,
+    /** F25: the months come from a file Don picked for a compare-only check, not from an import. */
+    val fromFile: Boolean = false,
 )
 
 sealed interface ImportUi {
@@ -1904,6 +1906,26 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                     if (it is CancellationException) throw it
                     crashLog.record("Comparison error", it)
                     _comparison.value = ComparisonState(loading = false, error = "The comparison could not be worked out.")
+                }
+        }
+    }
+
+    /** F25: compares Aagaaru's own reads with another app's backup file. Nothing is imported or changed. */
+    fun compareWithFile(uri: Uri) {
+        _comparison.value = ComparisonState(loading = true, fromFile = true)
+        viewModelScope.launch {
+            runCatching { repository.compareWithBackupFile(uri) }
+                .onSuccess { months ->
+                    val pick = months.lastOrNull { it.onlyInAagaaru.isNotEmpty() || it.onlyInOther.isNotEmpty() }?.month ?: months.lastOrNull()?.month
+                    _comparison.value = ComparisonState(loading = false, months = months, selected = pick, fromFile = true)
+                }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Compare file error", it)
+                    _comparison.value = ComparisonState(
+                        loading = false, fromFile = true,
+                        error = (it as? IllegalArgumentException)?.message ?: "That file could not be compared. Is it the other app's backup file?",
+                    )
                 }
         }
     }

@@ -72,11 +72,10 @@ class SmsSyncTest {
         assertEquals(0, again.added + again.duplicates + again.notUnderstood)
         assertEquals(3, db.transactions().count().first())
 
-        // A newer backup file that holds the Zomato spend removes its SMS copy.
+        // A newer backup file that holds the Zomato spend: its SMS copy is found, to be marked, never deleted (T24).
         db.transactions().insertAll(listOf(imported(t + 90 * minute, 500, "ZOMATO", "Food", "1234")))
-        assertEquals(1, db.transactions().deleteSmsCoveredByImport())
-        db.sms().markReplaced()
-        assertEquals(3, db.transactions().count().first())
+        assertEquals(1, db.transactions().smsSurelyInImport().size)
+        assertEquals(4, db.transactions().count().first())
         assertTrue(repo.smsReadFrom() >= t)
     }
 

@@ -155,13 +155,27 @@ class FinanceRepository(
                 database.categories().fillFromTransactions()
                 database.transactions().applyPayeeRules(SPEND_KINDS)
                 syncAutoBills(database, plannedBills, nowMillis)
-                // Spends read from SMS that this backup surely holds go, so nothing counts twice.
-                // Ones that only may be in it (card digits missing) go to Review instead.
-                database.transactions().deleteSmsCoveredByImport()
+                // T24 (0.14.0): nothing is deleted. Spends read from SMS that this backup surely holds are
+                // marked "same spend" on Review, so they count once and Undo brings them back. Ones that
+                // only may be in it (card digits missing) wait on Review.
                 val keptDifferent = database.duplicates().secondIdsDecided(ORIGIN_SMS_IMPORT, DECISION_DIFFERENT).toSet()
+                database.transactions().allSmsExcludedByImport().forEach { database.transactions().setExcluded(it, false) }
                 database.duplicates().deleteByOrigin(ORIGIN_SMS_IMPORT)
+                val sure = database.transactions().smsSurelyInImport()
+                val sureIds = sure.map { it.smsId }.toSet()
                 database.duplicates().insertAll(
-                    database.transactions().smsMaybeInImport().map { p ->
+                    sure.map { p ->
+                        val different = p.smsId in keptDifferent
+                        DuplicatePairEntity(
+                            firstId = p.importedId, secondId = p.smsId, certain = true,
+                            decision = if (different) DECISION_DIFFERENT else DECISION_SAME,
+                            decidedAtMillis = nowMillis, origin = ORIGIN_SMS_IMPORT,
+                        )
+                    },
+                )
+                sure.filter { it.smsId !in keptDifferent }.forEach { database.transactions().setExcluded(it.smsId, true) }
+                database.duplicates().insertAll(
+                    database.transactions().smsMaybeInImport().filter { it.smsId !in sureIds }.map { p ->
                         val different = p.smsId in keptDifferent
                         DuplicatePairEntity(
                             firstId = p.importedId, secondId = p.smsId, certain = false,
@@ -649,6 +663,47 @@ class FinanceRepository(
                 onlyInAagaaru = list.filter { it.origin != ORIGIN_IMPORT && counted(it) },
                 markedSame = imported.filter { it.excluded },
                 notCounted = imported.filter { !it.excluded && categoryOrUncategorised(it.category) in uncounted },
+            )
+        }
+    }
+
+    /**
+     * Compare-only check against another app's backup file (F25): each of the last [months] months as
+     * Aagaaru holds it from its own reads (SMS, email, typed) and as the file holds it, with the entries
+     * only one side has. The file is read in memory; nothing is imported, changed or deleted.
+     */
+    suspend fun compareWithBackupFile(uri: Uri, months: Int = 3): List<MonthComparison> = withContext(Dispatchers.IO) {
+        val bytes = readLimited(uri, BACKUP_CSV_MAX_BYTES, "That file is too big to be a backup file (over 50 MB).")
+        val parsed = BackupCsvImporter(zone).import(utf8Reader(java.io.ByteArrayInputStream(bytes)))
+        require(parsed.report.records <= BACKUP_CSV_MAX_ROWS) { "That file has more than 300,000 rows, so it isn't read." }
+        val database = database()
+        val last = thisMonth()
+        val from = monthBounds(last.minusMonths((months - 1).toLong()), zone).first
+        val to = monthBounds(last, zone).second
+        val spendKinds = SPEND_KINDS.toSet()
+        val uncounted = database.categories().allNow().filter { !it.counted }.map { it.name }.toSet()
+        val mine = database.transactions().allSpendsBetween(SPEND_KINDS, from, to)
+            .filter { it.origin != ORIGIN_IMPORT && !it.excluded && categoryOrUncategorised(it.category) !in uncounted }
+        val other = parsed.transactions
+            .filter { it.kind.name in spendKinds && it.time.toEpochMilli() in from until to }
+            .map { it.toEntity(ORIGIN_COMPARE) }
+        (0 until months).map { i ->
+            val month = last.minusMonths((months - 1 - i).toLong())
+            val m = mine.filter { FinMonth.of(it.timeMillis, zone, Period.startDay) == month }
+            val o = other.filter { FinMonth.of(it.timeMillis, zone, Period.startDay) == month }
+            val r = com.inbakumar.finance.core.report.CrossCheck.compare(
+                m.map { com.inbakumar.finance.core.report.CrossCheck.Item(it.timeMillis, it.amountPaise) },
+                o.map { com.inbakumar.finance.core.report.CrossCheck.Item(it.timeMillis, it.amountPaise) },
+            )
+            MonthComparison(
+                month = month,
+                aagaaruPaise = m.sumOf { it.amountPaise },
+                otherAppPaise = o.sumOf { it.amountPaise },
+                onlyInAagaaru = r.onlyMine.map { m[it] },
+                markedSame = emptyList(),
+                notCounted = emptyList(),
+                onlyInOther = r.onlyOther.map { o[it] },
+                paired = r.paired,
             )
         }
     }
@@ -1946,6 +2001,10 @@ data class MonthComparison(
     val markedSame: List<TransactionEntity>,
     /** imported spends in categories Don keeps out of totals. */
     val notCounted: List<TransactionEntity>,
+    /** In a compare-only check (F25): entries the other app's file holds that Aagaaru doesn't. */
+    val onlyInOther: List<TransactionEntity> = emptyList(),
+    /** In a compare-only check: entries found on both sides. */
+    val paired: Int = 0,
 ) {
     val differencePaise: Long get() = aagaaruPaise - otherAppPaise
 

@@ -231,6 +231,11 @@ class MainActivity : FragmentActivity() {
         lockState.onPickerClosed()
         if (uri != null) vm.statementPicked(uri)
     }
+    /** F25: another app's backup file, read for a compare-only check and never imported. */
+    private val pickCompareFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        lockState.onPickerClosed()
+        if (uri != null) vm.compareWithFile(uri)
+    }
     private val createPdf = registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         lockState.onPickerClosed()
         if (uri != null) vm.writePdfReport(uri)
@@ -365,6 +370,7 @@ class MainActivity : FragmentActivity() {
                         incoming = incoming.value,
                         onIncomingUsed = { incoming.value = null },
                         onPickStatement = { launchPicker { pickStatement.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) } },
+                        onPickCompareFile = { launchPicker { pickCompareFile.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) } },
                         onPdf = {
                             val name = "Aagaaru-report-" + java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")) + ".pdf"
                             launchPicker { createPdf.launch(name) }
@@ -461,6 +467,7 @@ private fun MainContent(
     beforeLeaving: () -> Unit = {},
     onPdf: () -> Unit = {},
     onPickStatement: () -> Unit = {},
+    onPickCompareFile: () -> Unit = {},
     incoming: com.inbakumar.finance.core.input.QuickEntry.Draft? = null,
     onIncomingUsed: () -> Unit = {},
 ) {
@@ -1049,6 +1056,7 @@ private fun MainContent(
                 )
                 Route.COMPARE -> CompareScreen(
                     state = comparison, zone = zone, onMonth = vm::selectComparisonMonth, onOpen = { openTransaction = it }, modifier = m,
+                    onPickFile = onPickCompareFile, onBackToImport = { vm.loadComparison(null) },
                 )
                 Route.SETUP -> SetupScreen(
                     steps = setupSteps,

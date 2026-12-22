@@ -311,19 +311,25 @@ interface TransactionDao {
     suspend fun withReference(ref: String): Int
 
     /**
-     * After a backup import: deletes spends read from SMS that the new imported rows surely hold:
-     * same amount within the duplicate window, and the same card digits (both known) or the same
-     * bank reference (both known). Anything less is left for Review ([smsMaybeInImport]), never
-     * deleted. Returns how many went.
+     * T24 (0.14.0): the SMS and email spends a backup import surely holds (same amount within the window
+     * and the same card digits or bank reference), paired with an imported row, so they are marked rather than deleted.
      */
     @Query(
-        "DELETE FROM transactions WHERE origin IN ('sms', 'email') AND EXISTS (SELECT 1 FROM transactions f WHERE f.origin = 'import' " +
-            "AND f.amountPaise = transactions.amountPaise AND ABS(f.timeMillis - transactions.timeMillis) <= $DUPLICATE_WINDOW_MS " +
-            "AND ((f.accountLast4 IS NOT NULL AND transactions.accountLast4 IS NOT NULL AND (f.accountLast4 = transactions.accountLast4 " +
-            "OR f.accountLast4 LIKE '%' || transactions.accountLast4 OR transactions.accountLast4 LIKE '%' || f.accountLast4)) " +
-            "OR (f.referenceNo IS NOT NULL AND f.referenceNo = transactions.referenceNo)))",
+        "SELECT s.id AS smsId, MIN(f.id) AS importedId FROM transactions s JOIN transactions f ON f.origin = 'import' " +
+            "AND f.amountPaise = s.amountPaise AND ABS(f.timeMillis - s.timeMillis) <= $DUPLICATE_WINDOW_MS " +
+            "AND ((f.accountLast4 IS NOT NULL AND s.accountLast4 IS NOT NULL AND (f.accountLast4 = s.accountLast4 " +
+            "OR f.accountLast4 LIKE '%' || s.accountLast4 OR s.accountLast4 LIKE '%' || f.accountLast4)) " +
+            "OR (f.referenceNo IS NOT NULL AND f.referenceNo = s.referenceNo)) " +
+            "WHERE s.origin IN ('sms', 'email') GROUP BY s.id",
     )
-    suspend fun deleteSmsCoveredByImport(): Int
+    suspend fun smsSurelyInImport(): List<SmsImportPair>
+
+    /** SMS and email spends an earlier import marked "same spend", so a new import starts from a clean slate. */
+    @Query(
+        "SELECT id FROM transactions WHERE excluded = 1 AND origin IN ('sms', 'email') AND id IN " +
+            "(SELECT secondId FROM duplicate_pairs WHERE origin = 'sms-import')",
+    )
+    suspend fun allSmsExcludedByImport(): List<Long>
 
     /**
      * SMS spends that may be in the new backup file but can't be told apart for sure: same

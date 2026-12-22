@@ -27,6 +27,9 @@ const val ORIGIN_SMS = "sms"
 /** Review pairs of an SMS spend and an imported row it may be (card digits missing on one side). */
 const val ORIGIN_SMS_IMPORT = "sms-import"
 
+/** Entries read from another app's backup file for a compare-only check (F25); never saved. */
+const val ORIGIN_COMPARE = "compare"
+
 /**
  * Don's choices in Settings that change how every total is counted. Loaded from AppSettings when
  * the app starts and whenever he changes one; read by every query below.
