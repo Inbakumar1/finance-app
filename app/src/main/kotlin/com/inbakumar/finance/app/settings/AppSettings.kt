@@ -97,6 +97,24 @@ class AppSettings(context: Context) {
      */
     data class Reread(val atMillis: Long, val added: Int, val toCheck: Int)
 
+    /**
+     * F26: seconds Aagaaru was open on screen, per day (last 35 days), so the effort it asks of Don
+     * can be seen and brought down. Only time on screen, nothing about what was done.
+     */
+    fun addScreenTime(day: java.time.LocalDate, seconds: Long) {
+        if (seconds <= 0) return
+        val map = screenTime().toMutableMap()
+        map[day] = (map[day] ?: 0L) + seconds.coerceAtMost(4 * 3_600L)
+        val keep = map.filterKeys { it >= day.minusDays(35) }
+        prefs.edit().putString("screen_time", keep.entries.joinToString(";") { "${it.key}=${it.value}" }).apply()
+    }
+
+    fun screenTime(): Map<java.time.LocalDate, Long> =
+        prefs.getString("screen_time", null).orEmpty().split(';').mapNotNull { part ->
+            val (d, s) = part.split('=').takeIf { it.size == 2 } ?: return@mapNotNull null
+            runCatching { java.time.LocalDate.parse(d) to s.toLong() }.getOrNull()
+        }.toMap()
+
     /** F24: when a backup file was last opened and counted (checked), the backup's own date and its size. */
     data class BackupCheck(val atMillis: Long, val backupMadeMillis: Long, val transactions: Int)
 

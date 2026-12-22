@@ -14,6 +14,7 @@ import com.inbakumar.finance.app.ui.AddTransactionScreen
 import com.inbakumar.finance.app.ui.EditTransactionSheet
 import com.inbakumar.finance.app.ui.LocalFadeNonSpend
 import com.inbakumar.finance.app.ui.pickAccounts
+import com.inbakumar.finance.app.ui.DataHealthScreen
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -78,6 +79,7 @@ import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sms
+import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -399,9 +401,13 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    /** F26: when Aagaaru came on screen, to add up the time it takes (time only, nothing else). */
+    private var shownSince = 0L
+
     override fun onStart() {
         super.onStart()
         lockState.onReturned(System.currentTimeMillis())
+        shownSince = System.currentTimeMillis()
     }
 
     override fun onResume() {
@@ -418,6 +424,11 @@ class MainActivity : FragmentActivity() {
         super.onStop()
         // A screen rotation is not leaving the app.
         if (!isChangingConfigurations) lockState.onLeft(System.currentTimeMillis())
+        if (shownSince > 0) {
+            val seconds = (System.currentTimeMillis() - shownSince) / 1000
+            runCatching { AppSettings(this).addScreenTime(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")), seconds) }
+            shownSince = 0L
+        }
     }
 }
 
@@ -447,6 +458,7 @@ private enum class Route(val menuLabel: String?, @androidx.annotation.StringRes 
     REVIEW("Review duplicates", R.string.nav_review), COMPARE("Compare with another app", R.string.nav_compare),
     SMS("Bank SMS", R.string.nav_sms), MY_AI("My AI", R.string.nav_my_ai), IMPORT("Import backup", R.string.nav_import),
     SETUP("Setup checklist", R.string.nav_setup), SETTINGS("Settings", R.string.nav_settings), HELP("Help", R.string.nav_help),
+    DATA_HEALTH("Data health", R.string.nav_data_health),
     CATEGORY(null), ADD(null), PLAN(null), CARDS(null), MORE(null),
 }
 
@@ -501,6 +513,7 @@ private fun MainContent(
     val namesGiven by vm.namesGiven.collectAsStateWithLifecycle()
     val categoryUses by vm.categoryUses.collectAsStateWithLifecycle()
     val comparison by vm.comparison.collectAsStateWithLifecycle()
+    val dataHealth by vm.dataHealth.collectAsStateWithLifecycle()
     val smsReadingNow by vm.smsReadingNow.collectAsStateWithLifecycle()
     val statement by vm.statement.collectAsStateWithLifecycle()
     val summaries by vm.summaries.collectAsStateWithLifecycle()
@@ -677,6 +690,7 @@ private fun MainContent(
             Route.ADD -> { vm.loadTagNotes(); vm.loadHistory() }
             Route.ACCOUNTS, Route.CARDS -> vm.loadMyAccounts()
             Route.COMPARE -> vm.loadComparison()
+            Route.DATA_HEALTH -> vm.loadDataHealth()
             Route.SUMMARY, Route.MY_AI -> vm.loadSummaries()
             else -> {}
         }
@@ -1051,6 +1065,7 @@ private fun MainContent(
                         MoreItem("Review duplicates", null, Icons.Rounded.ContentCopy, home.pendingDuplicates) { go(Route.REVIEW) },
                         MoreItem("Compare with another app", "Each month in both apps", Icons.AutoMirrored.Rounded.CompareArrows, 0) { go(Route.COMPARE) },
                         MoreItem("Bank SMS", null, Icons.Rounded.Sms, sms.notUnderstood.size) { go(Route.SMS) },
+                        MoreItem("Data health", "Balances, quiet banks, job times", Icons.Rounded.HealthAndSafety, 0) { go(Route.DATA_HEALTH) },
                         MoreItem("Import backup", null, Icons.Rounded.FileOpen, 0) { go(Route.IMPORT) },
                         MoreItem("Setup checklist", "${setupSteps.count { it.done }} of ${setupSteps.size} done", Icons.Rounded.TaskAlt, 0) { go(Route.SETUP) },
                         MoreItem("My AI", if (myAi.on) myAi.app.label else "Off", Icons.Rounded.AutoAwesome, 0) { go(Route.MY_AI) },
@@ -1059,6 +1074,7 @@ private fun MainContent(
                     ),
                     modifier = m,
                 )
+                Route.DATA_HEALTH -> DataHealthScreen(state = dataHealth, zone = zone, modifier = m)
                 Route.COMPARE -> CompareScreen(
                     state = comparison, zone = zone, onMonth = vm::selectComparisonMonth, onOpen = { openTransaction = it }, modifier = m,
                     onPickFile = onPickCompareFile, onBackToImport = { vm.loadComparison(null) },
@@ -1221,6 +1237,7 @@ private fun menuIcon(r: Route): ImageVector = when (r) {
     Route.MONEY_IN -> Icons.Rounded.Savings
     Route.MY_AI -> Icons.Rounded.AutoAwesome
     Route.HELP -> Icons.AutoMirrored.Rounded.HelpOutline
+    Route.DATA_HEALTH -> Icons.Rounded.HealthAndSafety
 }
 
 private fun tabIcon(r: Route): ImageVector = when (r) {

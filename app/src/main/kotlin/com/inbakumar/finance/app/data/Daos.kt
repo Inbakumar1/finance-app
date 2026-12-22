@@ -730,6 +730,10 @@ interface SmsDao {
     @Query("UPDATE sms_seen SET outcome = 'ADDED', transactionId = :transactionId, maskedText = NULL WHERE smsId = :smsId")
     suspend fun markTaught(smsId: Long, transactionId: Long)
 
+    /** Each bank SMS read from [fromMillis] on: which bank and when, for the missing SMS check (G1). */
+    @Query("SELECT bank, receivedMillis FROM sms_seen WHERE receivedMillis >= :fromMillis AND bank IS NOT NULL")
+    suspend fun receivedSince(fromMillis: Long): List<SmsTime>
+
     /** A message taught as not money or as a bill (#127, #128): skipped from now on, its text forgotten. */
     @Query("UPDATE sms_seen SET outcome = 'IGNORED', maskedText = NULL WHERE smsId = :smsId")
     suspend fun markNotMoney(smsId: Long)

@@ -1,0 +1,109 @@
+package com.inbakumar.finance.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.inbakumar.finance.app.R
+import com.inbakumar.finance.app.data.DataHealth
+import java.time.ZoneId
+
+/** Data health (F26): can Don trust what Aagaaru shows, and how much of his time does it take? */
+data class DataHealthState(val loading: Boolean = true, val health: DataHealth? = null, val error: String? = null)
+
+@Composable
+fun DataHealthScreen(state: DataHealthState, zone: ZoneId, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).testTag("data-health")) {
+        LargeTitle(stringResource(R.string.nav_data_health))
+        val h = state.health
+        when {
+            state.loading && h == null -> Group { GroupRow("Checking…", "", divider = false) }
+            state.error != null -> Group { GroupRow(state.error, "", divider = false) }
+            h != null -> {
+                Text(
+                    "Checks that what Aagaaru shows matches your banks. They only read; nothing is changed.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+                SectionLabel("When each job last ran")
+                val now = System.currentTimeMillis()
+                Group {
+                    JobRow("Bank SMS read", h.smsLastReadMillis, zone, now, staleHours = 26)
+                    JobRow("Email file read", h.emailImportMillis, zone, now, staleHours = 26)
+                    JobRow("Daily summary written", h.summaryMillis, zone, now, staleHours = 26)
+                    JobRow("Backup written", h.backupMillis, zone, now, staleHours = 8 * 24)
+                    GroupRow(
+                        "Backup checked",
+                        h.backupCheck?.let { "${longDate(it.atMillis, zone)} · ${it.transactions} entries" } ?: "Never: use Settings > Check a backup file",
+                        divider = false,
+                    )
+                }
+                SectionLabel("Bank balances against Aagaaru")
+                Group {
+                    if (h.balanceAccounts == 0) {
+                        GroupRow("No bank SMS with a balance yet", "", divider = false)
+                    } else if (h.balanceGaps.isEmpty()) {
+                        GroupRow("${h.balanceAccounts} accounts and cards checked", "All match", divider = false)
+                    } else {
+                        val shown = h.balanceGaps.take(10)
+                        shown.forEachIndexed { i, g ->
+                            val diff = g.gap.unexplainedPaise
+                            GroupRow(
+                                (if (g.card) "Card" else "Account") + " ••${g.last4}: " + shortDate(g.gap.fromMillis, zone) + " to " + shortDate(g.gap.toMillis, zone),
+                                (if (diff < 0) "out " else "in ") + rupeesWhole(kotlin.math.abs(diff)),
+                                divider = i < shown.lastIndex,
+                            )
+                        }
+                    }
+                }
+                if (h.balanceGaps.isNotEmpty()) {
+                    Text(
+                        "The bank's balance moved by a different amount than your entries for that account explain: \"out\" means more left the account " +
+                            "than Aagaaru shows, \"in\" means more came in. Usually an entry is missing, " +
+                            "counted twice, or filed on another card. Transfers count as money out.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+                SectionLabel("Banks that went quiet")
+                Group {
+                    if (h.smsGaps.isEmpty()) GroupRow("No bank has been unusually quiet in the last 60 days", "", divider = false)
+                    else h.smsGaps.take(8).let { list ->
+                        list.forEachIndexed { i, g ->
+                            GroupRow(g.bank + ": no SMS for ${g.days} days", "since " + shortDate(g.fromMillis, zone), divider = i < list.lastIndex)
+                        }
+                    }
+                }
+                SectionLabel("Your time in Aagaaru")
+                Group {
+                    GroupRow("Today", minutes(h.screenSecondsToday))
+                    GroupRow("Last 7 days", minutes(h.screenSecondsWeek), divider = false)
+                }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun JobRow(label: String, atMillis: Long?, zone: ZoneId, now: Long, staleHours: Long) {
+    val late = atMillis == null || now - atMillis > staleHours * 3_600_000L
+    GroupRow(label, (atMillis?.let { longDate(it, zone) } ?: "Never") + if (late) " · late" else "")
+}
+
+private fun minutes(seconds: Long): String = when {
+    seconds < 60 -> "under a minute"
+    else -> "${seconds / 60} min"
+}

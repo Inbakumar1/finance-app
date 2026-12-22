@@ -1917,6 +1917,23 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val _dataHealth = MutableStateFlow(DataHealthState())
+    val dataHealth: StateFlow<DataHealthState> = _dataHealth.asStateFlow()
+
+    /** Data health (F26): job times, balance check, quiet banks and time on screen. Reads only. */
+    fun loadDataHealth() {
+        _dataHealth.value = _dataHealth.value.copy(loading = true, error = null)
+        viewModelScope.launch {
+            runCatching { repository.dataHealth() }
+                .onSuccess { _dataHealth.value = DataHealthState(loading = false, health = it) }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Data health error", it)
+                    _dataHealth.value = DataHealthState(loading = false, error = "The checks could not be run just now.")
+                }
+        }
+    }
+
     /** F25: compares Aagaaru's own reads with another app's backup file. Nothing is imported or changed. */
     fun compareWithFile(uri: Uri) {
         _comparison.value = ComparisonState(loading = true, fromFile = true)

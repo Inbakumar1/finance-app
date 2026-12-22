@@ -388,3 +388,6 @@ const val ORIGIN_EMAIL = "email"
 
 /** What a subscription search needs from one spend. */
 data class ChargeRow(val timeMillis: Long, val amountPaise: Long, val merchant: String)
+
+/** One bank SMS's bank and time, for the missing SMS check (G1). */
+data class SmsTime(val bank: String, val receivedMillis: Long)

@@ -167,4 +167,5 @@
     <string name="label_where_paying">Where you\'re paying</string>
     <string name="label_entries_biggest">The entries, biggest first</string>
     <string name="label_start_no_backup">Start without a backup</string>
+    <string name="nav_data_health">Data health</string>
 </resources>

@@ -861,6 +861,7 @@ class FinanceRepository(
                 var added = 0
                 var duplicates = 0
                 var notUnderstood = 0
+                val balanceReadings = ArrayList<com.inbakumar.finance.core.health.BalanceHistory.Entry>()
                 database.withTransaction {
                     val rows = ArrayList<SmsSeenEntity>()
                     val leftovers = ArrayList<SmsLeftoverEntity>()
@@ -876,6 +877,12 @@ class FinanceRepository(
                         when (r) {
                             is SmsResult.Money -> {
                                 keepBalance(database, r, sms.timeMillis)
+                                val digits = r.last4
+                                if (digits != null && (r.balancePaise != null || r.availableLimitPaise != null)) {
+                                    balanceReadings += com.inbakumar.finance.core.health.BalanceHistory.Entry(
+                                        digits, sms.timeMillis, r.balancePaise, r.availableLimitPaise,
+                                    )
+                                }
                                 // Money in to one of Don's accounts just as the same amount left another
                                 // is a transfer between them: the spend becomes a transfer, this SMS its other half.
                                 val inLast4 = r.last4
@@ -989,6 +996,7 @@ class FinanceRepository(
                     closePaidBills(database, nowMillis)
                     applyShopNames(database)
                 }
+                if (balanceReadings.isNotEmpty()) runCatching { keepBalanceHistory(balanceReadings) }
                 if (rereading) settings.smsRulesVersion = SmsParser.VERSION
                 SmsSyncResult(added, duplicates, notUnderstood)
             }
@@ -1344,6 +1352,69 @@ class FinanceRepository(
     }
 
     private val taughtFile get() = java.io.File(context.filesDir, "taught-sms.json")
+
+    // ---- Data health (F26): job run times, balance check (T25), missing SMS (G1), time on screen ----
+
+    private val balanceFile get() = java.io.File(context.filesDir, "balance-history.json")
+
+    private fun balanceHistory(): List<com.inbakumar.finance.core.health.BalanceHistory.Entry> =
+        SealedText.read(balanceFile)?.let { com.inbakumar.finance.core.health.BalanceHistory.fromJson(it) } ?: emptyList()
+
+    /** Adds the balances and limits bank SMS just gave to the history kept on the phone (T25). */
+    private fun keepBalanceHistory(add: List<com.inbakumar.finance.core.health.BalanceHistory.Entry>) {
+        val history = com.inbakumar.finance.core.health.BalanceHistory
+        val all = add.fold(balanceHistory()) { list, e -> history.with(list, e) }
+        SealedText.write(balanceFile, history.toJson(all))
+    }
+
+    /**
+     * What Data health shows (F26): when each daily job last ran, accounts whose bank balance moved
+     * differently from Aagaaru's entries (T25), banks that went quiet (G1) and time on screen.
+     * It only reads; nothing is changed.
+     */
+    suspend fun dataHealth(nowMillis: Long = System.currentTimeMillis()): DataHealth = withContext(Dispatchers.IO) {
+        val database = database()
+        val from = nowMillis - 60L * 86_400_000L
+        val gaps = com.inbakumar.finance.core.health.SmsGaps.find(
+            database.sms().receivedSince(from).map { it.bank to it.receivedMillis }, from, nowMillis,
+        )
+        val history = runCatching { balanceHistory() }.getOrDefault(emptyList()).filter { it.atMillis >= from }
+        val entries = database.transactions().since(from)
+        val balanceGaps = history.groupBy { it.last4 }.flatMap { (last4, readings) ->
+            val mine = entries.filter { t -> t.accountLast4?.takeLast(4)?.let { it == last4 || it.endsWith(last4) || last4.endsWith(it) } == true }
+            val card = readings.count { it.limitPaise != null } > readings.count { it.balancePaise != null }
+            val read = readings.mapNotNull { r -> (if (card) r.limitPaise else r.balancePaise)?.let { com.inbakumar.finance.core.health.BalanceCheck.Reading(r.atMillis, it) } }
+            val moves = mine.map { com.inbakumar.finance.core.health.BalanceCheck.Move(it.timeMillis, signedFor(it, card)) }
+            com.inbakumar.finance.core.health.BalanceCheck.check(read, moves).map { BalanceGap(last4, card, it) }
+        }.sortedByDescending { it.gap.toMillis }
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val screen = settings.screenTime()
+        DataHealth(
+            smsLastReadMillis = settings.lastSmsReadMillis.takeIf { it > 0 },
+            emailImportMillis = settings.emailImport?.atMillis,
+            backupMillis = settings.lastBackupMillis.takeIf { it > 0 },
+            backupCheck = settings.lastBackupCheck,
+            summaryMillis = settings.lastSharedMillis.takeIf { it > 0 },
+            smsGaps = gaps,
+            balanceGaps = balanceGaps,
+            balanceAccounts = history.map { it.last4 }.distinct().size,
+            screenSecondsToday = screen[today] ?: 0L,
+            screenSecondsWeek = screen.filterKeys { it > today.minusDays(7) }.values.sum(),
+        )
+    }
+
+    /** How an entry moves an account's balance (or a card's available limit, when [card]). */
+    private fun signedFor(t: TransactionEntity, card: Boolean): Long {
+        val kind = runCatching { TxnKind.valueOf(t.kind) }.getOrNull() ?: return 0
+        val sign = when (kind) {
+            TxnKind.INCOME, TxnKind.REFUND, TxnKind.CASHBACK -> 1
+            // Paying a card bill takes money out of the bank and frees the card's limit.
+            TxnKind.CARD_PAYMENT -> if (card) 1 else -1
+            TxnKind.EXPENSE, TxnKind.TRANSFER, TxnKind.ATM, TxnKind.WALLET_RECHARGE -> -1
+            else -> 0
+        }
+        return sign * t.amountPaise
+    }
 
     /** The SMS wordings the user taught (A5), kept in the app's private folder. */
     fun taughtRules(): List<com.inbakumar.finance.core.sms.TaughtSms.Rule> {
@@ -1991,6 +2062,24 @@ class FinanceRepository(
 }
 
 /** One month in Aagaaru and in the backup file, and the entries behind the difference. */
+/** What Data health shows (F26). Times are null when the job never ran. */
+data class DataHealth(
+    val smsLastReadMillis: Long?,
+    val emailImportMillis: Long?,
+    val backupMillis: Long?,
+    val backupCheck: com.inbakumar.finance.app.settings.AppSettings.BackupCheck?,
+    val summaryMillis: Long?,
+    val smsGaps: List<com.inbakumar.finance.core.health.SmsGaps.Gap>,
+    val balanceGaps: List<BalanceGap>,
+    /** How many accounts and cards have bank balances to check against. */
+    val balanceAccounts: Int,
+    val screenSecondsToday: Long,
+    val screenSecondsWeek: Long,
+)
+
+/** A stretch where one account's bank balance moved differently from Aagaaru's entries (T25). */
+data class BalanceGap(val last4: String, val card: Boolean, val gap: com.inbakumar.finance.core.health.BalanceCheck.Gap)
+
 data class MonthComparison(
     val month: YearMonth,
     val aagaaruPaise: Long,
