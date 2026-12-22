@@ -96,6 +96,9 @@ fun HomeScreen(
     onMoneyIn: (() -> Unit)? = null,
     /** The name from the welcome (#101); empty shows no greeting. */
     ownerName: String = "",
+    /** F23 (0.15.0): net worth, savings rate, dues and flags for the dashboard card. */
+    dashboard: com.inbakumar.finance.app.data.Dashboard? = null,
+    onWealth: () -> Unit = {},
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
@@ -131,6 +134,7 @@ fun HomeScreen(
                         billsDue = state.billsDueSoon, onReview = onReview, onOpenSms = onOpenSms, onViewBills = onViewBills,
                     )
                 }
+                item { StandingCard(state, dashboard, zone, onWealth, onViewBills) }
                 if (questions.isNotEmpty()) item { QuestionsCard(questions, onAnswer) }
                 if (state.moneyInPaise > 0 || state.monthSpendPaise > 0) item { MeterCard(state, onMoneyIn) }
                 state.safe?.let { safe -> item { SafeCard(state, safe, onViewBills) } }
@@ -557,6 +561,67 @@ private fun SmsLastReadRow(lastRead: Long?, reading: Boolean, zone: ZoneId, onRe
             modifier = Modifier.weight(1f),
         )
         androidx.compose.material3.TextButton(onClick = onReadNow, enabled = !reading) { Text("Read now") }
+    }
+}
+
+/**
+ * F23 (0.15.0): where Don stands at one look: net worth, this month's savings rate against his target,
+ * what's safe to spend, what's due in 7 days, and bills paid late or short or policies renewing soon.
+ */
+@Composable
+private fun StandingCard(
+    state: HomeState,
+    d: com.inbakumar.finance.app.data.Dashboard?,
+    zone: ZoneId,
+    onWealth: () -> Unit,
+    onViewBills: () -> Unit,
+) {
+    val today = java.time.LocalDate.now(zone).toEpochDay()
+    val due7 = state.bills.filter { it.active && it.nextDueEpochDay in today..(today + 7) }
+    val rate = com.inbakumar.finance.core.wealth.savingsRatePercent(state.moneyInPaise, state.monthSpendPaise)
+    SectionLabel("Where you stand")
+    Group {
+        if (d != null && d.hasWealth) {
+            val n = d.netWorth
+            GroupRow("Net worth", (if (n.totalPaise < 0) "−" else "") + rupeesWhole(kotlin.math.abs(n.totalPaise)), onClick = onWealth)
+        } else {
+            GroupRow("Net worth", "Add what you own", subtitle = "Gold, deposits, PF and loans make one figure", onClick = onWealth)
+        }
+        rate?.let { r ->
+            val target = d?.savingsTargetPercent ?: 30
+            val warn = d?.savingsWarnPercent ?: 10
+            val note = when {
+                r >= target -> "on target ($target%)"
+                r < warn -> "below your warning level ($warn%)"
+                else -> "under your $target% target"
+            }
+            GroupRow("Savings rate this month", "$r%", subtitle = note, onClick = onWealth)
+        }
+        state.safe?.let { s -> GroupRow("Safe to spend", rupeesWhole(s.safePaise.coerceAtLeast(0)) + if (s.safePaise < 0) " (over by ${rupeesWhole(-s.safePaise)})" else "") }
+        GroupRow(
+            "Due in 7 days",
+            if (due7.isEmpty()) "Nothing" else "${due7.size} · ${rupeesWhole(due7.sumOf { it.amountPaise ?: 0L })}",
+            onClick = onViewBills,
+            divider = d != null && (d.billFlags.isNotEmpty() || d.renewalsSoon.isNotEmpty()),
+        )
+        if (d != null) {
+            val lines = d.billFlags.map { f ->
+                when (f.kind) {
+                    com.inbakumar.finance.core.bills.PaidCheck.Kind.LATE -> "${f.name}: paid ${f.days} days late. Check the next statement for a late fee or interest."
+                    com.inbakumar.finance.core.bills.PaidCheck.Kind.SHORT -> "${f.name}: only ${rupeesWhole(f.paidPaise)} paid, ${f.days} days past due."
+                    com.inbakumar.finance.core.bills.PaidCheck.Kind.UNPAID -> "${f.name}: no payment found, ${f.days} days past due."
+                }
+            } + d.renewalsSoon.map { (name, day) -> "$name renews ${day.dayOfMonth} ${day.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)}" }
+            lines.forEachIndexed { i, line ->
+                Text(
+                    line,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = aagaaru.warn,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+                if (i == lines.lastIndex) Spacer(Modifier.height(6.dp))
+            }
+        }
     }
 }
 

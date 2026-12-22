@@ -160,4 +160,5 @@
     <string name="label_entries_biggest">பதிவுகள், பெரியது முதலில்</string>
     <string name="label_start_no_backup">காப்புப் பிரதி இல்லாமல் தொடங்கு</string>
     <string name="nav_data_health">தரவு நலம்</string>
+    <string name="nav_wealth">நிகர மதிப்பு</string>
 </resources>

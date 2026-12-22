@@ -1,0 +1,265 @@
+package com.inbakumar.finance.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.inbakumar.finance.app.R
+import com.inbakumar.finance.app.data.Dashboard
+import com.inbakumar.finance.core.wealth.Asset
+import com.inbakumar.finance.core.wealth.AssetKind
+import com.inbakumar.finance.core.wealth.Loan
+import com.inbakumar.finance.core.wealth.LoanMath
+import com.inbakumar.finance.core.wealth.Policy
+import com.inbakumar.finance.core.wealth.PolicyKind
+import com.inbakumar.finance.core.wealth.Wealth
+import com.inbakumar.finance.core.wealth.nextRenewal
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** 0.15.0: the Net worth screen: what Don owns and owes, typed in by him (F11, F12, F15). */
+data class WealthState(val loading: Boolean = true, val wealth: Wealth = Wealth(), val dashboard: Dashboard? = null, val error: String? = null)
+
+/** What the Net worth screen can ask the view model to do. */
+data class WealthActions(
+    val onSaveAsset: (Asset) -> Unit = {},
+    val onRemoveAsset: (String) -> Unit = {},
+    val onSaveLoan: (Loan) -> Unit = {},
+    val onRemoveLoan: (String) -> Unit = {},
+    val onSavePolicy: (Policy) -> Unit = {},
+    val onRemovePolicy: (String) -> Unit = {},
+    val onSavingsTarget: (target: Int, warn: Int) -> Unit = { _, _ -> },
+)
+
+private val dayFormat = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+private val typedDay = DateTimeFormatter.ofPattern("d-M-yyyy", Locale.ENGLISH)
+
+private fun parseDay(text: String): LocalDate? = runCatching { LocalDate.parse(text.trim().replace('/', '-').replace('.', '-'), typedDay) }.getOrNull()
+private fun paiseOf(text: String): Long = text.replace(",", "").trim().toBigDecimalOrNull()?.movePointRight(2)?.toLong() ?: 0L
+private fun rupeesText(paise: Long): String = java.math.BigDecimal.valueOf(paise).movePointLeft(2).stripTrailingZeros().toPlainString()
+private fun newId() = java.util.UUID.randomUUID().toString()
+
+@Composable
+fun WealthScreen(state: WealthState, actions: WealthActions, modifier: Modifier = Modifier) {
+    var asset by remember { mutableStateOf<Asset?>(null) }
+    var loan by remember { mutableStateOf<Loan?>(null) }
+    var policy by remember { mutableStateOf<Policy?>(null) }
+    var target by remember { mutableStateOf(false) }
+    val today = LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).testTag("wealth")) {
+        LargeTitle(stringResource(R.string.nav_wealth))
+        state.error?.let { Group { GroupRow(it, "", divider = false) } }
+        state.dashboard?.let { d ->
+            val n = d.netWorth
+            Group {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Net worth", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text((if (n.totalPaise < 0) "−" else "") + rupeesWhole(kotlin.math.abs(n.totalPaise)), style = MaterialTheme.typography.headlineMedium)
+                    Text(
+                        "Bank ${rupeesWhole(n.bankPaise)} + things you own ${rupeesWhole(n.assetsPaise)} − card dues ${rupeesWhole(n.cardDuesPaise)} − loans ${rupeesWhole(n.loansPaise)}",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                n.emergencyMonths(d.averageMonthSpendPaise)?.let { months ->
+                    val goldShare = if (n.emergencyPaise > 0) (n.emergencyGoldPaise * 100 / n.emergencyPaise) else 0
+                    GroupRow(
+                        "Emergency fund",
+                        String.format(Locale.ENGLISH, "%.1f months", months),
+                        subtitle = "${rupeesWhole(n.emergencyPaise)} at your usual monthly spend; $goldShare% of it is gold",
+                    )
+                }
+                GroupRow("Savings target", "${d.savingsTargetPercent}% · warn below ${d.savingsWarnPercent}%", divider = false, onClick = { target = true })
+            }
+            Text(
+                "Bank figures are the newest balances your bank SMS gave. Gold and other assets count once, as you typed them.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+
+        SectionLabel("Things you own")
+        Group {
+            state.wealth.assets.forEachIndexed { i, a ->
+                GroupRow(a.name, rupeesWhole(a.valuePaise), subtitle = a.kind.label + (if (a.emergency) " · emergency fund" else "") + " · as of " + dayFormat.format(LocalDate.ofEpochDay(a.asOfEpochDay)), onClick = { asset = a })
+            }
+            GroupRow("Add gold, deposit, PF or other", "+", divider = false, onClick = { asset = Asset(newId(), "", AssetKind.GOLD, 0, today.toEpochDay()) })
+        }
+
+        SectionLabel("Loans")
+        Group {
+            state.wealth.loans.forEach { l ->
+                val s = LoanMath.status(l, today)
+                GroupRow(
+                    l.name, rupeesWhole(s.outstandingPaise) + " left",
+                    subtitle = "${s.monthsLeft} EMIs left · interest paid ${rupeesWhole(s.interestPaidPaise)} · ends ${dayFormat.format(s.payoffDate)}",
+                    onClick = { loan = l },
+                )
+            }
+            GroupRow("Add a loan", "+", divider = false, onClick = { loan = Loan(newId(), "", 0, 0.0, 0, today.toEpochDay(), 12) })
+        }
+
+        SectionLabel("Insurance")
+        Group {
+            state.wealth.policies.forEach { p ->
+                GroupRow(
+                    p.name, "renews " + dayFormat.format(p.nextRenewal(today)),
+                    subtitle = p.kind.label + " · cover " + rupeesWhole(p.coverPaise) + " · premium " + rupeesWhole(p.premiumPaise) +
+                        (if (p.fromEmployer) " · from your employer, ends with the job" else "") +
+                        (if (!p.nomineeNoted) " · nominee not noted" else "") + (if (p.decided) " · decided" else " · not decided yet"),
+                    onClick = { policy = p },
+                )
+            }
+            GroupRow("Add a policy", "+", divider = false, onClick = { policy = Policy(newId(), "", PolicyKind.HEALTH, 0, 12, today.toEpochDay(), 0) })
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+
+    asset?.let { a -> AssetDialog(a, isNew = state.wealth.assets.none { it.id == a.id }, onSave = { actions.onSaveAsset(it); asset = null }, onRemove = { actions.onRemoveAsset(a.id); asset = null }, onDismiss = { asset = null }) }
+    loan?.let { l -> LoanDialog(l, isNew = state.wealth.loans.none { it.id == l.id }, onSave = { actions.onSaveLoan(it); loan = null }, onRemove = { actions.onRemoveLoan(l.id); loan = null }, onDismiss = { loan = null }) }
+    policy?.let { p -> PolicyDialog(p, isNew = state.wealth.policies.none { it.id == p.id }, onSave = { actions.onSavePolicy(it); policy = null }, onRemove = { actions.onRemovePolicy(p.id); policy = null }, onDismiss = { policy = null }) }
+    if (target) state.dashboard?.let { d -> TargetDialog(d.savingsTargetPercent, d.savingsWarnPercent, onSave = { t, w -> actions.onSavingsTarget(t, w); target = false }, onDismiss = { target = false }) }
+}
+
+@Composable
+private fun Field(label: String, value: String, onChange: (String) -> Unit, number: Boolean = false) {
+    OutlinedTextField(
+        value = value, onValueChange = onChange, label = { Text(label) }, singleLine = true,
+        keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions.Default,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun SwitchRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Switch(checked = on, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun EditDialog(title: String, canSave: Boolean, isNew: Boolean, onSave: () -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() } },
+        confirmButton = { TextButton(onClick = onSave, enabled = canSave) { Text("Save") } },
+        dismissButton = {
+            Row {
+                if (!isNew) TextButton(onClick = onRemove) { Text("Remove", color = aagaaru.outflow) }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
+}
+
+@Composable
+private fun AssetDialog(a: Asset, isNew: Boolean, onSave: (Asset) -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(a.name) }
+    var kind by remember { mutableStateOf(a.kind) }
+    var value by remember { mutableStateOf(if (a.valuePaise > 0) rupeesText(a.valuePaise) else "") }
+    var emergency by remember { mutableStateOf(a.emergency) }
+    EditDialog(if (isNew) "Add something you own" else "Change ${a.name}", name.isNotBlank() && paiseOf(value) > 0, isNew, onSave = {
+        onSave(a.copy(name = name.trim().take(40), kind = kind, valuePaise = paiseOf(value), emergency = emergency, asOfEpochDay = LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).toEpochDay()))
+    }, onRemove = onRemove, onDismiss = onDismiss) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            AssetKind.entries.forEach { k -> FilterChip(selected = kind == k, onClick = { kind = k; if (k == AssetKind.GOLD) emergency = true }, label = { Text(k.label) }) }
+        }
+        Field("Name", name, { name = it })
+        Field("Value today in rupees", value, { v -> value = v.filter { it.isDigit() || it == '.' || it == ',' } }, number = true)
+        SwitchRow("Part of my emergency fund", emergency) { emergency = it }
+    }
+}
+
+@Composable
+private fun LoanDialog(l: Loan, isNew: Boolean, onSave: (Loan) -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(l.name) }
+    var principal by remember { mutableStateOf(if (l.principalPaise > 0) rupeesText(l.principalPaise) else "") }
+    var rate by remember { mutableStateOf(if (l.annualRatePercent > 0) l.annualRatePercent.toString() else "") }
+    var emi by remember { mutableStateOf(if (l.emiPaise > 0) rupeesText(l.emiPaise) else "") }
+    var first by remember { mutableStateOf(typedDay.format(LocalDate.ofEpochDay(l.firstEmiEpochDay))) }
+    var months by remember { mutableStateOf(l.months.toString()) }
+    val firstDay = parseDay(first)
+    val ok = name.isNotBlank() && paiseOf(principal) > 0 && paiseOf(emi) > 0 && firstDay != null && (months.toIntOrNull() ?: 0) in 1..480 && (rate.toDoubleOrNull() ?: -1.0) in 0.0..60.0
+    EditDialog(if (isNew) "Add a loan" else "Change ${l.name}", ok, isNew, onSave = {
+        onSave(l.copy(name = name.trim().take(40), principalPaise = paiseOf(principal), annualRatePercent = rate.toDouble(), emiPaise = paiseOf(emi), firstEmiEpochDay = firstDay!!.toEpochDay(), months = months.toInt()))
+    }, onRemove = onRemove, onDismiss = onDismiss) {
+        Field("Name", name, { name = it })
+        Field("Amount borrowed in rupees", principal, { v -> principal = v.filter { it.isDigit() || it == '.' || it == ',' } }, number = true)
+        Field("Interest rate a year, %", rate, { v -> rate = v.filter { it.isDigit() || it == '.' } }, number = true)
+        Field("EMI in rupees", emi, { v -> emi = v.filter { it.isDigit() || it == '.' || it == ',' } }, number = true)
+        Field("First EMI date (day-month-year)", first, { first = it })
+        Field("Number of EMIs", months, { v -> months = v.filter { it.isDigit() } }, number = true)
+    }
+}
+
+@Composable
+private fun PolicyDialog(p: Policy, isNew: Boolean, onSave: (Policy) -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(p.name) }
+    var kind by remember { mutableStateOf(p.kind) }
+    var premium by remember { mutableStateOf(if (p.premiumPaise > 0) rupeesText(p.premiumPaise) else "") }
+    var every by remember { mutableStateOf(p.everyMonths.toString()) }
+    var renewal by remember { mutableStateOf(typedDay.format(LocalDate.ofEpochDay(p.renewalEpochDay))) }
+    var cover by remember { mutableStateOf(if (p.coverPaise > 0) rupeesText(p.coverPaise) else "") }
+    var nominee by remember { mutableStateOf(p.nomineeNoted) }
+    var decided by remember { mutableStateOf(p.decided) }
+    var employer by remember { mutableStateOf(p.fromEmployer) }
+    val renewalDay = parseDay(renewal)
+    val ok = name.isNotBlank() && renewalDay != null && (every.toIntOrNull() ?: 0) in 1..120
+    EditDialog(if (isNew) "Add a policy" else "Change ${p.name}", ok, isNew, onSave = {
+        onSave(p.copy(name = name.trim().take(40), kind = kind, premiumPaise = paiseOf(premium), everyMonths = every.toInt(), renewalEpochDay = renewalDay!!.toEpochDay(), coverPaise = paiseOf(cover), nomineeNoted = nominee, decided = decided, fromEmployer = employer))
+    }, onRemove = onRemove, onDismiss = onDismiss) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PolicyKind.entries.forEach { k -> FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.label) }) }
+        }
+        Field("Name", name, { name = it })
+        Field("Cover in rupees", cover, { v -> cover = v.filter { it.isDigit() || it == '.' || it == ',' } }, number = true)
+        Field("Premium in rupees", premium, { v -> premium = v.filter { it.isDigit() || it == '.' || it == ',' } }, number = true)
+        Field("Months between premiums", every, { v -> every = v.filter { it.isDigit() } }, number = true)
+        Field("Next renewal date (day-month-year)", renewal, { renewal = it })
+        SwitchRow("Nominee noted", nominee) { nominee = it }
+        SwitchRow("From my employer (ends with the job)", employer) { employer = it }
+        SwitchRow("Decided: I confirmed this cover is my choice", decided) { decided = it }
+    }
+}
+
+@Composable
+private fun TargetDialog(target: Int, warn: Int, onSave: (Int, Int) -> Unit, onDismiss: () -> Unit) {
+    var t by remember { mutableStateOf(target.toString()) }
+    var w by remember { mutableStateOf(warn.toString()) }
+    val tt = t.toIntOrNull()
+    val ww = w.toIntOrNull()
+    EditDialog("Savings rate", tt != null && ww != null && tt in 0..90 && ww in -50..90 && ww <= tt, isNew = true, onSave = { onSave(tt!!, ww!!) }, onRemove = {}, onDismiss = onDismiss) {
+        Text("The share of money in that you keep each month. Home shows this month's figure against these.", style = MaterialTheme.typography.bodySmall)
+        Field("Target, %", t, { v -> t = v.filter { it.isDigit() } }, number = true)
+        Field("Warn below, %", w, { v -> w = v.filter { it.isDigit() || it == '-' } }, number = true)
+    }
+}

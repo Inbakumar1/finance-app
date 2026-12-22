@@ -458,7 +458,7 @@ private enum class Route(val menuLabel: String?, @androidx.annotation.StringRes 
     REVIEW("Review duplicates", R.string.nav_review), COMPARE("Compare with another app", R.string.nav_compare),
     SMS("Bank SMS", R.string.nav_sms), MY_AI("My AI", R.string.nav_my_ai), IMPORT("Import backup", R.string.nav_import),
     SETUP("Setup checklist", R.string.nav_setup), SETTINGS("Settings", R.string.nav_settings), HELP("Help", R.string.nav_help),
-    DATA_HEALTH("Data health", R.string.nav_data_health),
+    DATA_HEALTH("Data health", R.string.nav_data_health), WEALTH("Net worth", R.string.nav_wealth),
     CATEGORY(null), ADD(null), PLAN(null), CARDS(null), MORE(null),
 }
 
@@ -514,6 +514,7 @@ private fun MainContent(
     val categoryUses by vm.categoryUses.collectAsStateWithLifecycle()
     val comparison by vm.comparison.collectAsStateWithLifecycle()
     val dataHealth by vm.dataHealth.collectAsStateWithLifecycle()
+    val wealth by vm.wealth.collectAsStateWithLifecycle()
     val smsReadingNow by vm.smsReadingNow.collectAsStateWithLifecycle()
     val statement by vm.statement.collectAsStateWithLifecycle()
     val summaries by vm.summaries.collectAsStateWithLifecycle()
@@ -683,6 +684,10 @@ private fun MainContent(
     LaunchedEffect(notice) {
         notice?.let { snackbar.showSnackbar(it); vm.noticeShown() }
     }
+    // F23: the dashboard's figures, once Home's data is open (after the lock), and again when it changes.
+    LaunchedEffect(home.loading, home.error, home.transactionCount, home.monthSpendPaise) {
+        if (!home.loading && home.error == null) vm.loadWealth()
+    }
     LaunchedEffect(route) {
         when (route) {
             Route.BEST_CARD -> vm.openBestCard()
@@ -691,6 +696,7 @@ private fun MainContent(
             Route.ACCOUNTS, Route.CARDS -> vm.loadMyAccounts()
             Route.COMPARE -> vm.loadComparison()
             Route.DATA_HEALTH -> vm.loadDataHealth()
+            Route.WEALTH -> vm.loadWealth()
             Route.SUMMARY, Route.MY_AI -> vm.loadSummaries()
             else -> {}
         }
@@ -821,6 +827,8 @@ private fun MainContent(
                 Route.HOME -> HomeScreen(
                     state = home,
                     ownerName = settings.ownerName,
+                    dashboard = wealth.dashboard,
+                    onWealth = { go(Route.WEALTH) },
                     zone = zone,
                     onViewCharts = { vm.expensesThisMonth(); go(Route.EXPENSES) },
                     onManageBudgets = { go(Route.BUDGETS) },
@@ -1066,6 +1074,7 @@ private fun MainContent(
                         MoreItem("Compare with another app", "Each month in both apps", Icons.AutoMirrored.Rounded.CompareArrows, 0) { go(Route.COMPARE) },
                         MoreItem("Bank SMS", null, Icons.Rounded.Sms, sms.notUnderstood.size) { go(Route.SMS) },
                         MoreItem("Data health", "Balances, quiet banks, job times", Icons.Rounded.HealthAndSafety, 0) { go(Route.DATA_HEALTH) },
+                        MoreItem("Net worth", "What you own and owe, loans, insurance", Icons.Rounded.AccountBalance, 0) { go(Route.WEALTH) },
                         MoreItem("Import backup", null, Icons.Rounded.FileOpen, 0) { go(Route.IMPORT) },
                         MoreItem("Setup checklist", "${setupSteps.count { it.done }} of ${setupSteps.size} done", Icons.Rounded.TaskAlt, 0) { go(Route.SETUP) },
                         MoreItem("My AI", if (myAi.on) myAi.app.label else "Off", Icons.Rounded.AutoAwesome, 0) { go(Route.MY_AI) },
@@ -1075,6 +1084,7 @@ private fun MainContent(
                     modifier = m,
                 )
                 Route.DATA_HEALTH -> DataHealthScreen(state = dataHealth, zone = zone, modifier = m)
+                Route.WEALTH -> com.inbakumar.finance.app.ui.WealthScreen(state = wealth, actions = vm.wealthActions, modifier = m)
                 Route.COMPARE -> CompareScreen(
                     state = comparison, zone = zone, onMonth = vm::selectComparisonMonth, onOpen = { openTransaction = it }, modifier = m,
                     onPickFile = onPickCompareFile, onBackToImport = { vm.loadComparison(null) },
@@ -1238,6 +1248,7 @@ private fun menuIcon(r: Route): ImageVector = when (r) {
     Route.MY_AI -> Icons.Rounded.AutoAwesome
     Route.HELP -> Icons.AutoMirrored.Rounded.HelpOutline
     Route.DATA_HEALTH -> Icons.Rounded.HealthAndSafety
+    Route.WEALTH -> Icons.Rounded.AccountBalance
 }
 
 private fun tabIcon(r: Route): ImageVector = when (r) {

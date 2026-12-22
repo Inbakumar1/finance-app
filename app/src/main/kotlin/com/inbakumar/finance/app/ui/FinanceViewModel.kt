@@ -1922,6 +1922,50 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- 0.15.0: Net worth screen and the Home dashboard (F11, F12, F15, F23, G14, G19) ----
+
+    private val _wealth = MutableStateFlow(WealthState())
+    val wealth: StateFlow<WealthState> = _wealth.asStateFlow()
+
+    fun loadWealth() {
+        viewModelScope.launch {
+            runCatching { repository.wealth() to repository.dashboard() }
+                .onSuccess { (w, d) -> _wealth.value = WealthState(loading = false, wealth = w, dashboard = d) }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Net worth error", it)
+                    _wealth.value = _wealth.value.copy(loading = false, error = "Net worth could not be worked out just now.")
+                }
+        }
+    }
+
+    private fun changeWealth(what: String, change: (com.inbakumar.finance.core.wealth.Wealth) -> com.inbakumar.finance.core.wealth.Wealth) {
+        viewModelScope.launch {
+            runCatching { repository.updateWealth(what, change) }
+                .onSuccess { _notice.value = what; loadWealth() }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Net worth not saved", it)
+                    _notice.value = "That didn't save."
+                }
+        }
+    }
+
+    val wealthActions = WealthActions(
+        onSaveAsset = { a -> changeWealth("Saved ${a.name}") { w -> w.copy(assets = w.assets.filterNot { it.id == a.id } + a) } },
+        onRemoveAsset = { id -> changeWealth("Removed") { w -> w.copy(assets = w.assets.filterNot { it.id == id }) } },
+        onSaveLoan = { l -> changeWealth("Saved ${l.name}") { w -> w.copy(loans = w.loans.filterNot { it.id == l.id } + l) } },
+        onRemoveLoan = { id -> changeWealth("Removed") { w -> w.copy(loans = w.loans.filterNot { it.id == id }) } },
+        onSavePolicy = { p -> changeWealth("Saved ${p.name}") { w -> w.copy(policies = w.policies.filterNot { it.id == p.id } + p) } },
+        onRemovePolicy = { id -> changeWealth("Removed") { w -> w.copy(policies = w.policies.filterNot { it.id == id }) } },
+        onSavingsTarget = { t, warn ->
+            appSettings.savingsTargetPercent = t
+            appSettings.savingsWarnPercent = warn
+            _notice.value = "Savings target saved"
+            loadWealth()
+        },
+    )
+
     private val _dataHealth = MutableStateFlow(DataHealthState())
     val dataHealth: StateFlow<DataHealthState> = _dataHealth.asStateFlow()
 
