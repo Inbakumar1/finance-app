@@ -435,4 +435,16 @@ class SmsParserTest {
     @Test fun aLoanEmiDebitIsStillASpend() {
         assertEquals(250_000L, money("VM-HDFCBK", "Rs.2,500.00 debited from A/c XX1234 for EMI of loan ending 5678 on 05-12-26.").amountPaise)
     }
+
+    // ---- 0.15.0: FASTag (Don's default: the toll is the spend, a top-up is not). Made-up vehicle and numbers. ----
+
+    @Test fun aFastagTollIsTheSpendAndATopUpIsNot() {
+        val toll = money("VM-AIRBNK", "Airtel Payments Bank NETC FASTag payment for AB12CD3456 with Rs.120.00 on 09-11-2026 is successful, Txn ID - 000111. Not You?Call 0000 - Airtel Payments Bank")
+        assertEquals(TxnKind.WALLET_EXPENSE, toll.kind)
+        assertEquals(12_000L, toll.amountPaise)
+        assertEquals("FASTag toll", toll.merchant)
+        val topUp = money("VM-HDFCBK", "Rs.500.00 debited from A/c XX1234 for FASTag recharge of vehicle AB12CD3456 on 10-11-26. Ref 612345678901")
+        assertEquals(TxnKind.WALLET_RECHARGE, topUp.kind)
+        assertTrue(!topUp.kind.isSpend)
+    }
 }

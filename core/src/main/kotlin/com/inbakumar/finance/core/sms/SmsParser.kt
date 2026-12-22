@@ -69,10 +69,11 @@ object SmsParser {
      *    is skipped only when it carries a code, and a reminder after the payment's own sentence
      *    ("never share your OTP", "it will show in your statement") leaves the payment in. Bank SMS
      *    skipped in the last [REREAD_SKIPPED_DAYS] days are read again once.
+     * 8: FASTag: a toll paid from the FASTag wallet is a spend, a top-up into FASTag is not (0.15.0).
      * 7: card bills worded "amount due on your card by date", card bill payment thanks, standing-instruction
      *    charges, and more offers and notices (limit raise, EMI conversion, mandate set-up, warnings) (0.14.0, #127-#131).
      */
-    const val VERSION = 7
+    const val VERSION = 8
 
     /** How far back a rules update reads again the bank SMS it skipped before (0.13.1, U1). */
     const val REREAD_SKIPPED_DAYS = 60
@@ -117,6 +118,13 @@ object SmsParser {
         RegexOption.IGNORE_CASE,
     )
     private val outWords = Regex("""\b(debited|spent|paid|withdrawn|purchase|used for|sent|transferred|deducted|debit|processed payment)\b""", RegexOption.IGNORE_CASE)
+    /**
+     * FASTag (0.15.0, Don's default): a toll paid from the FASTag wallet is the spend ("NETC FASTag payment
+     * for <vehicle> … is successful"); putting money into FASTag is a wallet top-up, not a spend.
+     */
+    private val fastagTollRe = Regex("""\bfastag\b.{0,40}\b(?:payment|toll|deducted|charged)\b""", RegexOption.IGNORE_CASE)
+    private val fastagTopUpRe = Regex("""\bfastag\b.{0,80}\b(?:recharge|recharged|top ?up|topped up|loaded|load money|added)\b|\b(?:recharge|top ?up)\b.{0,60}\bfastag\b""")
+
     /** "Thank you for your payment of INR … towards your credit card" (#129): a card bill payment. */
     private val thanksPayRe = Regex("""\bthank you for (?:your |the )?payment\b""", RegexOption.IGNORE_CASE)
 
@@ -176,7 +184,7 @@ object SmsParser {
         if (otpCodeRes.any { it.containsMatchIn(lower) }) return SmsResult.Ignored(bank, OTP_KIND)
 
         val amountMatch = amountRe.find(text)
-        val outMatch = outWords.find(text)
+        val outMatch = outWords.find(text) ?: fastagTollRe.find(text)
         val inMatch = inWords.find(text) ?: thanksPayRe.find(text)
         val cardTxn = cardTxnRe.find(text)
         val outAt = outMatch?.range?.first ?: cardTxn?.let { 0 }
@@ -242,8 +250,16 @@ object SmsParser {
         val payeeLast4 = accountOnly ?: if (out) transferToAccountRe.find(text)?.groupValues?.get(1)?.takeLast(4) else null
         val transferKind = out && kind == TxnKind.EXPENSE && upiPath == null &&
             (accountOnly != null || (payeeLast4 != null && transferWordsRe.containsMatchIn(lower)))
+        val fastag = Regex("""\bfastag\b""").containsMatchIn(lower) && out
+        val finalKind = when {
+            fastag && fastagTopUpRe.containsMatchIn(lower) -> TxnKind.WALLET_RECHARGE
+            fastag -> TxnKind.WALLET_EXPENSE
+            transferKind -> TxnKind.TRANSFER
+            else -> kind
+        }
         return SmsResult.Money(
-            if (transferKind) TxnKind.TRANSFER else kind, amountPaise, bank, last4, merchant, ref?.takeLast(20), viaCard, payeeLast4,
+            finalKind, amountPaise, bank, last4, if (fastag) (if (finalKind == TxnKind.WALLET_EXPENSE) "FASTag toll" else "FASTag top-up") else merchant,
+            ref?.takeLast(20), viaCard, if (fastag) null else payeeLast4,
             balancePaise = balanceRe.find(text)?.let { toPaise(it.groupValues[1]) },
             availableLimitPaise = limitRe.find(text)?.let { toPaise(it.groupValues[1]) },
         )
