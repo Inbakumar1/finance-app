@@ -65,12 +65,12 @@ object SmsParser {
      * 3: transfers to an account number (NEFT, IMPS, RTGS, "to A/c XX1234") read as transfers, not spends.
      * 4: card statements read as bills, balances and available limits read (0.8.0); rules in a data file.
      * 5: payments credited to a credit card read as card payments, not money in (0.10.0, #100).
-     * 7: card bills worded "amount due on your card by date", card bill payment thanks, standing-instruction
-     *    charges, and more offers and notices (limit raise, EMI conversion, mandate set-up, warnings) (0.14.0, #127-#131).
      * 6: reminder words no longer drop a real payment (0.13.1, U1). Words match whole words only, an OTP
      *    is skipped only when it carries a code, and a reminder after the payment's own sentence
      *    ("never share your OTP", "it will show in your statement") leaves the payment in. Bank SMS
      *    skipped in the last [REREAD_SKIPPED_DAYS] days are read again once.
+     * 7: card bills worded "amount due on your card by date", card bill payment thanks, standing-instruction
+     *    charges, and more offers and notices (limit raise, EMI conversion, mandate set-up, warnings) (0.14.0, #127-#131).
      */
     const val VERSION = 7
 
