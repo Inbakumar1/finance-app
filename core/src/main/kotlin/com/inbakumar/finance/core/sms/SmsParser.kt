@@ -65,12 +65,14 @@ object SmsParser {
      * 3: transfers to an account number (NEFT, IMPS, RTGS, "to A/c XX1234") read as transfers, not spends.
      * 4: card statements read as bills, balances and available limits read (0.8.0); rules in a data file.
      * 5: payments credited to a credit card read as card payments, not money in (0.10.0, #100).
+     * 7: card bills worded "amount due on your card by date", card bill payment thanks, standing-instruction
+     *    charges, and more offers and notices (limit raise, EMI conversion, mandate set-up, warnings) (0.14.0, #127-#131).
      * 6: reminder words no longer drop a real payment (0.13.1, U1). Words match whole words only, an OTP
      *    is skipped only when it carries a code, and a reminder after the payment's own sentence
      *    ("never share your OTP", "it will show in your statement") leaves the payment in. Bank SMS
      *    skipped in the last [REREAD_SKIPPED_DAYS] days are read again once.
      */
-    const val VERSION = 6
+    const val VERSION = 7
 
     /** How far back a rules update reads again the bank SMS it skipped before (0.13.1, U1). */
     const val REREAD_SKIPPED_DAYS = 60
@@ -114,7 +116,12 @@ object SmsParser {
         """(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)|(?:debited|credited)\s+(?:by|with|for)\s+(?:rs\.?|inr|₹)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""",
         RegexOption.IGNORE_CASE,
     )
-    private val outWords = Regex("""\b(debited|spent|paid|withdrawn|purchase|used for|sent|transferred|deducted|debit)\b""", RegexOption.IGNORE_CASE)
+    private val outWords = Regex("""\b(debited|spent|paid|withdrawn|purchase|used for|sent|transferred|deducted|debit|processed payment)\b""", RegexOption.IGNORE_CASE)
+    /** "Thank you for your payment of INR … towards your credit card" (#129): a card bill payment. */
+    private val thanksPayRe = Regex("""\bthank you for (?:your |the )?payment\b""", RegexOption.IGNORE_CASE)
+
+    /** "Processed payment of INR … to Merchant …, as per Standing Instruction" (#128): a card charge by mandate. */
+    private val standingSpendRe = Regex("""\bprocessed payment\b.{0,80}\bstanding instruction""")
     private val inWords = Regex("""\b(credited|received|deposited|refund|refunded|reversed|reversal|cashback)\b""", RegexOption.IGNORE_CASE)
     /**
      * HDFC's card alert with no direction word: "Txn Rs.735.00 On HDFC Bank Card 1234 At <UPI id>
@@ -134,6 +141,8 @@ object SmsParser {
     )
     private val upiPathRe = Regex("""UPI/P2[AM]/(\d{6,})/([^/\n]+?)\s*(?:\n|$)""", RegexOption.IGNORE_CASE)
     private val merchantRes = listOf(
+        // A standing-instruction charge: "to Merchant Amazon, as per Standing Instruction".
+        Regex("""\bto\s+merchant\s+([A-Za-z0-9][A-Za-z0-9 &'._@*-]{1,40}?)(?=,|\.\s|\.$|\s+as per|\s+on\b|$)""", RegexOption.IGNORE_CASE),
         // A UPI id paid with a card: "At *ab12@pty by UPI". The bank masks part of it already.
         Regex("""\bat\s+(\*?[A-Za-z0-9][A-Za-z0-9._@*-]{1,40}?)\s+by\s+upi\b""", RegexOption.IGNORE_CASE),
         Regex(""";\s*([A-Za-z0-9][A-Za-z0-9 &'._@*-]{1,40}?)\s+credited""", RegexOption.IGNORE_CASE),
@@ -168,7 +177,7 @@ object SmsParser {
 
         val amountMatch = amountRe.find(text)
         val outMatch = outWords.find(text)
-        val inMatch = inWords.find(text)
+        val inMatch = inWords.find(text) ?: thanksPayRe.find(text)
         val cardTxn = cardTxnRe.find(text)
         val outAt = outMatch?.range?.first ?: cardTxn?.let { 0 }
         val inAt = inMatch?.range?.first
@@ -209,6 +218,8 @@ object SmsParser {
         }
         val viaCard = Regex("""\bcard\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
         val kind = when {
+            // A standing-instruction charge names the card it went on ("for … Credit Card"): a spend, not a card bill payment.
+            out && standingSpendRe.containsMatchIn(lower) -> TxnKind.EXPENSE
             !out && lower.contains("payment") && viaCard && (lower.contains("towards") || lower.contains("received")) -> TxnKind.CARD_PAYMENT
             // "Payment of Rs … credited to your … Credit Card" (#100): money into a card is a bill payment, never money in.
             !out && cardCreditRe.containsMatchIn(lower) -> TxnKind.CARD_PAYMENT
@@ -264,15 +275,22 @@ object SmsParser {
         RegexOption.IGNORE_CASE,
     )
 
+    /** "INR 1,000.00 due on your … Credit Card XX1234 by 04/01/27" (#127): a card bill with no "total due" words. */
+    private val billDueRe = Regex(
+        """(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s+(?:is\s+)?due\s+(?:on|for|towards)\s+(?:your\s+)?[a-z ]{0,40}?\bcard\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val byDateRe = Regex("""\bby\s+(\d{1,2})[-/ .]+([a-z]{3,9}|\d{1,2})[-/ .,]+(\d{2,4})\b""", RegexOption.IGNORE_CASE)
+
     /** A card statement or card bill with a total due, or null when [text] isn't one. */
     private fun statementOf(bank: String, text: String, lower: String): SmsResult.Statement? {
         if (!lower.contains("statement") && !lower.contains("due")) return null
         // A payment received that also says what is still due is a payment, not a statement.
         if (lower.contains("payment") && paymentDoneRe.containsMatchIn(lower)) return null
-        val total = totalDueRe.find(text)?.let { toPaise(it.groupValues[1]) } ?: return null
+        val total = (totalDueRe.find(text) ?: billDueRe.find(text))?.let { toPaise(it.groupValues[1]) } ?: return null
         if (total <= 0) return null
         val min = minDueRe.find(text)?.let { toPaise(it.groupValues[1]) }
-        val due = dueDateRe.find(text)?.let { m -> dateOf(m.groupValues[1], m.groupValues[2], m.groupValues[3]) }
+        val due = (dueDateRe.find(text) ?: byDateRe.find(text))?.let { m -> dateOf(m.groupValues[1], m.groupValues[2], m.groupValues[3]) }
         val last4 = (last4Re.find(text)?.groupValues?.get(1) ?: maskedDigitsRe.find(text)?.groupValues?.get(1))?.takeLast(4)
         return SmsResult.Statement(bank, last4, total, min, due)
     }

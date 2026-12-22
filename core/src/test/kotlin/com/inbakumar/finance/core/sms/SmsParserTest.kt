@@ -386,4 +386,53 @@ class SmsParserTest {
         assertEquals(SmsResult.Ignored("HDFC Bank", "future debit notice"), parse("VM-HDFCBK", "Rs 1,500 will be debited from A/c XX1234 on 05-01-27 for your SIP."))
         assertEquals(SmsResult.Ignored("HDFC Bank", "payment request"), parse("VM-HDFCBK", "ABC has requested money of Rs 200 on UPI. Pay or decline in your app."))
     }
+
+    // ---- 0.14.0 (#127-#131): bill-due wording, card payment thanks, standing instructions, offers. Made up. ----
+
+    @Test fun billDueWithoutTotalDueWordsIsACardBill() {
+        val b = statement(
+            "VM-INDUSB",
+            "INR 1,234.00 due on your Indusind Bank Credit Card XX1111 by 04/01/27. Min. Due: INR 60.00. If dues unpaid or over limit, click here to pay online.",
+        )
+        assertEquals(123_400L, b.totalDuePaise)
+        assertEquals(6_000L, b.minDuePaise)
+        assertEquals("1111", b.last4)
+        assertEquals(java.time.LocalDate.of(2027, 1, 4), b.dueDate)
+    }
+
+    @Test fun thanksForYourCardPaymentIsACardBillPayment() {
+        val m = money("VM-INDUSB", "Dear Customer, thank you for your Payment of INR 2,000.00 towards your IndusInd Bank Credit Card on 04/12/2026 - IndusInd Bank")
+        assertEquals(TxnKind.CARD_PAYMENT, m.kind)
+        assertEquals(200_000L, m.amountPaise)
+    }
+
+    @Test fun standingInstructionChargeIsASpendAtTheMerchant() {
+        val m = money(
+            "VM-ICICIT",
+            "We have successfully processed payment of INR 123.40 to Merchant Bookshop, as per Standing Instruction Ab12Cd on 03/12/2026 for ICICI Bank Credit Card 4321. To manage your Standing Instructions, visit the bank website. Call 1800 000 0000 for queries.",
+        )
+        assertEquals(TxnKind.EXPENSE, m.kind)
+        assertEquals(12_340L, m.amountPaise)
+        assertEquals("4321", m.last4)
+        assertTrue(m.merchant?.contains("Bookshop", ignoreCase = true) == true, "merchant ${m.merchant}")
+    }
+
+    @Test fun offersNoticesAndWarningsAreNotMoney() {
+        listOf(
+            "Convert your purchase of Rs 5,000 on Card XX1111 to EMI. Reply EMI.",
+            "Important: Proceed to convert outstanding INR 5000 on Credit Card xx1111 to Easy EMIs. Confirm now.",
+            "You're eligible: INR 5000.50 credit Card outstanding can now be converted into Easy EMIs here.",
+            "Manage spends effectively by increasing the limit on ICICI Bank Credit Card XX1111 from Rs 1,00,000 to Rs 2,00,000. SMS CRLIM to raise the limit",
+            "Dear Cardholder, your payment e-Mandate set at merchant platform with your credit card ending 1111 has been registered. e-Mandate Limit Amount (INR): 399.00. Please note that you have authorised debit of 2.00 from your account.",
+            "Never update your KYC or enter credit card details / OTP on unknown links received over WhatsApp or SMS.",
+            "Update! From 1 Jan 2027, the bank will stop UPI SMS alerts up to Rs.500. All UPI email alerts continue.",
+        ).forEach { body ->
+            val r = parse("VM-ICICIT", body)
+            assertTrue(r is SmsResult.Ignored, "expected skipped, got $r for: $body")
+        }
+    }
+
+    @Test fun aLoanEmiDebitIsStillASpend() {
+        assertEquals(250_000L, money("VM-HDFCBK", "Rs.2,500.00 debited from A/c XX1234 for EMI of loan ending 5678 on 05-12-26.").amountPaise)
+    }
 }

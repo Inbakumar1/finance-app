@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "note": "Bank sender codes and the phrases that mark a bank SMS as a reminder, not money. Checked in this order. Edit and raise version when adding banks or phrases.",
   "banks": [
     {
@@ -287,6 +287,82 @@
     {
       "phrase": "eligible for",
       "kind": "offer"
+    },
+    {
+      "phrase": "eligible",
+      "kind": "offer"
+    },
+    {
+      "phrase": "convert your purchase",
+      "kind": "offer"
+    },
+    {
+      "phrase": "convert outstanding",
+      "kind": "offer"
+    },
+    {
+      "phrase": "convert to emi",
+      "kind": "offer"
+    },
+    {
+      "phrase": "converted into easy emi",
+      "kind": "offer"
+    },
+    {
+      "phrase": "easy emi",
+      "kind": "offer"
+    },
+    {
+      "phrase": "easy emis",
+      "kind": "offer"
+    },
+    {
+      "phrase": "increasing the limit",
+      "kind": "offer"
+    },
+    {
+      "phrase": "raise the limit",
+      "kind": "offer"
+    },
+    {
+      "phrase": "increase your limit",
+      "kind": "offer"
+    },
+    {
+      "phrase": "limit enhancement",
+      "kind": "offer"
+    },
+    {
+      "phrase": "has been registered",
+      "kind": "mandate notice"
+    },
+    {
+      "phrase": "e-mandate limit",
+      "kind": "mandate notice"
+    },
+    {
+      "phrase": "never share",
+      "kind": "security warning"
+    },
+    {
+      "phrase": "never update",
+      "kind": "security warning"
+    },
+    {
+      "phrase": "do not share",
+      "kind": "security warning"
+    },
+    {
+      "phrase": "sms alerts",
+      "kind": "bank notice"
+    },
+    {
+      "phrase": "is scheduled",
+      "kind": "future debit notice"
+    },
+    {
+      "phrase": "pre-debit",
+      "kind": "future debit notice"
     }
   ]
 }
