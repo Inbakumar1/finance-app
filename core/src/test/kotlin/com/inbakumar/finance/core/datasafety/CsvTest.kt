@@ -17,6 +17,8 @@ class CsvTest {
         // Outside audit X4: OWASP lists a leading tab and carriage return too.
         assertEquals("'\t=1+2", Csv.field("\t=1+2"))
         assertEquals("\"'\r=1+2\"", Csv.field("\r=1+2"))
+        // Second audit Y14: a leading line feed too.
+        assertEquals("\"'\n=1+2\"", Csv.field("\n=1+2"))
         assertEquals("'@SUM(A1)", Csv.field("@SUM(A1)"))
         assertEquals("'+91 98", Csv.field("+91 98"))
         assertEquals("0", Csv.field("0"))

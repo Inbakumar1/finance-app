@@ -191,6 +191,11 @@ class SmsParserTest {
 
     @Test fun reviewTextMasksLongNumbers() {
         assertEquals("Call ••0808 ref ••8901 Rs 450", SmsParser.maskForReview("Call 7308080808 ref 612345678901 Rs 450"))
+        // Second audit Y10: grouped card numbers are masked too (a made-up test number).
+        assertEquals("Card ••1111 used", SmsParser.maskForReview("Card 4111 1111 1111 1111 used"))
+        assertEquals("Card ••1111 used", SmsParser.maskForReview("Card 4111-1111-1111-1111 used"))
+        // A date or a short amount is left alone.
+        assertEquals("on 12 03 26 Rs 450", SmsParser.maskForReview("on 12 03 26 Rs 450"))
     }
 
     // An HDFC SMS format that 0.4.0 left unread, with every detail made up.

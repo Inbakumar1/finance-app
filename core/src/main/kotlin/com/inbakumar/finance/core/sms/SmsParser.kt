@@ -279,8 +279,17 @@ object SmsParser {
         return clean.ifEmpty { null }
     }
 
-    /** Masks digit runs of 5 or more, for SMS text kept in the "Not understood" list. */
-    fun maskForReview(body: String): String = body.replace(Regex("""\d{5,}""")) { "••" + it.value.takeLast(4) }.take(400)
+    /**
+     * Masks digit runs of 5 or more, for SMS text kept in the "Not understood" list. Digits written
+     * in groups ("4111 1111 1111 1111", "4111-1111-…") count as one run (second audit Y10); the
+     * last 4 stay so Don can tell cards apart.
+     */
+    fun maskForReview(body: String): String = body
+        .replace(groupedDigits) { m -> m.value.filter(Char::isDigit).let { d -> if (d.length >= 9) "••" + d.takeLast(4) else m.value } }
+        .replace(Regex("""\d{5,}""")) { "••" + it.value.takeLast(4) }
+        .take(400)
+
+    private val groupedDigits = Regex("""\b\d{2,6}(?:[ -]\d{2,6}){2,}\b""")
 
     private fun toPaise(text: String): Long? = com.inbakumar.finance.core.model.Money.exactPaise(text)
 }

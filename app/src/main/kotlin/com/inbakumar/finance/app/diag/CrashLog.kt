@@ -147,6 +147,10 @@ class CrashLog(private val context: Context) {
          */
         fun clean(message: String): String = message
             .replace(Regex("\"[^\"]*\"|'[^']*'|`[^`]*`"), "\"…\"")
+            // Second audit Y11: web addresses, email addresses and UPI ids, and numbers written in groups.
+            .replace(Regex("(?i)\\b(?:https?|content|file)://\\S+"), "[address]")
+            .replace(Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+"), "[address]")
+            .replace(Regex("\\d{2,6}(?:[ -]\\d{2,6}){2,}"), "#####")
             .replace(Regex("[0-9][0-9.,]{4,}"), "#####")
             .replace(Regex("\\s+"), " ")
             .take(200)

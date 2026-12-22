@@ -40,4 +40,11 @@ class CrashLogTest {
         assertTrue(frames, frames.contains("Foo.bar(Foo.kt:12)"))
         assertFalse(frames, frames.contains("Other.java"))
     }
+
+    @Test fun removesAddressesAndGroupedNumbers() {
+        // Second audit Y11, made-up values.
+        val cleaned = CrashLog.clean("Bad uri content://com.example/doc/12 from someone@example.com card 4111 1111 1111 1111")
+        org.junit.Assert.assertFalse(cleaned, cleaned.contains("example"))
+        org.junit.Assert.assertFalse(cleaned, cleaned.contains("1111"))
+    }
 }

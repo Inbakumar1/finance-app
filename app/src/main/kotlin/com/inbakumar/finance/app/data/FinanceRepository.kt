@@ -75,6 +75,8 @@ data class IlakyaShareResult(val emailsMatched: Int, val emailsAdded: Int)
 private const val REFUND_ID = "refund:"
 private const val BILL_ID = "bill:"
 private const val EMAIL_KEEP = "EMAIL_KEEP"
+private const val BACKUP_CSV_MAX_BYTES = 50L * 1024 * 1024
+private const val BACKUP_CSV_MAX_ROWS = 300_000
 private const val EMAIL_REMOVE = "EMAIL_REMOVE"
 
 class FinanceRepository(
@@ -100,9 +102,11 @@ class FinanceRepository(
      */
     suspend fun importBackupCsv(uri: Uri, nowMillis: Long = System.currentTimeMillis()): ImportEntity =
         withContext(Dispatchers.IO) {
-            val parsed = context.contentResolver.openInputStream(uri)?.use { stream ->
-                BackupCsvImporter(zone).import(utf8Reader(stream))
-            } ?: error("The file could not be opened.")
+            // Second audit Y15: the same kind of limit as the bank statement import, so a huge or
+            // wrong file stops with a message instead of filling the phone's memory.
+            val bytes = readLimited(uri, BACKUP_CSV_MAX_BYTES, "That file is too big to be a backup file (over 50 MB).")
+            val parsed = BackupCsvImporter(zone).import(utf8Reader(java.io.ByteArrayInputStream(bytes)))
+            require(parsed.report.records <= BACKUP_CSV_MAX_ROWS) { "That file has more than 300,000 rows, so it isn't read." }
             val pairs = DuplicateDetector().findPairs(parsed.transactions)
             val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
             val plannedBills = BillPlanner(zone).plan(parsed.billNotices, today)
