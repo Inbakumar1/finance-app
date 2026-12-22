@@ -194,8 +194,8 @@ internal object DatabaseKey {
                 else -> null
             }
         } else {
-            @Suppress("DEPRECATION")
-            if (info.isInsideSecureHardware) "Secure hardware" else "Software only"
+            @Suppress("DEPRECATION") val inside = info.isInsideSecureHardware
+            if (inside) "Secure hardware" else "Software only"
         }
     }.getOrNull()
 
