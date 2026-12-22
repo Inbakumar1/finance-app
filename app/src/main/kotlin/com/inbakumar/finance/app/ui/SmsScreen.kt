@@ -73,6 +73,15 @@ fun SmsScreen(
                     GroupRow("Already in your backup import", state.duplicates.toString(), divider = false)
                 }
             }
+            state.reread?.let { r ->
+                item {
+                    Group {
+                        GroupRow("Read again with newer rules", longDate(r.atMillis, zone))
+                        GroupRow("Brought back as spends or money", r.added.toString())
+                        GroupRow("Brought back to check below", r.toCheck.toString(), divider = false)
+                    }
+                }
+            }
             val total = state.added + state.duplicates + state.ignored + state.notUnderstood.size
             if (total > 0) item {
                 val values = listOf(state.added.toLong(), state.duplicates.toLong(), state.notUnderstood.size.toLong(), state.ignored.toLong())

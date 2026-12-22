@@ -91,6 +91,26 @@ class AppSettings(context: Context) {
         get() = prefs.getInt(KEY_SMS_RULES, 1)
         set(value) { prefs.edit().putInt(KEY_SMS_RULES, value).apply() }
 
+    /**
+     * What the last read with newer SMS rules brought back from the SMS skipped earlier (#130):
+     * when, how many became spends or money, and how many now wait in Not understood. Null before any.
+     */
+    data class Reread(val atMillis: Long, val added: Int, val toCheck: Int)
+
+    var lastReread: Reread?
+        get() = prefs.getLong("sms_reread_at", 0L).takeIf { it > 0 }?.let {
+            Reread(it, prefs.getInt("sms_reread_added", 0), prefs.getInt("sms_reread_to_check", 0))
+        }
+        set(value) {
+            prefs.edit().apply {
+                if (value == null) remove("sms_reread_at") else {
+                    putLong("sms_reread_at", value.atMillis)
+                    putInt("sms_reread_added", value.added)
+                    putInt("sms_reread_to_check", value.toCheck)
+                }
+            }.apply()
+        }
+
     /** Shows ₹ •••• in place of every amount, for showing the app to someone. */
     var hideAmounts: Boolean
         get() = prefs.getBoolean(KEY_HIDE, false)

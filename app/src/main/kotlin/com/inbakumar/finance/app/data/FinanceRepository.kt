@@ -917,6 +917,14 @@ class FinanceRepository(
                         }
                     }
                     reread.chunked(500).forEach { database.sms().forget(it) }
+                    if (rereading) {
+                        val back = reread.toSet()
+                        settings.lastReread = com.inbakumar.finance.app.settings.AppSettings.Reread(
+                            nowMillis,
+                            added = rows.count { it.smsId in back && it.outcome == SMS_ADDED },
+                            toCheck = rows.count { it.smsId in back && it.outcome == SMS_NOT_UNDERSTOOD },
+                        )
+                    }
                     database.sms().insert(rows)
                     database.sms().insertLeftovers(leftovers)
                     statements.forEach { keepCardBill(database, it, nowMillis) }

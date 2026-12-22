@@ -342,6 +342,8 @@ data class SmsState(
     val notUnderstood: List<SmsSeenEntity> = emptyList(),
     /** OTPs, offers, bill reminders and other bank SMS that aren't money. */
     val ignored: Int = 0,
+    /** What the last read with newer rules brought back from earlier skipped SMS (#130). */
+    val reread: AppSettings.Reread? = null,
 )
 
 /** Best card to use: where Don is paying, how much, and his cards ranked for it. */
@@ -1335,6 +1337,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                 SmsState(
                     canRead = allowed, reading = reading, added = counts?.added ?: 0, duplicates = counts?.duplicates ?: 0,
                     lastReadMillis = counts?.lastReadMillis, notUnderstood = list, ignored = counts?.ignored ?: 0,
+                    reread = appSettings.lastReread,
                 )
             }
         }
