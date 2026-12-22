@@ -67,8 +67,22 @@ class IlakyaFilesTest {
             MatchCandidate(3, t, 73_500, "9999"),
             MatchCandidate(4, t, 82_000, "1234"),
         )
-        assertEquals(2L, IlakyaFiles.match(e, candidates))
+        // Second audit Y9: two spends on the same card fit, so it attaches to neither.
+        assertNull(IlakyaFiles.match(e, candidates))
+        assertEquals(IlakyaFiles.EmailMatch.Several(2), IlakyaFiles.matchOutcome(e, candidates))
+        assertEquals(2L, IlakyaFiles.match(e, candidates.drop(1)))
         assertNull(IlakyaFiles.match(e, listOf(MatchCandidate(5, t + 5 * 3_600_000L, 73_500, null))))
+    }
+
+    @Test fun aMissingCardMatchesOnlyWhenOneSpendFits() {
+        val e = IlakyaFiles.parseEmails(
+            """{"emails":[{"id":"m2","time":"2026-12-12T09:30:00+05:30","amount":200}]}""",
+            NOW,
+        ).single()
+        val t = e.timeMillis
+        assertEquals(7L, IlakyaFiles.match(e, listOf(MatchCandidate(7, t + 60_000L, 20_000, "1111"))))
+        val two = listOf(MatchCandidate(7, t + 60_000L, 20_000, "1111"), MatchCandidate(8, t - 60_000L, 20_000, "2222"))
+        assertEquals(IlakyaFiles.EmailMatch.Several(2), IlakyaFiles.matchOutcome(e, two))
     }
 
     @Test fun summaryHoldsNoCardDigits() {

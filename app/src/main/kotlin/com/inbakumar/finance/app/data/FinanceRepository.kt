@@ -74,6 +74,8 @@ data class IlakyaShareResult(val emailsMatched: Int, val emailsAdded: Int)
 /** Keys in the email-seen table for refunds and bills from the feed, so their ids never clash with payments'. */
 private const val REFUND_ID = "refund:"
 private const val BILL_ID = "bill:"
+private const val EMAIL_KEEP = "EMAIL_KEEP"
+private const val EMAIL_REMOVE = "EMAIL_REMOVE"
 
 class FinanceRepository(
     private val context: Context,
@@ -452,6 +454,12 @@ class FinanceRepository(
                 category = category.trim().ifEmpty { row.category },
             )
             database.transactions().update(updated)
+            // #120: a credit Don sets to Transfer is his own money; later credits from the same sender follow.
+            if (row.kind in MONEY_IN_KINDS && kind == TxnKind.TRANSFER.name) {
+                senderKey(row)?.let { settings.ownMoneySenders = settings.ownMoneySenders + it }
+            } else if (row.kind == TxnKind.TRANSFER.name && kind in MONEY_IN_KINDS) {
+                senderKey(row)?.let { settings.ownMoneySenders = settings.ownMoneySenders - it }
+            }
             database.edits().upsert(
                 TransactionEditEntity(
                     spendKey = old?.spendKey ?: currentKey,
@@ -892,6 +900,13 @@ class FinanceRepository(
      * each SMS or email read, and once over the last 13 months when 0.10.0 first opens. An entry is
      * changed at most once, so if Don sets one back to money in, it stays.
      */
+    /** Who a credit came from, as a key (#120): its cleaned name, or its UPI handle; null when unnamed. */
+    private fun senderKey(t: TransactionEntity): String? {
+        val raw = t.merchant?.trim()?.ifEmpty { null } ?: return null
+        val named = com.inbakumar.finance.core.names.ShopName.clean(raw) ?: com.inbakumar.finance.core.names.ShopName.upiHandle(raw) ?: return null
+        return com.inbakumar.finance.core.questions.QuestionFinder.shopKey(named)
+    }
+
     private suspend fun checkMoneyIn(database: FinanceDatabase, sinceMillis: Long): Int {
         val rows = database.transactions().since(sinceMillis)
         if (rows.isEmpty()) return 0
@@ -902,9 +917,12 @@ class FinanceRepository(
             database.extras().cardLinksNow().mapNotNull { it.last4?.takeLast(4) }
         val done = settings.moneyInChecked
         val changes = MoneyInCheck.check(
-            rows.filter { it.id !in done }.map { MoneyInCheck.Row(it.id, it.timeMillis, it.amountPaise, it.kind, it.accountLast4) },
+            rows.filter { it.id !in done }.map {
+                MoneyInCheck.Row(it.id, it.timeMillis, it.amountPaise, it.kind, it.accountLast4, it.category, senderKey(it))
+            },
             ownLast4 = own,
             cardLast4 = cards,
+            ownSenders = settings.ownMoneySenders,
         )
         changes.forEach { database.transactions().setKind(it.id, it.newKind) }
         if (changes.isNotEmpty()) settings.moneyInChecked = done + changes.map { it.id }
@@ -1079,9 +1097,60 @@ class FinanceRepository(
         smsLock.withLock {
             database.withTransaction {
                 val at = database.emails().lastAddedAt() ?: return@withTransaction 0
-                val removed = database.transactions().deleteEmailRows(database.emails().addedAt(at))
+                var undone = 0
+                // Second audit Y4: everything that read changed goes back, not only the spends it added.
+                for (row in database.emails().changedAt(at)) {
+                    val id = row.transactionId
+                    val before = row.beforeJson?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+                    when {
+                        (row.outcome == EMAIL_ADDED || row.outcome == EMAIL_PENDING) && id != null ->
+                            undone += database.transactions().deleteEmailRows(listOf(id))
+                        row.outcome == EMAIL_MATCHED && id != null && before != null -> {
+                            val now = database.transactions().get(id) ?: continue
+                            database.transactions().restoreFields(
+                                id, before.optString("kind", now.kind),
+                                before.opt("merchant").takeUnless { it == org.json.JSONObject.NULL } as String?,
+                                before.opt("note").takeUnless { it == org.json.JSONObject.NULL } as String?,
+                            )
+                            undone++
+                        }
+                        before != null && before.has("bill") -> {
+                            val bill = database.bills().allNow().firstOrNull { it.autoKey == before.optString("key") } ?: continue
+                            if (bill.edited) continue // Don changed it since; his change stays.
+                            val was = before.opt("bill")
+                            if (was == "new") {
+                                database.bills().delete(bill.id)
+                            } else if (was is org.json.JSONObject) {
+                                database.bills().update(
+                                    bill.copy(
+                                        amountPaise = if (was.isNull("amountPaise")) null else was.getLong("amountPaise"),
+                                        dueDay = was.getInt("dueDay"), nextDueEpochDay = was.getLong("nextDueEpochDay"),
+                                    ),
+                                )
+                            }
+                            undone++
+                        }
+                    }
+                }
                 database.emails().markUndone(at)
-                removed
+                undone
+            }
+        }
+    }
+
+    /** Second audit Y8: Don keeps or removes one entry the email file added. */
+    suspend fun reviewEmailEntry(transactionId: Long, keep: Boolean) = withContext(Dispatchers.IO) {
+        val database = database()
+        smsLock.withLock {
+            database.withTransaction {
+                val row = database.emails().pendingFor(transactionId) ?: return@withTransaction
+                if (keep) {
+                    database.transactions().setExcluded(transactionId, false)
+                    database.emails().setOutcome(row.emailId, EMAIL_ADDED)
+                } else {
+                    database.transactions().deleteEmailRows(listOf(transactionId))
+                    database.emails().setOutcome(row.emailId, EMAIL_REMOVED)
+                }
             }
         }
     }
@@ -1160,10 +1229,17 @@ class FinanceRepository(
 
     /** The one-time money-in check over the last 13 months, the first time 0.10.0 opens. */
     suspend fun checkMoneyInOnce(nowMillis: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
-        if (settings.moneyInCheckVersion >= 1) return@withContext
+        if (settings.moneyInCheckVersion >= 2) return@withContext
         val database = database()
-        smsLock.withLock { database.withTransaction { checkMoneyIn(database, nowMillis - 400L * 86_400_000L) } }
-        settings.moneyInCheckVersion = 1
+        smsLock.withLock {
+            database.withTransaction {
+                // #122 (0.13.0): refunds, cashback and credits an older backup saved with a minus sign.
+                if (settings.minusFixed < 0) settings.minusFixed = database.transactions().fixMinusMoneyIn()
+                // Run again in 0.13.0 for #120: credits filed under Transfer leave money in.
+                checkMoneyIn(database, nowMillis - 400L * 86_400_000L)
+            }
+        }
+        settings.moneyInCheckVersion = 2
     }
 
     private val taughtFile get() = java.io.File(context.filesDir, "taught-sms.json")
@@ -1258,7 +1334,23 @@ class FinanceRepository(
         val month = FinMonth.of(nowMillis, zone, Period.startDay)
         val monthStart = FinMonth.start(month, Period.startDay).atStartOfDay(zone).toInstant().toEpochMilli()
         val recent = t.since(monthStart)
-        if (recent.isEmpty()) return@withContext emptyList()
+        // Second audit Y8: entries the email file added wait here for Keep or Remove; they count only once kept.
+        val fromEmail = database.emails().pending().mapNotNull { p ->
+            val row = t.get(p.transactionId ?: return@mapNotNull null) ?: return@mapNotNull null
+            val what = if (row.kind == TxnKind.REFUND.name) "refund" else "spend"
+            val shop = com.inbakumar.finance.core.names.ShopName.clean(row.merchant)
+            Question(
+                "email:" + p.emailId, com.inbakumar.finance.core.questions.QuestionKind.EMAIL_REVIEW, row.id,
+                "New from email: ${com.inbakumar.finance.core.model.Money.format(row.amountPaise)} $what" + (shop?.let { " at $it" } ?: ""),
+                "From the email file, not a bank SMS. It counts only after you keep it." +
+                    (row.note?.substringAfter("listed;", "")?.takeIf { it.isNotBlank() }?.let { " Possible double:$it" } ?: ""),
+                listOf(
+                    com.inbakumar.finance.core.questions.QAnswer(EMAIL_KEEP, "Keep"),
+                    com.inbakumar.finance.core.questions.QAnswer(EMAIL_REMOVE, "Remove"),
+                ),
+            )
+        }
+        if (recent.isEmpty()) return@withContext fromEmail
         val answered = database.extras().answers().map { it.questionKey }.toSet()
         val usual = QuestionFinder.usualCategories(t.merchantCategories(SPEND_KINDS).map { Triple(it.merchant, it.category, it.uses) })
         val typical = QuestionFinder.medians(
@@ -1267,7 +1359,7 @@ class FinanceRepository(
         val suggestions = t.merchantCategories(SPEND_KINDS).groupBy { it.category }
             .mapValues { (_, v) -> v.sumOf { it.uses } }.entries.sortedByDescending { it.value }.map { it.key }
             .filter { it.lowercase() !in setOf("misc", "others", "other", "uncategorised") }
-        QuestionFinder.find(
+        fromEmail + QuestionFinder.find(
             recent.map { QEntry(it.id, it.timeMillis, it.amountPaise, it.kind, it.merchant, it.category, it.origin, it.accountLast4) },
             answered, usual, typical, suggestions, nowMillis, zone, sinceMillis = monthStart,
         )
@@ -1280,6 +1372,9 @@ class FinanceRepository(
     suspend fun answerQuestion(q: Question, code: String, nowMillis: Long = System.currentTimeMillis()) {
         val database = database()
         when {
+            code == EMAIL_KEEP -> { reviewEmailEntry(q.entryId, keep = true); return }
+            code == EMAIL_REMOVE -> { reviewEmailEntry(q.entryId, keep = false); return }
+            code == QuestionFinder.SALARY -> setTransactionCategory(q.entryId, "Salary", nowMillis)
             code == QuestionFinder.TRANSFER -> database.transactions().markTransfer(q.entryId)
             code == QuestionFinder.CARD_BILL -> database.transactions().setKind(q.entryId, TxnKind.CARD_PAYMENT.name)
             code == QuestionFinder.SAME -> deleteSpend(q.entryId)
@@ -1573,56 +1668,69 @@ class FinanceRepository(
                     val candidates = database.transactions()
                         .emailCandidates(e.amountPaise, SPEND_KINDS, e.timeMillis - window, e.timeMillis + window)
                         .map { MatchCandidate(it.id, it.timeMillis, it.amountPaise, it.accountLast4) }
-                    val id = IlakyaFiles.match(e, candidates)
-                    if (id != null) {
-                        database.transactions().addEmailDetails(id, e.merchant, IlakyaFiles.noteFor(e))
-                        database.emails().insert(EmailSeenEntity(e.id, nowMillis, id, EMAIL_MATCHED))
-                        matched++
-                    } else {
-                        val newId = database.transactions().insert(
-                            TransactionEntity(
-                                sourceRow = 0, timeMillis = e.timeMillis, amountPaise = e.amountPaise, currency = "INR",
-                                kind = TxnKind.EXPENSE.name, rawType = "EMAIL", bank = e.bank, accountLast4 = e.last4,
-                                merchant = e.merchant, note = IlakyaFiles.noteFor(e) ?: "From email",
-                                category = null, referenceNo = null, fromSms = false, origin = ORIGIN_EMAIL,
-                            ),
-                        )
-                        database.emails().insert(EmailSeenEntity(e.id, nowMillis, newId, EMAIL_ADDED))
-                        added++
+                    when (val m = IlakyaFiles.matchOutcome(e, candidates)) {
+                        is IlakyaFiles.EmailMatch.One -> {
+                            val before = database.transactions().get(m.id)?.let(::fieldsJson)
+                            database.transactions().addEmailDetails(m.id, e.merchant, IlakyaFiles.noteFor(e))
+                            database.emails().insert(EmailSeenEntity(e.id, nowMillis, m.id, EMAIL_MATCHED, before))
+                            matched++
+                        }
+                        else -> {
+                            // Second audit Y8, Y9: a spend only the email reports waits on the Questions
+                            // card and counts only after Don keeps it. When several spends could be it,
+                            // it attaches to none and says so.
+                            val twin = if (m is IlakyaFiles.EmailMatch.Several) " Same amount as ${m.count} spends already listed; keep it only if it is a separate spend." else ""
+                            val newId = database.transactions().insert(
+                                TransactionEntity(
+                                    sourceRow = 0, timeMillis = e.timeMillis, amountPaise = e.amountPaise, currency = "INR",
+                                    kind = TxnKind.EXPENSE.name, rawType = "EMAIL", bank = e.bank, accountLast4 = e.last4,
+                                    merchant = e.merchant, note = (IlakyaFiles.noteFor(e) ?: "From email") + twin,
+                                    category = null, referenceNo = null, fromSms = false, origin = ORIGIN_EMAIL, excluded = true,
+                                ),
+                            )
+                            database.emails().insert(EmailSeenEntity(e.id, nowMillis, newId, EMAIL_PENDING))
+                            added++
+                        }
                     }
                 }
-                // Refunds (N17): matched to a refund or credit SMS of the same amount within 3 days, or added as a refund.
+                // Refunds (N17): a credit becomes a refund only when exactly one credit of the same
+                // amount fits within 3 days and it isn't salary (second audit Y6). Otherwise the
+                // refund waits on the Questions card, so a wrong guess never changes money in.
                 for (r in file.refunds.sortedBy { it.timeMillis }) {
                     val key = REFUND_ID + r.id
                     if (key in seen) { already++; continue }
                     val window = 3L * 86_400_000L
-                    val existing = database.transactions()
+                    val fits = database.transactions()
                         .emailCandidates(r.amountPaise, MONEY_IN_KINDS, r.timeMillis - window, r.timeMillis + window)
-                        .minByOrNull { kotlin.math.abs(it.timeMillis - r.timeMillis) }
-                    if (existing != null) {
+                    val usable = fits.filterNot { isSalaryRow(it) }
+                    if (fits.size == 1 && usable.size == 1) {
+                        val existing = usable.single()
+                        val before = fieldsJson(existing)
                         database.transactions().setKind(existing.id, TxnKind.REFUND.name)
                         database.transactions().addEmailDetails(existing.id, r.merchant, "Refund, from email")
-                        database.emails().insert(EmailSeenEntity(key, nowMillis, existing.id, EMAIL_MATCHED))
+                        database.emails().insert(EmailSeenEntity(key, nowMillis, existing.id, EMAIL_MATCHED, before))
                         matched++
                     } else {
+                        val twin = if (fits.isNotEmpty()) " Same amount as ${fits.size} money-in entries already listed; keep it only if it is a separate refund." else ""
                         val newId = database.transactions().insert(
                             TransactionEntity(
                                 sourceRow = 0, timeMillis = r.timeMillis, amountPaise = r.amountPaise, currency = "INR",
                                 kind = TxnKind.REFUND.name, rawType = "EMAIL", bank = null, accountLast4 = null,
-                                merchant = r.merchant, note = "Refund, from email",
-                                category = null, referenceNo = null, fromSms = false, origin = ORIGIN_EMAIL,
+                                merchant = r.merchant, note = "Refund, from email.$twin",
+                                category = null, referenceNo = null, fromSms = false, origin = ORIGIN_EMAIL, excluded = true,
                             ),
                         )
-                        database.emails().insert(EmailSeenEntity(key, nowMillis, newId, EMAIL_ADDED))
+                        database.emails().insert(EmailSeenEntity(key, nowMillis, newId, EMAIL_PENDING))
                         added++
                     }
                 }
                 // Bills (N17): each becomes a reminder, or updates the one with the same name.
+                // What it was before is kept, so Undo can put it back (second audit Y4).
                 for (b in file.bills) {
                     val key = BILL_ID + b.id
                     if (key in seen) { already++; continue }
-                    keepEmailBill(database, b, nowMillis)
-                    database.emails().insert(EmailSeenEntity(key, nowMillis, null, EMAIL_ADDED))
+                    val before = keepEmailBill(database, b, nowMillis) ?: continue
+                    database.emails().insert(EmailSeenEntity(key, nowMillis, null, EMAIL_ADDED, before))
                     added++
                 }
                 closePaidBills(database, nowMillis)
@@ -1635,8 +1743,11 @@ class FinanceRepository(
         return IlakyaShareResult(matched, added)
     }
 
-    /** A bill from the email feed (N17): kept like a card statement's bill, under its own name. */
-    private suspend fun keepEmailBill(database: FinanceDatabase, b: com.inbakumar.finance.core.ilakya.BillRecord, nowMillis: Long) {
+    /**
+     * A bill from the email feed (N17): kept like a card statement's bill, under its own name.
+     * Returns what it was before as JSON ({"key", "bill": old bill or "new"}), or null when nothing changed.
+     */
+    private suspend fun keepEmailBill(database: FinanceDatabase, b: com.inbakumar.finance.core.ilakya.BillRecord, nowMillis: Long): String? {
         val key = "email-" + b.name.lowercase().replace(Regex("""[^a-z]+"""), "-").trim('-')
         val old = database.bills().allNow().firstOrNull { it.autoKey == key }
         if (old == null) {
@@ -1648,12 +1759,28 @@ class FinanceRepository(
                     source = BILL_EMAIL, edited = false, active = true, updatedAtMillis = nowMillis,
                 ),
             )
+            return org.json.JSONObject().put("key", key).put("bill", "new").toString()
         } else if (!old.edited && (old.lastPaidDueEpochDay == null || old.lastPaidDueEpochDay < b.due.toEpochDay())) {
             database.bills().update(
                 old.copy(amountPaise = b.amountPaise ?: old.amountPaise, dueDay = b.due.dayOfMonth, nextDueEpochDay = b.due.toEpochDay(), updatedAtMillis = nowMillis),
             )
+            val was = org.json.JSONObject()
+                .put("amountPaise", old.amountPaise ?: org.json.JSONObject.NULL)
+                .put("dueDay", old.dueDay).put("nextDueEpochDay", old.nextDueEpochDay)
+            return org.json.JSONObject().put("key", key).put("bill", was).toString()
         }
+        return null
     }
+
+    /** The fields an email read may change on a row, as JSON for Undo (second audit Y4). */
+    private fun fieldsJson(t: TransactionEntity): String = org.json.JSONObject()
+        .put("kind", t.kind)
+        .put("merchant", t.merchant ?: org.json.JSONObject.NULL)
+        .put("note", t.note ?: org.json.JSONObject.NULL)
+        .toString()
+
+    private fun isSalaryRow(t: TransactionEntity) =
+        t.category?.contains("salary", true) == true || t.merchant?.contains("salary", true) == true
 
     /** Today's summary for Ilakya: totals and what's coming up. Names lose any digits on the way out. */
     private suspend fun dailySummary(nowMillis: Long): DailySummary {

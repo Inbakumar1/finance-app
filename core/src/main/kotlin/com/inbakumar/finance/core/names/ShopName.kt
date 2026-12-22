@@ -22,11 +22,17 @@ object ShopName {
         Regex("""\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b"""),
         Regex("""(?i)\b(?:on\s+)?\d{1,2}-[a-z]{3}-\d{2,4}\b"""),
         Regex("""[•x*X]*\d{5,}"""),
+        // #124: bank batch and reference text on salary and other credits ("Info: Batchid:00…").
+        Regex("""(?i)\b(?:batch\s*id|batchid|batch\s*no|txn\s*id|txnid|utr|imps|neft|rtgs)\b\s*[:#.-]?\s*[a-z0-9]*"""),
+        Regex("""(?i)^\s*info\s*[:-]\s*"""),
     )
 
     private val upiRe = Regex("""(?i)^\*?[a-z0-9._*-]{2,}@[a-z]{2,}$""")
     private val keepUpper = setOf("UPI", "ATM", "EMI", "SBI", "HDFC", "ICICI", "IRCTC", "LIC", "BSNL", "KFC", "IKEA", "PVR", "INOX", "TV", "DTH", "HP", "BP", "IOCL", "BPCL", "HPCL", "IGL", "MG", "BMW", "OLA", "ITC", "DMART", "MRF")
-    private val genericOnly = setOf("upi", "transfer", "uncategorised", "uncategorized", "misc", "others", "other", "payment", "info", "na", "n/a")
+    private val genericOnly = setOf("upi", "transfer", "uncategorised", "uncategorized", "misc", "others", "other", "payment", "info", "na", "n/a",
+        // #123: words a bank writes where it has no shop name.
+        "merchant", "merchant site", "merchant website", "online merchant", "pos", "pos merchant", "ecom", "e-commerce", "via yono", "yono",
+    )
 
     /** The readable name in [raw], or null when there is none. */
     fun clean(raw: String?): String? {

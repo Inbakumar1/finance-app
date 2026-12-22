@@ -39,7 +39,7 @@ for i in $(seq 1 45); do
   sleep 1
 done
 adb logcat -d | grep "AagaaruDb" || true
-adb logcat -d | grep -q "AagaaruDb: opened version 10" || fail "the release build did not open the upgraded database"
+adb logcat -d | grep -q "AagaaruDb: opened version 11" || fail "the release build did not open the upgraded database"
 sleep 5
 test -n "$(adb shell pidof $PKG)" || fail "the release build closed"
 if adb logcat -d -b crash | grep -q "$PKG"; then fail "the release build crashed"; fi

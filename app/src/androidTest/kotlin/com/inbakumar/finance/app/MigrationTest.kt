@@ -12,6 +12,7 @@ import com.inbakumar.finance.app.data.MIGRATION_6_7
 import com.inbakumar.finance.app.data.MIGRATION_7_8
 import com.inbakumar.finance.app.data.MIGRATION_8_9
 import com.inbakumar.finance.app.data.MIGRATION_9_10
+import com.inbakumar.finance.app.data.MIGRATION_10_11
 import androidx.sqlite.db.SupportSQLiteDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -203,5 +204,19 @@ class MigrationTest {
         assertEquals(3L, db.single("SELECT colorIndex FROM categories WHERE name = 'Food'"))
         assertEquals("Eating out", db.text("SELECT toName FROM category_renames WHERE fromName = 'Food'"))
         assertEquals(12L, db.single("SELECT statementDay FROM card_links WHERE cardId = 'card_a'"))
+    }
+
+    @Test
+    fun version10To11KeepsDataAndAddsTheEmailUndoRecord() {
+        helper.createDatabase("m10.db", 10).apply {
+            addSampleRows()
+            execSQL("INSERT INTO email_seen (emailId, readAtMillis, transactionId, outcome) VALUES ('e1', 1, NULL, 'ADDED')")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("m10.db", 11, true, MIGRATION_10_11)
+        db.assertSampleRowsKept()
+        assertEquals(1L, db.single("SELECT COUNT(*) FROM email_seen WHERE emailId = 'e1' AND beforeJson IS NULL"))
+        db.execSQL("UPDATE email_seen SET beforeJson = '{}' WHERE emailId = 'e1'")
+        assertEquals("{}", db.text("SELECT beforeJson FROM email_seen WHERE emailId = 'e1'"))
     }
 }

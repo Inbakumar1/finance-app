@@ -42,7 +42,20 @@ class AppSettings(context: Context) {
         get() = prefs.getInt("tidy_version", 0)
         set(value) { prefs.edit().putInt("tidy_version", value).apply() }
 
-    /** 0 until the one-time money-in check over past months has run (0.10.0). */
+    /**
+     * #120: senders whose credits Don marked as his own money (changed to Transfer), by shop key.
+     * Later credits from them are left out of money in too.
+     */
+    var ownMoneySenders: Set<String>
+        get() = prefs.getStringSet("own_money_senders", emptySet())!!
+        set(value) { prefs.edit().putStringSet("own_money_senders", value).apply() }
+
+    /** #122: how many minus-signed refunds, cashback and credits the 0.13.0 upgrade set right. */
+    var minusFixed: Int
+        get() = prefs.getInt("minus_fixed", -1)
+        set(value) { prefs.edit().putInt("minus_fixed", value).apply() }
+
+    /** 0 until the one-time money-in check over past months has run (0.10.0); 2 from 0.13.0. */
     var moneyInCheckVersion: Int
         get() = prefs.getInt("money_in_check_version", 0)
         set(value) { prefs.edit().putInt("money_in_check_version", value).apply() }

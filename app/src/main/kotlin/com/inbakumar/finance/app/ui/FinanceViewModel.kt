@@ -640,10 +640,10 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { repository.undoLastEmailImport() }
                 .onSuccess { n ->
                     appSettings.emailImport?.let { e ->
-                        appSettings.emailImport = e.copy(added = 0)
+                        appSettings.emailImport = e.copy(added = 0, matched = 0)
                         _settings.value = _settings.value.copy(emailImport = appSettings.emailImport)
                     }
-                    notice(if (n == 0) "Nothing to undo." else "Removed $n spends the last email file added. They won't come back.")
+                    notice(if (n == 0) "Nothing to undo." else "Put back $n changes the last email read made: entries it added, names and refunds it set, and bills. They won't come back.")
                 }
                 .onFailure {
                     if (it is CancellationException) throw it

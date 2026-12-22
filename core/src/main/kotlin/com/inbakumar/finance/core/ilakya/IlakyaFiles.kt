@@ -237,16 +237,40 @@ object IlakyaFiles {
     /** The spends in the email file, as [parseInbox] reads them. */
     fun parseEmails(text: String, nowMillis: Long = System.currentTimeMillis()): List<EmailRecord> = parseInbox(text, nowMillis).emails
 
+    /** How an email's payment matched the spends Aagaaru already has (second audit Y9). */
+    sealed interface EmailMatch {
+        data class One(val id: Long) : EmailMatch
+        /** Two or more spends could be it, and nothing tells them apart. */
+        data class Several(val count: Int) : EmailMatch
+        object None : EmailMatch
+    }
+
     /**
      * The spend this email describes: same amount, within 3 hours, and the same card when both
-     * name one. The closest in time wins; null when none fits.
+     * name one. When the card is missing on either side, it matches only if it is the one spend
+     * that fits; two or more that fit attach to neither (second audit Y9).
      */
-    fun match(email: EmailRecord, candidates: List<MatchCandidate>): Long? =
-        candidates.filter { c ->
+    fun matchOutcome(email: EmailRecord, candidates: List<MatchCandidate>): EmailMatch {
+        val fits = candidates.filter { c ->
             c.amountPaise == email.amountPaise &&
                 abs(c.timeMillis - email.timeMillis) <= 3 * 3_600_000L &&
-                (c.last4 == null || email.last4 == null || c.last4.endsWith(email.last4) || email.last4.endsWith(c.last4))
-        }.minByOrNull { abs(it.timeMillis - email.timeMillis) }?.id
+                (c.last4 == null || email.last4 == null || sameCard(c.last4, email.last4))
+        }
+        if (fits.isEmpty()) return EmailMatch.None
+        val sameCard = fits.filter { it.last4 != null && email.last4 != null && sameCard(it.last4, email.last4) }
+        return when {
+            sameCard.size == 1 -> EmailMatch.One(sameCard[0].id)
+            sameCard.size > 1 -> EmailMatch.Several(sameCard.size)
+            fits.size == 1 -> EmailMatch.One(fits[0].id)
+            else -> EmailMatch.Several(fits.size)
+        }
+    }
+
+    private fun sameCard(a: String, b: String) = a.endsWith(b) || b.endsWith(a)
+
+    /** The one spend this email describes, or null when none or several fit. */
+    fun match(email: EmailRecord, candidates: List<MatchCandidate>): Long? =
+        (matchOutcome(email, candidates) as? EmailMatch.One)?.id
 
     /** What the email adds to a spend's note: items and reward points. */
     fun noteFor(email: EmailRecord): String? {

@@ -32,7 +32,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         CardLinkEntity::class,
         AccountBalanceEntity::class,
     ],
-    version = 10,
+    version = 11,
     // From version 3 the schema is exported (app/schemas) so each migration can be checked.
     exportSchema = true,
 )
@@ -110,7 +110,7 @@ abstract class FinanceDatabase : RoomDatabase() {
                 // version change gets a real migration.
                 .fallbackToDestructiveMigrationFrom(1)
                 // Version 2 holds Don's duplicate decisions, so it is migrated, not rebuilt.
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                 // One line in the phone's log with the layout version, so the upgrade check in CI can
                 // see that the release build opened and upgraded the database. No data is logged.
                 .addCallback(object : RoomDatabase.Callback() {
@@ -300,5 +300,18 @@ val MIGRATION_9_10 = object : Migration(9, 10) {
     override fun migrate(db: SupportSQLiteDatabase) {
         MIGRATION_9_10_SQL.forEach(db::execSQL)
         android.util.Log.i("AagaaruDb", "upgraded 9 to 10")
+    }
+}
+
+/**
+ * 0.13.0 (second audit Y4): the email record keeps what each read changed, so Undo can put back
+ * names, refunds and bills, not only the spends it added. A nullable column, so nothing else changes.
+ */
+const val MIGRATION_10_11_SQL = "ALTER TABLE `email_seen` ADD COLUMN `beforeJson` TEXT"
+
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(MIGRATION_10_11_SQL)
+        android.util.Log.i("AagaaruDb", "upgraded 10 to 11")
     }
 }

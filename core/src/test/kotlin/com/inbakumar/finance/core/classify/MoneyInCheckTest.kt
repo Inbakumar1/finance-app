@@ -53,4 +53,16 @@ class MoneyInCheckTest {
         )
         assertTrue(MoneyInCheck.check(rows, setOf("1111"), emptySet()).isEmpty())
     }
+
+    @org.junit.jupiter.api.Test fun creditsFiledUnderTransferOrFromOwnSendersLeaveMoneyIn() {
+        // #120: the sending side isn't in the app, so pairing alone would miss these. Made-up amounts.
+        val rows = listOf(
+            MoneyInCheck.Row(1, 1_000, 100_000, "INCOME", null, category = "TRANSFER"),
+            MoneyInCheck.Row(2, 2_000, 200_000, "INCOME", null, senderKey = "own sender"),
+            MoneyInCheck.Row(3, 3_000, 300_000, "INCOME", null, category = "Salary"),
+        )
+        val changes = MoneyInCheck.check(rows, emptySet(), emptySet(), ownSenders = setOf("own sender"))
+        org.junit.jupiter.api.Assertions.assertEquals(setOf(1L, 2L), changes.map { it.id }.toSet())
+        org.junit.jupiter.api.Assertions.assertTrue(changes.all { it.newKind == "TRANSFER" })
+    }
 }

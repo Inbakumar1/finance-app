@@ -300,7 +300,7 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             // X6: new spends from email carry a "From email" mark; one tap removes them.
-                            if (e.added > 0) TextButton(onClick = onUndoEmailImport) { Text("Undo the ${e.added} new email spends") }
+                            if (e.added > 0 || e.matched > 0) TextButton(onClick = onUndoEmailImport) { Text("Undo everything the last email read changed") }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

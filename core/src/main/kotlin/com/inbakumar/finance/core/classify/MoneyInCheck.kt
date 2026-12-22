@@ -5,6 +5,8 @@ package com.inbakumar.finance.core.classify
  * card bill being paid (#100, 21 Dec 2026). Pure logic, so it is tested without a phone.
  *
  * Rules, in order:
+ * 0. A credit filed under Transfer, or from a sender Don marked as his own money, is a transfer
+ *    (#120, 22 Dec): the app often can't see the sending side, so pairing alone misses these.
  * 1. A credit to a card (its last digits are one of [cardLast4]) is a card bill payment.
  * 2. A credit of the same amount as a transfer out, within [pairWindowMillis] and on another
  *    account, is the other side of that transfer. Each transfer out pairs with one credit only,
@@ -20,6 +22,9 @@ object MoneyInCheck {
         val amountPaise: Long,
         val kind: String,
         val accountLast4: String?,
+        val category: String? = null,
+        /** The sender's shop key (QuestionFinder.shopKey of the merchant), for [ownSenders]. */
+        val senderKey: String? = null,
     )
 
     data class Change(val id: Long, val newKind: String, val reason: String)
@@ -33,10 +38,22 @@ object MoneyInCheck {
         cardLast4: Set<String>,
         pairWindowMillis: Long = TWO_DAYS,
         quickWindowMillis: Long = FIFTEEN_MINUTES,
+        ownSenders: Set<String> = emptySet(),
     ): List<Change> {
         val out = ArrayList<Change>()
         val credits = rows.filter { it.kind == "INCOME" }.sortedBy { it.timeMillis }
         val taken = HashSet<Long>()
+
+        // 0. Filed under Transfer, or from a sender Don marked as his own money.
+        for (c in credits) {
+            val filed = c.category?.trim()?.equals("transfer", ignoreCase = true) == true ||
+                c.category?.trim()?.lowercase()?.startsWith("self transfer") == true
+            val own = c.senderKey != null && c.senderKey in ownSenders
+            if (filed || own) {
+                out += Change(c.id, "TRANSFER", if (own) "a sender you marked as your own money" else "filed under Transfer")
+                taken += c.id
+            }
+        }
 
         // 1. Credits to a card.
         for (c in credits) {

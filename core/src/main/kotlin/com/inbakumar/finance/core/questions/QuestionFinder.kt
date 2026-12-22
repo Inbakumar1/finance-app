@@ -17,7 +17,7 @@ data class QEntry(
     val last4: String?,
 )
 
-enum class QuestionKind { FUTURE_DATE, SAME_SPEND_TWICE, SPEND_OR_TRANSFER, UNUSUAL_CATEGORY, BIG_SPEND, SHOP_CATEGORY, DOUBLE_CHARGE, FEE }
+enum class QuestionKind { FUTURE_DATE, SAME_SPEND_TWICE, SPEND_OR_TRANSFER, UNUSUAL_CATEGORY, BIG_SPEND, SHOP_CATEGORY, DOUBLE_CHARGE, FEE, SALARY, EMAIL_REVIEW }
 
 /** One tap answer. [code] is what the app acts on; [label] is the button's words. */
 data class QAnswer(val code: String, val label: String)
@@ -60,6 +60,17 @@ object QuestionFinder {
     /** Prefix of a shop question's category answer: "CATEGORY:Food". */
     const val CATEGORY_PREFIX = "CATEGORY:"
     const val PICK = "PICK"
+    const val SALARY = "SALARY"
+    const val NOT_SALARY = "NOT_SALARY"
+    /** Credits from ₹5,000 can be asked about as salary (#124). */
+    const val SALARY_MIN_PAISE = 5_000L * 100
+
+    /** One key per shop, from its cleaned name, so spellings of one shop share it (#123). */
+    fun shopKey(raw: String): String =
+        (com.inbakumar.finance.core.names.ShopName.clean(raw) ?: raw).lowercase().replace(Regex("""[^a-z0-9]+"""), " ").trim()
+
+    private fun isSalary(e: QEntry) =
+        e.category?.contains("salary", true) == true || e.merchant?.contains("salary", true) == true
 
     /** At most this many questions show at a time, so the card never nags (#82: 3, was 5). */
     const val MAX_SHOWN = 3
@@ -200,18 +211,36 @@ object QuestionFinder {
         }
 
         // A shop seen for the first time, with no category yet: one question per shop.
+        // #123: the name is cleaned first, so bank filler ("merchant site") never counts as a shop
+        // and two spellings of one shop give one question.
         recent.filter { it.kind in spendKinds && !it.merchant.isNullOrBlank() && isEmpty(it.category) }
+            .filter { com.inbakumar.finance.core.names.ShopName.clean(it.merchant) != null }
             .filter { usual[it.merchant!!.trim().lowercase()] == null }
-            .distinctBy { it.merchant!!.trim().lowercase() }
+            .distinctBy { shopKey(it.merchant!!) }
             .forEach { e ->
-                val shop = e.merchant!!.trim()
+                val shop = com.inbakumar.finance.core.names.ShopName.clean(e.merchant)!!
                 add(
                     Question(
-                        "shop:" + shop.lowercase(), QuestionKind.SHOP_CATEGORY, e.id,
+                        "shop:" + shopKey(e.merchant!!), QuestionKind.SHOP_CATEGORY, e.id,
                         "Which category is $shop?",
                         "New shop: ${rupees(e.amountPaise)} on ${day(e.timeMillis)}. Your answer is used for its later spends too.",
                         suggestions.take(3).map { QAnswer(CATEGORY_PREFIX + it, it) } + QAnswer(PICK, "Other…"),
-                        merchant = shop,
+                        merchant = e.merchant!!.trim(),
+                    ),
+                )
+            }
+
+        // #124: a big credit with no readable name, most likely salary; one tap names it.
+        recent.filter { it.kind == "INCOME" && it.amountPaise >= SALARY_MIN_PAISE && !isSalary(it) }
+            .filter { com.inbakumar.finance.core.names.ShopName.clean(it.merchant) == null }
+            .maxByOrNull { it.amountPaise }
+            ?.let { e ->
+                add(
+                    Question(
+                        "salary:${e.id}", QuestionKind.SALARY, e.id,
+                        "Is ${rupees(e.amountPaise)} on ${day(e.timeMillis)} your salary?",
+                        "The bank gave no name for it. Salary counts in your month even when it comes a few days early.",
+                        listOf(QAnswer(SALARY, "Salary"), QAnswer(NOT_SALARY, "Other money in")),
                     ),
                 )
             }

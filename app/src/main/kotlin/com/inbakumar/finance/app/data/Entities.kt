@@ -370,10 +370,20 @@ data class EmailSeenEntity(
     val readAtMillis: Long,
     val transactionId: Long?,
     val outcome: String,
+    /**
+     * What the read changed, as it was before, so Undo can put it all back (second audit Y4):
+     * {"merchant","note","kind"} of a spend or credit it matched, or {"bill": the bill before,
+     * or "new"} for a bill. Null for a row it added.
+     */
+    val beforeJson: String? = null,
 )
 
 const val EMAIL_MATCHED = "MATCHED"
 const val EMAIL_ADDED = "ADDED"
+/** Added from the email file but not counted until Don keeps it on the Questions card (second audit Y8). */
+const val EMAIL_PENDING = "PENDING"
+/** Don removed it on the Questions card. */
+const val EMAIL_REMOVED = "REMOVED"
 const val ORIGIN_EMAIL = "email"
 
 /** What a subscription search needs from one spend. */

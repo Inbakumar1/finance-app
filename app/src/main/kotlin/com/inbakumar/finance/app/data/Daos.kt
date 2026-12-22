@@ -422,6 +422,18 @@ interface TransactionDao {
     @Query("DELETE FROM transactions WHERE id = :id AND origin = 'manual'")
     suspend fun deleteManual(id: Long): Int
 
+    /** Puts back the fields an email read changed (second audit Y4). */
+    @Query("UPDATE transactions SET kind = :kind, merchant = :merchant, note = :note WHERE id = :id")
+    suspend fun restoreFields(id: Long, kind: String, merchant: String?, note: String?)
+
+    /** #120: credits moved out of money in as Don's own transfers, for the Money in screen's "left out" line. */
+    @Query("SELECT * FROM transactions WHERE id IN (:ids) AND kind = 'TRANSFER' AND timeMillis >= :fromMillis AND timeMillis < :toMillis")
+    suspend fun leftOutTransfers(ids: List<Long>, fromMillis: Long, toMillis: Long): List<TransactionEntity>
+
+    /** #122: refunds, cashback and money in saved with a minus sign by an older backup. */
+    @Query("UPDATE transactions SET amountPaise = -amountPaise WHERE amountPaise < 0 AND kind IN ('REFUND', 'CASHBACK', 'INCOME', 'WALLET_IN')")
+    suspend fun fixMinusMoneyIn(): Int
+
     /** X6: removes spends that came only from the email file. Never touches SMS, backup or typed rows. */
     @Query("DELETE FROM transactions WHERE id IN (:ids) AND origin = 'email'")
     suspend fun deleteEmailRows(ids: List<Long>): Int
@@ -738,16 +750,27 @@ interface EmailDao {
     @Insert(onConflict = androidx.room.OnConflictStrategy.IGNORE)
     suspend fun insert(row: EmailSeenEntity)
 
-    /** When the newest email read that added spends ran (X6), or null. */
-    @Query("SELECT MAX(readAtMillis) FROM email_seen WHERE outcome = 'ADDED'")
+    /** When the newest email read that changed anything ran (X6, Y4), or null. */
+    @Query("SELECT MAX(readAtMillis) FROM email_seen WHERE outcome IN ('ADDED', 'PENDING', 'MATCHED')")
     suspend fun lastAddedAt(): Long?
 
-    @Query("SELECT transactionId FROM email_seen WHERE outcome = 'ADDED' AND readAtMillis = :at AND transactionId IS NOT NULL")
-    suspend fun addedAt(at: Long): List<Long>
+    /** Everything one read changed, for Undo (second audit Y4). */
+    @Query("SELECT * FROM email_seen WHERE readAtMillis = :at AND outcome IN ('ADDED', 'PENDING', 'MATCHED')")
+    suspend fun changedAt(at: Long): List<EmailSeenEntity>
 
     /** Undone rows stay, so the same emails are not added again by the next read. */
-    @Query("UPDATE email_seen SET outcome = 'UNDONE' WHERE outcome = 'ADDED' AND readAtMillis = :at")
+    @Query("UPDATE email_seen SET outcome = 'UNDONE' WHERE outcome IN ('ADDED', 'PENDING', 'MATCHED') AND readAtMillis = :at")
     suspend fun markUndone(at: Long)
+
+    /** Entries from the email file waiting for Don's Keep or Remove (second audit Y8). */
+    @Query("SELECT * FROM email_seen WHERE outcome = 'PENDING' AND transactionId IS NOT NULL ORDER BY readAtMillis")
+    suspend fun pending(): List<EmailSeenEntity>
+
+    @Query("SELECT * FROM email_seen WHERE transactionId = :id AND outcome = 'PENDING' LIMIT 1")
+    suspend fun pendingFor(id: Long): EmailSeenEntity?
+
+    @Query("UPDATE email_seen SET outcome = :outcome WHERE emailId = :emailId")
+    suspend fun setOutcome(emailId: String, outcome: String)
 }
 
 @Dao
