@@ -57,6 +57,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -1382,6 +1383,65 @@ class FinanceRepository(
 
     private val taughtFile get() = java.io.File(context.filesDir, "taught-sms.json")
 
+    // ---- 0.15.0: what Don owns and owes (F11, F12, F15), the dashboard (F23), bills paid late or short (G19) ----
+
+    private val wealthFile get() = java.io.File(context.filesDir, "wealth.json")
+    private val wealthLock = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun wealth(): com.inbakumar.finance.core.wealth.Wealth = withContext(Dispatchers.IO) {
+        SealedText.read(wealthFile)?.let { com.inbakumar.finance.core.wealth.Wealth.fromJson(it) } ?: com.inbakumar.finance.core.wealth.Wealth()
+    }
+
+    /** Changes the wealth file in one step; the file is read fresh first, so nothing typed elsewhere is lost. */
+    suspend fun updateWealth(what: String, change: (com.inbakumar.finance.core.wealth.Wealth) -> com.inbakumar.finance.core.wealth.Wealth) {
+        withContext(Dispatchers.IO) {
+            wealthLock.withLock {
+                val next = change(wealth())
+                SealedText.write(wealthFile, com.inbakumar.finance.core.wealth.Wealth.toJson(next))
+            }
+        }
+        logChange(com.inbakumar.finance.core.health.ChangeLog.YOU, what)
+    }
+
+    /** The dashboard's figures (F23): net worth, emergency cover, savings rate, dues, flags. Reads only. */
+    suspend fun dashboard(nowMillis: Long = System.currentTimeMillis()): Dashboard = withContext(Dispatchers.IO) {
+        val database = database()
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val w = wealth()
+        val balances = database.extras().balances().first()
+        val bills = database.bills().allNow().filter { it.active }
+        val cardDues = bills.filter { it.billType.uppercase().contains("CARD") && it.nextDueEpochDay >= today.toEpochDay() - 60 }
+            .mapNotNull { b -> b.amountPaise?.let { (it - (paidSoFar.value[b.id] ?: 0L)).coerceAtLeast(0) } }
+        val net = com.inbakumar.finance.core.wealth.NetWorth.of(
+            bankBalances = balances.filter { it.balancePaise != null && it.availableLimitPaise == null }.mapNotNull { it.balancePaise },
+            cardDues = cardDues, wealth = w, today = today,
+        )
+        val month = thisMonth()
+        val totals = monthlyTotals(month.minusMonths(1), 3)
+        val avgSpend = totals.map { it.totalPaise }.filter { it > 0 }.let { if (it.isEmpty()) 0L else it.sum() / it.size }
+        val flags = com.inbakumar.finance.core.bills.PaidCheck.flags(
+            bills.map {
+                com.inbakumar.finance.core.bills.PaidCheck.Bill(
+                    it.id, it.name, it.amountPaise, LocalDate.ofEpochDay(it.nextDueEpochDay),
+                    it.lastPaidDueEpochDay?.let(LocalDate::ofEpochDay),
+                    it.lastPaidAtMillis?.let { ms -> Instant.ofEpochMilli(ms).atZone(zone).toLocalDate() },
+                )
+            },
+            paidSoFar.value, today,
+        )
+        val renewals = w.policies.map { it to it.nextRenewal(today) }.filter { (_, d) -> !d.isAfter(today.plusDays(30)) }
+        Dashboard(
+            netWorth = net,
+            hasWealth = w.assets.isNotEmpty() || w.loans.isNotEmpty() || balances.any { it.balancePaise != null },
+            averageMonthSpendPaise = avgSpend,
+            billFlags = flags,
+            renewalsSoon = renewals.map { (p, d) -> p.name to d },
+            savingsTargetPercent = settings.savingsTargetPercent,
+            savingsWarnPercent = settings.savingsWarnPercent,
+            policiesNotDecided = w.policies.count { !it.decided },
+        )
+    }
+
     // ---- Data health (F26): job run times, balance check (T25), missing SMS (G1), time on screen ----
 
     private val balanceFile get() = java.io.File(context.filesDir, "balance-history.json")
@@ -2124,6 +2184,19 @@ class FinanceRepository(
 }
 
 /** One month in Aagaaru and in the backup file, and the entries behind the difference. */
+/** The dashboard's figures (F23). */
+data class Dashboard(
+    val netWorth: com.inbakumar.finance.core.wealth.NetWorth,
+    /** False until a balance, asset or loan is known, so the net worth line isn't a lonely zero. */
+    val hasWealth: Boolean,
+    val averageMonthSpendPaise: Long,
+    val billFlags: List<com.inbakumar.finance.core.bills.PaidCheck.Flag>,
+    val renewalsSoon: List<Pair<String, LocalDate>>,
+    val savingsTargetPercent: Int,
+    val savingsWarnPercent: Int,
+    val policiesNotDecided: Int,
+)
+
 /** What Data health shows (F26). Times are null when the job never ran. */
 data class DataHealth(
     val smsLastReadMillis: Long?,

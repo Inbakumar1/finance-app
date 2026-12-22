@@ -23,6 +23,8 @@ class SmsSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             val repo = app.repository
             repo.syncSms(SmsInbox.read(app, repo.smsReadFrom()))
             BudgetNotifier.post(app, repo.newBudgetAlerts())
+            // F2 (0.15.0): big, doubled or fee charges as a notification, each once.
+            com.inbakumar.finance.app.budget.AlertNotifier.post(app, repo.questions())
         }.fold(
             onSuccess = { Result.success() },
             onFailure = {

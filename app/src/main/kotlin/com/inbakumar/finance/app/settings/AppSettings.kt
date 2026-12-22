@@ -115,6 +115,24 @@ class AppSettings(context: Context) {
             runCatching { java.time.LocalDate.parse(d) to s.toLong() }.getOrNull()
         }.toMap()
 
+    /** G14 (0.15.0): the savings rate Don aims for each month, in percent. */
+    var savingsTargetPercent: Int
+        get() = prefs.getInt("savings_target", 30)
+        set(value) { prefs.edit().putInt("savings_target", value.coerceIn(0, 90)).apply() }
+
+    /** G14: below this savings rate the dashboard warns. */
+    var savingsWarnPercent: Int
+        get() = prefs.getInt("savings_warn", 10)
+        set(value) { prefs.edit().putInt("savings_warn", value.coerceIn(-50, 90)).apply() }
+
+    /**
+     * 0.15.0: totals net of refunds. Off by default, so totals match the other app while both run
+     * (Don, 19 Dec); turn on once it is retired.
+     */
+    var netOfRefunds: Boolean
+        get() = prefs.getBoolean("net_of_refunds", false)
+        set(value) { prefs.edit().putBoolean("net_of_refunds", value).apply() }
+
     /** F24: when a backup file was last opened and counted (checked), the backup's own date and its size. */
     data class BackupCheck(val atMillis: Long, val backupMadeMillis: Long, val transactions: Int)
 
