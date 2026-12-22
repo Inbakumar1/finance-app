@@ -282,11 +282,5 @@ object SmsParser {
     /** Masks digit runs of 5 or more, for SMS text kept in the "Not understood" list. */
     fun maskForReview(body: String): String = body.replace(Regex("""\d{5,}""")) { "••" + it.value.takeLast(4) }.take(400)
 
-    private fun toPaise(text: String): Long? {
-        val clean = text.replace(",", "").trimEnd('.')
-        val parts = clean.split('.')
-        val rupees = parts[0].toLongOrNull() ?: return null
-        val paise = parts.getOrNull(1)?.padEnd(2, '0')?.take(2)?.toLongOrNull() ?: 0
-        return rupees * 100 + paise
-    }
+    private fun toPaise(text: String): Long? = com.inbakumar.finance.core.model.Money.exactPaise(text)
 }

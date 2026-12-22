@@ -70,8 +70,8 @@ object StatementCsv {
         if (t.isEmpty()) return null
         val negative = t.startsWith("-") || (t.startsWith("(") && t.endsWith(")")) || t.endsWith("Dr", true)
         val number = t.trim('(', ')', '-', '+').removeSuffix("Dr").removeSuffix("Cr").removeSuffix("dr").removeSuffix("cr")
-        val value = number.toBigDecimalOrNull() ?: return null
-        val p = value.movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).toLong()
+        // Second audit Y7: the same exact parser as bank SMS; a value out of range skips the row.
+        val p = com.inbakumar.finance.core.model.Money.exactPaise(number) ?: return null
         return if (negative) -p else p
     }
 

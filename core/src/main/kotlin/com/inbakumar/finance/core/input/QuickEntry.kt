@@ -26,7 +26,7 @@ object QuickEntry {
         val clean = text.replace(Regex("""\s+"""), " ").trim().take(300)
         val m = amountRe.findAll(clean).firstOrNull { it.groupValues[1].any(Char::isDigit) } ?: return null
         var paise = toPaise(m.groupValues[1]) ?: return null
-        if (m.groupValues[2].isNotEmpty()) paise *= 1000
+        if (m.groupValues[2].isNotEmpty()) paise = com.inbakumar.finance.core.model.Money.timesOrNull(paise, 1000) ?: return null
         if (paise <= 0 || paise > 10_000_000_00L) return null
         val moneyIn = inWords.containsMatchIn(clean)
         val merchant = atRe.find(clean.removeRange(m.range))?.groupValues?.get(1)?.trim()
@@ -37,11 +37,5 @@ object QuickEntry {
         return Draft(paise, moneyIn, category, merchant)
     }
 
-    private fun toPaise(text: String): Long? {
-        val clean = text.replace(",", "").trimEnd('.')
-        val parts = clean.split('.')
-        val rupees = parts[0].toLongOrNull() ?: return null
-        val paise = parts.getOrNull(1)?.padEnd(2, '0')?.take(2)?.toLongOrNull() ?: 0
-        return rupees * 100 + paise
-    }
+    private fun toPaise(text: String): Long? = com.inbakumar.finance.core.model.Money.exactPaise(text)
 }
