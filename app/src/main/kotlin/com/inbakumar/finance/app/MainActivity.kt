@@ -217,6 +217,10 @@ class MainActivity : FragmentActivity() {
         lockState.onPickerClosed()
         if (uri != null) vm.restoreFilePicked(uri)
     }
+    private val pickCheckFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        lockState.onPickerClosed()
+        if (uri != null) vm.restoreFilePicked(uri, checkOnly = true)
+    }
     private val pickCardRules = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         lockState.onPickerClosed()
         if (uri != null) vm.cardRulesPicked(uri)
@@ -256,6 +260,7 @@ class MainActivity : FragmentActivity() {
         onPickFolder = { launchPicker { pickBackupFolder.launch(null) } },
         onBackupNow = vm::backupNow,
         onPickRestoreFile = { launchPicker { pickRestoreFile.launch(arrayOf("*/*")) } },
+        onPickCheckFile = { launchPicker { pickCheckFile.launch(arrayOf("*/*")) } },
         onRestorePassword = vm::openRestore,
         onConfirmRestore = vm::confirmRestore,
         onCancelRestore = vm::cancelRestore,

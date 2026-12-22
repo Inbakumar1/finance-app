@@ -38,6 +38,8 @@ data class BackupActions(
     val onPickFolder: () -> Unit = {},
     val onBackupNow: () -> Unit = {},
     val onPickRestoreFile: () -> Unit = {},
+    /** F24: pick a backup file to open and count, without restoring it. */
+    val onPickCheckFile: () -> Unit = {},
     val onRestorePassword: (CharArray) -> Unit = {},
     val onConfirmRestore: () -> Unit = {},
     val onCancelRestore: () -> Unit = {},
@@ -90,6 +92,8 @@ fun BackupSection(state: SettingsState, zone: ZoneId, actions: BackupActions) {
                 ) { Text(if (state.backupWorking) "Working…" else "Back up now") }
                 TextButton(onClick = actions.onPickRestoreFile, enabled = !state.backupWorking) { Text("Restore a backup") }
             }
+            // F24: proves a backup can be opened with the password, without touching the data here.
+            OutlinedButton(onClick = actions.onPickCheckFile, enabled = !state.backupWorking) { Text("Check a backup file") }
             state.backupMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -124,7 +128,7 @@ fun BackupSection(state: SettingsState, zone: ZoneId, actions: BackupActions) {
     }
     if (state.restoreAsksPassword && state.restoreReady == null) {
         PasswordDialog(
-            title = "Open backup",
+            title = if (state.restoreCheckOnly) "Check backup" else "Open backup",
             note = "Type the password this backup was made with.",
             confirm = false,
             working = state.backupWorking,
@@ -133,7 +137,20 @@ fun BackupSection(state: SettingsState, zone: ZoneId, actions: BackupActions) {
             onDismiss = actions.onCancelRestore,
         )
     }
-    state.restoreReady?.let { s ->
+    state.restoreReady?.takeIf { state.restoreCheckOnly }?.let { s ->
+        AlertDialog(
+            onDismissRequest = actions.onCancelRestore,
+            title = { Text("This backup opens") },
+            text = {
+                Text(
+                    "Made ${longDate(s.createdAtMillis, zone)}, it holds ${s.transactions} transactions and opens with your password. " +
+                        "Nothing on this phone was changed.",
+                )
+            },
+            confirmButton = { TextButton(onClick = actions.onCancelRestore) { Text("Close") } },
+        )
+    }
+    state.restoreReady?.takeIf { !state.restoreCheckOnly }?.let { s ->
         AlertDialog(
             onDismissRequest = actions.onCancelRestore,
             title = { Text("Replace everything on this phone?") },

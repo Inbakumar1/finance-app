@@ -395,6 +395,8 @@ data class SettingsState(
     val restoreAsksPassword: Boolean = false,
     /** A backup was opened: what it holds, waiting for Don to confirm the restore. */
     val restoreReady: com.inbakumar.finance.app.datasafety.BackupFile.Summary? = null,
+    /** F24: the picked backup is only being checked: it is opened and counted, never restored. */
+    val restoreCheckOnly: Boolean = false,
     val backupMessage: String? = null,
     val folderName: String? = null,
     val sharing: Boolean = false,
@@ -1664,9 +1666,9 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     private var restoreUri: Uri? = null
     private var restoreBytes: ByteArray? = null
 
-    fun restoreFilePicked(uri: Uri) {
+    fun restoreFilePicked(uri: Uri, checkOnly: Boolean = false) {
         restoreUri = uri
-        _settings.value = _settings.value.copy(restoreAsksPassword = true, restoreReady = null, backupMessage = null)
+        _settings.value = _settings.value.copy(restoreAsksPassword = true, restoreReady = null, backupMessage = null, restoreCheckOnly = checkOnly)
     }
 
     fun openRestore(password: CharArray) {
@@ -1675,8 +1677,12 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             runCatching { repository.openBackup(uri, password).also { password.fill(' ') } }
                 .onSuccess { bytes ->
-                    restoreBytes = bytes
                     val summary = runCatching { com.inbakumar.finance.app.datasafety.BackupFile.summary(bytes) }.getOrNull()
+                    // F24: a check only opens and counts; the bytes are not kept for a restore.
+                    if (_settings.value.restoreCheckOnly) {
+                        if (summary != null) appSettings.lastBackupCheck = AppSettings.BackupCheck(System.currentTimeMillis(), summary.createdAtMillis, summary.transactions)
+                        restoreUri = null
+                    } else restoreBytes = bytes
                     _settings.value = _settings.value.copy(
                         backupWorking = false, restoreAsksPassword = summary == null, restoreReady = summary,
                         backupMessage = if (summary == null) "This file isn't an Aagaaru backup." else null,
@@ -1691,10 +1697,11 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cancelRestore() {
         restoreUri = null; restoreBytes = null
-        _settings.value = _settings.value.copy(restoreAsksPassword = false, restoreReady = null)
+        _settings.value = _settings.value.copy(restoreAsksPassword = false, restoreReady = null, restoreCheckOnly = false)
     }
 
     fun confirmRestore() {
+        if (_settings.value.restoreCheckOnly) return cancelRestore()
         val bytes = restoreBytes ?: return
         _settings.value = _settings.value.copy(backupWorking = true, restoreReady = null)
         viewModelScope.launch {

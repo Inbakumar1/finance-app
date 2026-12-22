@@ -97,6 +97,23 @@ class AppSettings(context: Context) {
      */
     data class Reread(val atMillis: Long, val added: Int, val toCheck: Int)
 
+    /** F24: when a backup file was last opened and counted (checked), the backup's own date and its size. */
+    data class BackupCheck(val atMillis: Long, val backupMadeMillis: Long, val transactions: Int)
+
+    var lastBackupCheck: BackupCheck?
+        get() = prefs.getLong("backup_check_at", 0L).takeIf { it > 0 }?.let {
+            BackupCheck(it, prefs.getLong("backup_check_made", 0L), prefs.getInt("backup_check_rows", 0))
+        }
+        set(value) {
+            prefs.edit().apply {
+                if (value == null) remove("backup_check_at") else {
+                    putLong("backup_check_at", value.atMillis)
+                    putLong("backup_check_made", value.backupMadeMillis)
+                    putInt("backup_check_rows", value.transactions)
+                }
+            }.apply()
+        }
+
     var lastReread: Reread?
         get() = prefs.getLong("sms_reread_at", 0L).takeIf { it > 0 }?.let {
             Reread(it, prefs.getInt("sms_reread_added", 0), prefs.getInt("sms_reread_to_check", 0))
