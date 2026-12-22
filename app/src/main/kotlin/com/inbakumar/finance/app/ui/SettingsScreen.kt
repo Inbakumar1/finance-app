@@ -198,6 +198,17 @@ fun SettingsScreen(
                         state.widgetShowsAmounts, onWidgetShowsAmounts,
                     )
                 }
+                // Second audit Y13: where the key that locks the data is kept.
+                state.keyStorage?.let { where ->
+                    GroupRow(
+                        "Data lock key", where,
+                        subtitle = when (where) {
+                            "StrongBox", "Secure hardware" -> "Kept in the phone's security hardware; it can't be copied off the phone."
+                            else -> "This phone keeps it in software only, which is less protected."
+                        },
+                        divider = false,
+                    )
+                }
             }
         }
         item { SectionLabel(stringResource(R.string.label_counting)) }

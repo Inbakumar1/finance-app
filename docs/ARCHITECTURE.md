@@ -126,7 +126,7 @@ Schema history, from the migrations in `FinanceDatabase.kt`: 2 to 3 adds `budget
 ## Tests and checks
 
 - `core`: JUnit 5 unit tests for every package above.
-- `app`: Robolectric tests, Android lint with warnings as errors, a permission check that fails the build if INTERNET appears.
+- `app`: Robolectric tests; Android lint, where errors and a fixed list of security checks stop the build and other warnings are printed for review (only Kotlin code warnings are errors); a permission check that fails the build if INTERNET appears.
 - Device tests on Android 14, 15, 16 and a 16 KB page-size image, with a scripted walk-through that takes pictures.
 - Upgrade test from the previous release, with the start-up time printed.
 - Every library in the release build is checked against osv.dev; a HIGH or CRITICAL advisory stops the release (`ci/osv-check.py`).

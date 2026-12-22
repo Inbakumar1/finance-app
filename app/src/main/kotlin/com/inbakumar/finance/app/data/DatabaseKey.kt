@@ -177,6 +177,28 @@ internal object DatabaseKey {
         return cipher.doFinal(blob, IV_BYTES, blob.size - IV_BYTES)
     }
 
+    /**
+     * Second audit Y13: where the phone keeps the key that locks the database. "StrongBox" (a
+     * separate security chip), "Secure hardware" (the phone's trusted area), "Software only", or
+     * null when it can't be told. Changes nothing.
+     */
+    fun keyStorage(): String? = runCatching {
+        val key = existingWrappingKey()
+        val factory = javax.crypto.SecretKeyFactory.getInstance(key.algorithm, "AndroidKeyStore")
+        val info = factory.getKeySpec(key, android.security.keystore.KeyInfo::class.java) as android.security.keystore.KeyInfo
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            when (info.securityLevel) {
+                KeyProperties.SECURITY_LEVEL_STRONGBOX -> "StrongBox"
+                KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT -> "Secure hardware"
+                KeyProperties.SECURITY_LEVEL_SOFTWARE -> "Software only"
+                else -> null
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            if (info.isInsideSecureHardware) "Secure hardware" else "Software only"
+        }
+    }.getOrNull()
+
     /** Removes the Keystore key itself, for "Delete all my data" (audit E17). */
     fun forgetAll() = runCatching { deleteWrappingKey() }
 

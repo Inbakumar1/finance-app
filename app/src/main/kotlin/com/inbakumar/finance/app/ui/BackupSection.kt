@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -160,6 +161,7 @@ internal fun PasswordDialog(
 ) {
     var first by remember { mutableStateOf("") }
     var second by remember { mutableStateOf("") }
+    var suggested by remember { mutableStateOf<String?>(null) }
     val ok = first.length >= 8 && (!confirm || first == second) && !working
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -187,12 +189,38 @@ internal fun PasswordDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                if (confirm) {
+                    // Second audit Y12: how strong it is, and a strong passphrase on one tap.
+                    if (first.isNotEmpty()) {
+                        val strength = com.inbakumar.finance.core.datasafety.Passphrase.rate(first)
+                        Text(
+                            when (strength) {
+                                com.inbakumar.finance.core.datasafety.Passphrase.Strength.WEAK -> "Strength: weak. Longer is better; four words are easy to remember."
+                                com.inbakumar.finance.core.datasafety.Passphrase.Strength.FAIR -> "Strength: fair."
+                                com.inbakumar.finance.core.datasafety.Passphrase.Strength.STRONG -> "Strength: strong."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (strength == com.inbakumar.finance.core.datasafety.Passphrase.Strength.WEAK) aagaaru.outflow else aagaaru.good,
+                        )
+                    }
+                    TextButton(onClick = {
+                        val p = com.inbakumar.finance.core.datasafety.Passphrase.suggest()
+                        first = p; second = p; suggested = p
+                    }) { Text("Suggest a passphrase") }
+                    suggested?.takeIf { it == first }?.let {
+                        Text(
+                            "Suggested: $it\nSave it in your password manager before you press OK.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.testTag("suggested-passphrase"),
+                        )
+                    }
+                }
                 Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (error != null) Text(error, style = MaterialTheme.typography.bodySmall, color = aagaaru.outflow)
             }
         },
         confirmButton = {
-            TextButton(onClick = { onDone(first.toCharArray()); first = ""; second = "" }, enabled = ok) {
+            TextButton(onClick = { onDone(first.toCharArray()); first = ""; second = ""; suggested = null }, enabled = ok) {
                 Text(if (working) "Opening…" else "OK")
             }
         },

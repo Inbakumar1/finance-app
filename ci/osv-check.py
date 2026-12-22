@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Outside audit X9: checks every library in the release build against the OSV database
-(osv.dev, which includes GitHub's security advisories). Fails on a HIGH or CRITICAL advisory
-unless ci/osv-allow.txt names it with a reason. Prints every advisory it finds.
+(osv.dev, which includes GitHub's security advisories). Fails on a HIGH or CRITICAL advisory,
+and on one with no severity given (second audit Y17), unless ci/osv-allow.txt names it with a
+reason. Prints every advisory it finds.
 
 Usage: osv-check.py app/build/aagaaru-libraries.txt
+       osv-check.py app/build/aagaaru-build-tools.txt --report-only
+--report-only (second audit Y16, for the build tools, which don't ship in the app): prints every
+advisory with its level and never fails.
 """
 import json
 import re
@@ -11,7 +15,7 @@ import sys
 import urllib.request
 
 LINE = re.compile(r"[-+\\| ]*--- ([\w.\-]+):([\w.\-]+):?([\w.\-]*)(?: -> ([\w.\-]+))?")
-BLOCKING = {"HIGH", "CRITICAL"}
+BLOCKING = {"HIGH", "CRITICAL", "UNKNOWN"}
 
 
 def post(url, body):
@@ -55,7 +59,9 @@ def severity(vuln):
 
 def main():
     libs = libraries(sys.argv[1])
-    print(f"OSV_LIBRARIES {len(libs)}")
+    report_only = "--report-only" in sys.argv[2:]
+    tag = "OSV_TOOLS" if report_only else "OSV"
+    print(f"{tag}_LIBRARIES {len(libs)}")
     if not libs:
         print("No libraries found in the list; the list format changed?")
         return 1
@@ -72,13 +78,16 @@ def main():
             level = severity(full)
             ids = {full["id"], *full.get("aliases", [])}
             note = "allowed" if ids & allow else ""
-            print(f"OSV_FINDING {level} {full['id']} {name}:{libs[name]} {note}".rstrip())
+            print(f"{tag}_FINDING {level} {full['id']} {name}:{libs[name]} {note}".rstrip())
             if level in BLOCKING and not ids & allow:
                 blocking.append(f"{full['id']} in {name}:{libs[name]}")
+    if report_only:
+        print(f"{tag}_REPORTED {len(blocking)} high, critical or unrated (report only, nothing ships from here)")
+        return 0
     if blocking:
         print("OSV_BLOCKING " + "; ".join(blocking))
         return 1
-    print("OSV_OK no HIGH or CRITICAL advisories")
+    print("OSV_OK no HIGH, CRITICAL or unrated advisories")
     return 0
 
 

@@ -372,6 +372,8 @@ data class SubscriptionsState(
 
 /** Settings: screenshots, and the folder shared with Ilakya. */
 data class SettingsState(
+    /** Second audit Y13: where the database key is kept, or null until known. */
+    val keyStorage: String? = null,
     val allowScreenshots: Boolean = true,
     val hideAmounts: Boolean = false,
     val theme: String = AppSettings.THEME_SYSTEM,
@@ -1557,6 +1559,13 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
 
 
     init { AmountDisplay.hidden = appSettings.hideAmounts }
+
+    init {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val where = com.inbakumar.finance.app.data.DatabaseKey.keyStorage()
+            _settings.value = _settings.value.copy(keyStorage = where)
+        }
+    }
 
     fun setHideAmounts(hide: Boolean) {
         appSettings.hideAmounts = hide

@@ -43,7 +43,7 @@ Once a file or text reaches another app, that app's own privacy terms apply.
 
 - Turn SMS reading off in Android's app settings at any time.
 - Settings: app lock, hide amounts, screenshots (off by default). With the app lock on, the Home screen widget shows ₹ •••• unless you choose to show amounts there.
-- Spends that came only from the email file are marked "From email", and Settings can undo the last email import.
+- Spends and refunds that come only from the email file wait on the Questions card and count only after you keep them. Settings can undo everything the last email read changed: entries it added, names and refunds it set, and bills.
 - My AI and automation are off until you turn them on.
 - The app's screens open your data only after the app lock; bank SMS reading, backups and the daily summary still run in the background while it is locked.
 - Settings > Your data > **Delete all my data** removes every entry, rule and setting from the phone, with the key that locks them. Uninstalling does the same.

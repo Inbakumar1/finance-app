@@ -20,7 +20,9 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       # Writes the fixed signing key from repo secrets, if they exist, to a temp file outside the repo.
+      # Second audit Y22: only on pushes to main, never for a pull request.
       - name: Signing key
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
         run: |
@@ -66,22 +68,40 @@ jobs:
       # X9: every library checked against known security flaws (osv.dev); HIGH or CRITICAL stops the release.
       - name: Check libraries for known security flaws
         run: python3 ci/osv-check.py app/build/aagaaru-libraries.txt
+      # Second audit Y16: the build tools (Gradle plugins and what they use) too. They don't ship in
+      # the app, so findings are printed for review and don't stop the build.
+      - name: Check build tools for known security flaws
+        run: |
+          ./gradlew buildEnvironment --no-daemon -q > app/build/aagaaru-build-tools.txt
+          python3 ci/osv-check.py app/build/aagaaru-build-tools.txt --report-only
+      # Second audit Y19: a standard bill of materials (CycloneDX) of what ships, attached to each release.
+      - name: Write the bill of materials
+        run: python3 ci/sbom.py app/build/aagaaru-libraries.txt app/build/aagaaru-sbom.cdx.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: libraries
-          path: app/build/aagaaru-libraries.txt
+          path: |
+            app/build/aagaaru-libraries.txt
+            app/build/aagaaru-sbom.cdx.json
           retention-days: 2
           if-no-files-found: error
-      # Phones with 16 KB memory pages can only load native libraries built for them.
+      # Phones with 16 KB memory pages can only load native libraries built for them. Second audit Y20:
+      # the release build itself is checked, and any library not built for 16 KB pages stops the build.
       - name: Check native libraries for 16 KB pages
         run: |
-          mkdir -p /tmp/apk && unzip -o -q app/build/outputs/apk/debug/*.apk 'lib/*' -d /tmp/apk || true
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          rm -rf /tmp/apk && mkdir -p /tmp/apk && unzip -o -q "$apk" 'lib/*' -d /tmp/apk
+          bad=0
           for so in $(find /tmp/apk/lib -name "*.so"); do
             align=$(objdump -p "$so" | awk '/LOAD/ {print $NF; exit}')
             echo "$so LOAD align $align"
+            exp=${align#2**}
+            if [ -z "$exp" ] || [ "$exp" -lt 14 ]; then echo "NOT 16 KB: $so"; bad=1; fi
           done
           ZIPALIGN=$(ls "$ANDROID_HOME"/build-tools/*/zipalign | sort -V | tail -1)
-          "$ZIPALIGN" -c -P 16 -v 4 app/build/outputs/apk/debug/*.apk | grep -E "lib/|Verification" | tail -12 || true
+          "$ZIPALIGN" -c -P 16 -v 4 "$apk" > /tmp/zipalign.txt 2>&1 || bad=1
+          grep -E "lib/|Verification" /tmp/zipalign.txt | tail -12
+          test "$bad" = 0 || { echo "The release build is not ready for 16 KB pages"; exit 1; }
       # Android lint findings, for review (lint does not fail the build yet).
       - name: Print lint report
         if: always()
@@ -136,6 +156,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Second audit Y23: Android 10, the oldest Android Aagaaru supports.
+          - api: 29
+            target: google_apis
           - api: 34
             target: google_apis
           - api: 35
@@ -145,6 +168,7 @@ jobs:
           - api: 35
             target: google_apis_ps16k
     # X9: the 16 KB page test now has to pass too; Google Play requires 16 KB support.
+    # Run on Android 10 (the oldest supported), the Android version of Don's phone (Android 16) and the two before it.
     name: device-tests (API ${{ matrix.api }}, ${{ matrix.target }})
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -199,9 +223,11 @@ jobs:
             grep -A20 "<failure" "$f" | head -60
           done
 
-  # The build Don has (0.11.0) upgraded to this release build on a test phone: installs over it with the
+  # The build Don has (0.12.0) upgraded to this release build on a test phone: installs over it with the
   # same key, opens the database, and every made-up row is still there.
   upgrade-test:
+    # Needs the signing key, which only pushes to main get (second audit Y22).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -222,13 +248,13 @@ jobs:
           test -n "$KEYSTORE_B64" || { echo "The upgrade check needs the signing key secrets"; exit 1; }
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/finance.p12"
           echo "SIGNING_KEYSTORE_FILE=$RUNNER_TEMP/finance.p12" >> "$GITHUB_ENV"
-      # 0.11.0's code (the commit the 0.11.0 release was built from),
+      # 0.12.0's code (the commit the 0.12.0 release was built from),
       # and this commit's release build for x86 test phones.
-      - name: Build 0.11.0 and the new release build
+      - name: Build 0.12.0 and the new release build
         env:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
-          git worktree add old 99d031d1c3460632f79c6ba2576ed0559771e3df
+          git worktree add old eeaeaa65888f2fd9a72c7c0b7261a5f2cd16b038
           (cd old && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon -q)
           ./gradlew :app:assembleReleaseCheck :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon -q
           ls -l app/build/outputs/apk/releaseCheck/
@@ -277,6 +303,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -291,6 +319,10 @@ jobs:
         with:
           name: libraries
           path: libraries
+      # Second audit Y19: a signed GitHub record that this APK was built by this workflow from this commit.
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: apk/*.apk
       - name: Publish this version as a release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -303,16 +335,17 @@ jobs:
           cp "$apk" "Aagaaru-$version.apk"
           (cd walkthrough && zip -q "../Aagaaru-$version-screens.zip" *.png)
           cp libraries/aagaaru-libraries.txt "Aagaaru-$version-libraries.txt"
+          cp libraries/aagaaru-sbom.cdx.json "Aagaaru-$version-sbom.cdx.json"
           changed=$(grep "^| $version |" docs/RELEASES.md | head -1 | cut -d'|' -f5 | sed 's/^ *//; s/ *$//')
           notes="Aagaaru $version. ${changed:-See docs/RELEASES.md.}
 
           Install: open Aagaaru.apk on the phone. It installs over the earlier version and keeps your data.
           Built from $GITHUB_SHA after unit, screen and device tests passed (run $GITHUB_RUN_ID)."
           if gh release view "$tag" > /dev/null 2>&1; then
-            gh release upload "$tag" Aagaaru.apk "Aagaaru-$version.apk" "Aagaaru-$version-screens.zip" "Aagaaru-$version-libraries.txt" --clobber
+            gh release upload "$tag" Aagaaru.apk "Aagaaru-$version.apk" "Aagaaru-$version-screens.zip" "Aagaaru-$version-libraries.txt" "Aagaaru-$version-sbom.cdx.json" --clobber
             gh release edit "$tag" --notes "$notes" --latest
           else
-            gh release create "$tag" Aagaaru.apk "Aagaaru-$version.apk" "Aagaaru-$version-screens.zip" "Aagaaru-$version-libraries.txt" --title "Aagaaru $version" \
+            gh release create "$tag" Aagaaru.apk "Aagaaru-$version.apk" "Aagaaru-$version-screens.zip" "Aagaaru-$version-libraries.txt" "Aagaaru-$version-sbom.cdx.json" --title "Aagaaru $version" \
               --notes "$notes" --target "$GITHUB_SHA" --latest
           fi
           gh release view "$tag" --json assets --jq '.assets[] | "\(.name) \(.size) bytes"'

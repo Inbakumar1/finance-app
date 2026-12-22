@@ -13,8 +13,8 @@ android {
         applicationId = "com.inbakumar.finance"
         minSdk = 29
         targetSdk = 36
-        versionCode = 13
-        versionName = "0.12.0"
+        versionCode = 14
+        versionName = "0.13.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Each device test starts from a cleared app, like a fresh install.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
@@ -38,6 +38,11 @@ android {
         // Report everything; CI prints the report for review. A lint error stops the build.
         abortOnError = true
         warningsAsErrors = false
+        // Second audit Y21: lint's security checks stop the build; other warnings are for review.
+        fatal += setOf(
+            "TrustAllX509TrustManager", "BadHostnameVerifier", "SetJavaScriptEnabled", "HardcodedDebugMode",
+            "WorldReadableFiles", "WorldWriteableFiles", "PackagedPrivateKey", "SecureRandom", "GetInstance",
+        )
         checkDependencies = false
         textReport = true
         textOutput = file("build/reports/lint.txt")
