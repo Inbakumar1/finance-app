@@ -135,7 +135,8 @@ object BestCard {
                 capped = est.units + 1e-9 < fresh.units,
                 milestoneUnits = (after.milestoneUnits - before.milestoneUnits).coerceAtLeast(0.0),
             )
-        }.sortedWith(compareByDescending<CardPick> { it.valuePaise }.thenBy { it.unsure }.thenBy { it.card.name })
+        // T18 (0.15.0): a card whose variant Don hasn't confirmed is never the recommendation: it ranks after every confirmed card.
+        }.sortedWith(compareBy<CardPick> { !it.card.variantConfirmed }.thenByDescending { it.valuePaise }.thenBy { it.unsure }.thenBy { it.card.name })
     }
 
     private fun alone(engine: RewardEngine, card: CardRules, spend: Spend): CardPick {

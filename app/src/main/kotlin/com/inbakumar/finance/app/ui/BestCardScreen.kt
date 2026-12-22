@@ -192,8 +192,10 @@ private fun PickRow(index: Int, pick: CardPick, amountRupees: Long, topPaise: Lo
             if (pick.milestoneUnits > 0) {
                 Text("This payment reaches a milestone bonus", style = MaterialTheme.typography.bodySmall, color = aagaaru.good)
             }
-            if (pick.unsure) {
-                Text("Card variant or point value not confirmed", style = MaterialTheme.typography.bodySmall, color = aagaaru.warn)
+            if (!pick.card.variantConfirmed) {
+                Text("Rules not confirmed: not recommended until you confirm this card's variant", style = MaterialTheme.typography.bodySmall, color = aagaaru.warn)
+            } else if (pick.unsure) {
+                Text("Point value not confirmed", style = MaterialTheme.typography.bodySmall, color = aagaaru.warn)
             }
         }
     }

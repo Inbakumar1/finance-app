@@ -88,4 +88,16 @@ class BestCardTest {
         assertEquals("pvr_inox", BestCard.placeForShop("PVR INOX Forum")?.id)
         assertEquals("movies", BestCard.placeForShop("BookMyShow")?.id)
     }
+
+    // T18 (0.15.0): a card whose variant isn't confirmed is never ranked first, however much it would earn.
+    @Test fun anUnconfirmedCardIsNeverTheRecommendation() {
+        fun card(id: String, confirmed: Boolean, per100: Double) = com.inbakumar.finance.core.rewards.CardRules(
+            id = id, name = id, issuer = "Bank", variantConfirmed = confirmed,
+            confidence = com.inbakumar.finance.core.rewards.Confidence.HIGH, unitValueRupees = 1.0, unitValueConfirmed = true,
+            unitName = "cashback", earn = listOf(com.inbakumar.finance.core.rewards.EarnRule("base", per100)),
+        )
+        val book = com.inbakumar.finance.core.rewards.RewardRuleBook("2026-12-01", "test", "", listOf(card("A", false, 5.0), card("B", true, 1.0)))
+        val picks = com.inbakumar.finance.core.rewards.BestCard.rank(book, com.inbakumar.finance.core.rewards.BestCard.places.first(), 100_000)
+        assertEquals("B", picks.first().card.id)
+    }
 }
