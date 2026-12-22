@@ -89,7 +89,7 @@ class WalkThroughTest {
         listOf(
             "Expenses", "Spends", "Money in", "Budgets", "Bills", "Accounts", "Best card to use", "Subscriptions",
             "Summary", "Monthly report", "Categories", "Review duplicates", "Compare with another app", "Bank SMS",
-            "My AI", "Import backup", "Setup checklist", "Settings", "Help",
+            "My AI", "Import backup", "Setup checklist", "Settings", "Help", "Data health",
         ).forEach { name ->
             menu(name)
             Thread.sleep(600)
