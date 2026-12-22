@@ -307,6 +307,13 @@ interface TransactionDao {
     )
     suspend fun sameMoney(amountPaise: Long, kinds: List<String>, timeMillis: Long, last4: String?, ref: String?): Int
 
+    /** #109: the spend Don typed himself that an SMS turned out to be, with the name he gave it. */
+    @Query(
+        "SELECT merchant FROM transactions WHERE origin = 'manual' AND merchant IS NOT NULL AND amountPaise = :amountPaise " +
+            "AND kind IN (:kinds) AND timeMillis BETWEEN :timeMillis - $DUPLICATE_WINDOW_MS AND :timeMillis + $DUPLICATE_WINDOW_MS LIMIT 1",
+    )
+    suspend fun typedNameFor(amountPaise: Long, kinds: List<String>, timeMillis: Long): String?
+
     @Query("SELECT COUNT(*) FROM transactions WHERE referenceNo = :ref")
     suspend fun withReference(ref: String): Int
 

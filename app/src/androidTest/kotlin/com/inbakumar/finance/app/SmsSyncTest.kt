@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.inbakumar.finance.app.data.ORIGIN_IMPORT
+import com.inbakumar.finance.app.data.ORIGIN_MANUAL
 import com.inbakumar.finance.app.data.SMS_IGNORED
 import com.inbakumar.finance.app.data.SmsSeenEntity
 import com.inbakumar.finance.app.settings.AppSettings
@@ -104,5 +105,18 @@ class SmsSyncTest {
         val again = repo.syncSms(listOf(old, spend, reminder), now)
         assertEquals(0, again.added + again.duplicates + again.notUnderstood)
         assertEquals(before + 1, db.transactions().count().first())
+    }
+
+    /** #109 (0.14.0): a name Don typed for a spend goes on later SMS from the same shop. Made-up data. */
+    @Test
+    fun aTypedNameIsLearnedForLaterSms() = runBlocking {
+        val repo = (context as FinanceApp).repository
+        val db = repo.database()
+        val base = 1_700_000_000_000L
+        db.transactions().insertAll(listOf(imported(base, 77, "Corner tea stall", "Food", null).copy(origin = ORIGIN_MANUAL, fromSms = false)))
+        repo.syncSms(listOf(SmsMessage(951, "VM-HDFCBK-S", "Spent Rs.77.00 On HDFC Bank Card 1234 At TEASTALL9 On 2026-11-01", base + minute)))
+        repo.syncSms(listOf(SmsMessage(952, "VM-HDFCBK-S", "Spent Rs.88.00 On HDFC Bank Card 1234 At TEASTALL9 On 2026-11-02", base + 1_440 * minute)))
+        val later = db.transactions().search("Corner tea stall", fromMillis = null, toMillis = null, last4 = null, category = null, minPaise = null, maxPaise = null, limit = 10).first()
+        assertTrue("the second SMS carries the typed name", later.any { it.amountPaise == 8_800L && it.origin == "sms" })
     }
 }

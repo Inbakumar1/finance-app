@@ -863,6 +863,7 @@ class FinanceRepository(
                 var duplicates = 0
                 var notUnderstood = 0
                 val balanceReadings = ArrayList<com.inbakumar.finance.core.health.BalanceHistory.Entry>()
+                val learnedNames = LinkedHashMap<String, String>()
                 database.withTransaction {
                     val rows = ArrayList<SmsSeenEntity>()
                     val leftovers = ArrayList<SmsLeftoverEntity>()
@@ -906,6 +907,11 @@ class FinanceRepository(
                                 if (duplicate) {
                                     duplicates++
                                     rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_DUPLICATE, null, null)
+                                    // #109: Don typed this spend himself; the name he gave goes on later SMS from that shop.
+                                    val bankName = r.merchant
+                                    if (bankName != null) database.transactions().typedNameFor(r.amountPaise, kinds, sms.timeMillis)
+                                        ?.takeIf { !it.equals(bankName, ignoreCase = true) }
+                                        ?.let { typed -> learnedNames[bankName.trim().lowercase()] = typed }
                                 } else {
                                     val id = database.transactions().insert(
                                         TransactionEntity(
@@ -995,6 +1001,7 @@ class FinanceRepository(
                     database.transactions().applyPayeeRules(SPEND_KINDS)
                     checkMoneyIn(database, sinceMillis = (fresh.firstOrNull()?.timeMillis ?: nowMillis) - MoneyInCheck.TWO_DAYS)
                     closePaidBills(database, nowMillis)
+                    if (learnedNames.isNotEmpty()) runCatching { learnTypedNames(learnedNames) }
                     applyShopNames(database)
                 }
                 if (balanceReadings.isNotEmpty()) runCatching { keepBalanceHistory(balanceReadings) }
@@ -1305,6 +1312,19 @@ class FinanceRepository(
         names.entries.filter { it.value.equals(oldName.trim(), ignoreCase = true) }.forEach { names[it.key] = clean }
         SealedText.write(shopNamesFile, org.json.JSONObject(names as Map<*, *>).toString())
         database().transactions().renameShop(oldKey, clean)
+    }
+
+    /**
+     * #109: names Don typed for spends that SMS later turned out to be, kept against the bank's wording
+     * or UPI id. A name he chose with Rename is never replaced.
+     */
+    private fun learnTypedNames(learned: Map<String, String>) {
+        val names = shopNames().toMutableMap()
+        var changed = false
+        learned.forEach { (key, typed) ->
+            if (key !in names) { names[key] = typed.trim().take(60); changed = true }
+        }
+        if (changed) SealedText.write(shopNamesFile, org.json.JSONObject(names as Map<*, *>).toString())
     }
 
     private suspend fun applyShopNames(database: FinanceDatabase) {
