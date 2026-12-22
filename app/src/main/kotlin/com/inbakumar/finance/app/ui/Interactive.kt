@@ -68,7 +68,8 @@ fun Modifier.chartTouch(
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         var index = indexAt(down.position.x, size.width.toFloat())
-        onIndex(index)
+        // #125: nothing is picked on touch-down, so a finger that scrolls the page past a chart
+        // leaves no month picked. A tap or a sideways slide picks.
         var sliding = false
         var cancelled = false
         while (true) {
@@ -83,14 +84,14 @@ fun Modifier.chartTouch(
             val dy = abs(change.position.y - down.position.y)
             if (!sliding && change.isConsumed) { cancelled = true; break }
             if (!sliding && dy > viewConfiguration.touchSlop && dy > dx) { cancelled = true; break }
-            if (!sliding && dx > viewConfiguration.touchSlop) sliding = true
+            if (!sliding && dx > viewConfiguration.touchSlop) { sliding = true; onIndex(index) }
             if (sliding) {
                 change.consume()
                 val next = indexAt(change.position.x, size.width.toFloat())
                 if (next != index) { index = next; onIndex(next) }
             }
         }
-        if (!sliding && !cancelled) onTap(index)
+        if (!sliding && !cancelled) { onIndex(index); onTap(index) }
     }
 }
 
@@ -104,6 +105,8 @@ fun ChartReadout(
     figures: List<Pair<String, String>>,
     action: String? = null,
     onAction: (() -> Unit)? = null,
+    /** #125: closes the readout, so it can't be read as the screen's header. */
+    onClose: (() -> Unit)? = null,
 ) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("chart-readout"),
@@ -113,6 +116,9 @@ fun ChartReadout(
             Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
             if (action != null && onAction != null) {
                 TextButton(onClick = onAction, modifier = Modifier.heightIn(min = Space.minTouch)) { Text(action) }
+            }
+            if (onClose != null) {
+                TextButton(onClick = onClose, modifier = Modifier.heightIn(min = Space.minTouch)) { Text("Close") }
             }
         }
         figures.chunked(2).forEach { pair ->

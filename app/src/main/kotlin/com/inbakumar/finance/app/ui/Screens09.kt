@@ -321,7 +321,8 @@ fun MoneyInScreen(
                 }
             }
         }
-        item { SectionLabel(stringResource(R.string.money_in_entries)) }
+        // #125: the list's heading names its month, so a month picked on the chart can't be mistaken for it.
+        item { SectionLabel(stringResource(R.string.money_in_entries_of, monthTitle(state.month))) }
         item {
             Text(
                 stringResource(R.string.money_in_rule),

@@ -14,6 +14,7 @@
     <string name="money_in_title">வரவு</string>
     <string name="money_in_six_months">ஆறு மாதங்கள்</string>
     <string name="money_in_entries">இந்த மாத வரவுகள்</string>
+    <string name="money_in_entries_of">%1$s வரவுகள்</string>
     <string name="money_in_none">இந்த மாதம் இன்னும் வரவு இல்லை.</string>
     <string name="money_in_rule">உங்கள் சொந்தக் கணக்குகளுக்கு இடையிலான பரிமாற்றங்களும் கார்டு பில் செலுத்தல்களும் இங்கே கணக்கில் சேராது. மாற்ற ஒரு பதிவைத் தொடவும்.</string>
 

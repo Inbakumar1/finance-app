@@ -219,6 +219,7 @@ private fun TrendChartBody(
             ),
             action = openLabel,
             onAction = { onOpen(p) },
+            onClose = { picked = null },
         )
     } else if (onOpen != null && totals.isNotEmpty()) {
         Text(

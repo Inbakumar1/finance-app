@@ -16,6 +16,7 @@
     <string name="money_in_title">Money in</string>
     <string name="money_in_six_months">Six months</string>
     <string name="money_in_entries">This month\'s credits</string>
+    <string name="money_in_entries_of">Credits in %1$s</string>
     <string name="money_in_none">No money in this month yet.</string>
 
     <!-- My AI (#85, #94) -->
