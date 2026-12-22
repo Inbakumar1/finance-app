@@ -58,18 +58,24 @@ def severity(vuln):
 
 
 def main():
-    libs = libraries(sys.argv[1])
     report_only = "--report-only" in sys.argv[2:]
+    libs = libraries(sys.argv[1])
     tag = "OSV_TOOLS" if report_only else "OSV"
     print(f"{tag}_LIBRARIES {len(libs)}")
     if not libs:
         print("No libraries found in the list; the list format changed?")
-        return 1
+        return 0 if report_only else 1
     names = sorted(libs)
     queries = [{"package": {"ecosystem": "Maven", "name": n}, "version": libs[n]} for n in names]
     results = []
-    for i in range(0, len(queries), 500):
-        results += post("https://api.osv.dev/v1/querybatch", {"queries": queries[i:i + 500]})["results"]
+    try:
+        for i in range(0, len(queries), 500):
+            results += post("https://api.osv.dev/v1/querybatch", {"queries": queries[i:i + 500]})["results"]
+    except Exception as e:  # report-only never stops the build over the network
+        if not report_only:
+            raise
+        print(f"{tag}_SKIPPED osv.dev could not be reached: {e}")
+        return 0
     allow = allowed()
     blocking = []
     for name, res in zip(names, results):

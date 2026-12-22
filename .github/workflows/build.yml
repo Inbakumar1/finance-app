@@ -72,7 +72,8 @@ jobs:
       # the app, so findings are printed for review and don't stop the build.
       - name: Check build tools for known security flaws
         run: |
-          ./gradlew buildEnvironment --no-daemon -q > app/build/aagaaru-build-tools.txt
+          ./gradlew buildEnvironment :app:buildEnvironment :core:buildEnvironment --no-daemon > app/build/aagaaru-build-tools.txt
+          grep -cE -- "--- " app/build/aagaaru-build-tools.txt | sed 's/^/BUILD_TOOL_LINES /' || true
           python3 ci/osv-check.py app/build/aagaaru-build-tools.txt --report-only
       # Second audit Y19: a standard bill of materials (CycloneDX) of what ships, attached to each release.
       - name: Write the bill of materials
