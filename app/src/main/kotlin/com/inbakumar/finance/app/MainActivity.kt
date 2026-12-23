@@ -1207,7 +1207,8 @@ private fun MainContent(
 
     openTransaction?.let { t ->
         LaunchedEffect(t.id) { vm.loadHistory() }
-        val likelyPurchase by androidx.compose.runtime.produceState<com.inbakumar.finance.app.data.TransactionEntity?>(null, t.id) { value = vm.likelyPurchaseFor(t) }
+        var likelyPurchase by remember(t.id) { mutableStateOf<com.inbakumar.finance.app.data.TransactionEntity?>(null) }
+        LaunchedEffect(t.id) { likelyPurchase = vm.likelyPurchaseFor(t) }
         val suggestions = remember(t.id, pastEntries) { vm.categorySuggestions(t.merchant, t.amountPaise, t.timeMillis) }
         TransactionSheet(
             t = t,
