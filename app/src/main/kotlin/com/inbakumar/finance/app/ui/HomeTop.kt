@@ -1,0 +1,288 @@
+package com.inbakumar.finance.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.inbakumar.finance.core.classify.RegularitySplit
+import java.time.ZoneId
+
+/*
+ * 0.18.0 Home (UI1, HD-01 to HD-12): greeting and cycle, four tiles, one attention line, cash flow,
+ * the day's kural, expense overview, spending analysis, the Regular/Exceptional donut and insights.
+ * Every figure comes from the existing calculations; a missing figure says so and is never shown as 0.
+ */
+
+/** HD-01: the greeting by the time of day and the money month's dates. */
+@Composable
+fun HomeGreeting(name: String, cycle: String, zone: ZoneId) {
+    val hour = java.time.LocalTime.now(zone).hour
+    val greeting = androidx.compose.ui.res.stringResource(
+        when { hour < 12 -> com.inbakumar.finance.app.R.string.home_morning; hour < 17 -> com.inbakumar.finance.app.R.string.home_afternoon; else -> com.inbakumar.finance.app.R.string.home_evening },
+        name,
+    )
+    Column(Modifier.padding(horizontal = 20.dp)) {
+        Text(greeting, style = MaterialTheme.typography.titleLarge)
+        Text("Money month: $cycle", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** HD-02 to HD-05: net worth, safe to spend, dues this week and card use, two by two. */
+@Composable
+fun KpiGrid(
+    state: HomeState,
+    d: com.inbakumar.finance.app.data.Dashboard?,
+    zone: ZoneId,
+    onWealth: () -> Unit,
+    onBills: () -> Unit,
+    onCards: () -> Unit,
+) {
+    val today = java.time.LocalDate.now(zone).toEpochDay()
+    val due7 = state.bills.filter { it.active && it.nextDueEpochDay in today..(today + 7) && it.lastPaidDueEpochDay != it.nextDueEpochDay }
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val nw = d?.takeIf { it.hasWealth }?.netWorth?.totalPaise
+            val lastMonth = d?.netWorthLastMonthPaise
+            KpiTile(
+                Icons.Rounded.AccountBalanceWallet, "Net worth",
+                nw?.let { (if (it < 0) "−" else "") + rupeesWhole(kotlin.math.abs(it)) } ?: "Add what you own",
+                when {
+                    nw == null -> "Gold, deposits, loans"
+                    lastMonth == null -> "Change from next month"
+                    else -> changeText(nw, lastMonth)
+                },
+                strong = true, onClick = onWealth, modifier = Modifier.weight(1f),
+            )
+            val safe = state.safe
+            KpiTile(
+                Icons.Rounded.Savings, "Safe to spend",
+                when { safe == null -> "Not yet"; safe.safePaise < 0 -> "Over " + rupeesWhole(-safe.safePaise); else -> rupeesWhole(safe.safePaise) },
+                when { safe == null -> "Needs money in or a budget"; safe.safePaise < 0 -> "Past what came in"; else -> "About ${rupeesWhole(safe.perDayPaise)} a day" },
+                strong = true, warn = safe != null && safe.safePaise < 0, modifier = Modifier.weight(1f),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            KpiTile(
+                Icons.Rounded.Event, "Dues this week",
+                if (due7.isEmpty()) "Nothing due" else rupeesWhole(due7.sumOf { it.amountPaise ?: 0L }),
+                if (due7.isEmpty()) "Next 7 days" else if (due7.size == 1) "1 bill" else "${due7.size} bills",
+                warn = due7.isNotEmpty(), onClick = onBills, modifier = Modifier.weight(1f),
+            )
+            val dues = d?.netWorth?.cardDuesPaise
+            val limit = d?.cardLimitPaise
+            KpiTile(
+                Icons.Rounded.CreditCard, "Card use",
+                dues?.let { rupeesWhole(it) } ?: "No card dues",
+                when {
+                    dues == null -> "From card bills"
+                    limit == null || limit <= 0 -> "Add card limits to see %"
+                    else -> "${(dues * 100 / limit)}% of your limits"
+                },
+                onClick = onCards, modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+private fun changeText(now: Long, before: Long): String {
+    if (before == 0L) return "Last month ₹0"
+    val pct = (now - before) * 1000 / kotlin.math.abs(before)
+    val sign = if (pct >= 0) "+" else "−"
+    return "$sign${kotlin.math.abs(pct) / 10}.${kotlin.math.abs(pct) % 10}% from last month"
+}
+
+@Composable
+private fun KpiTile(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    note: String,
+    modifier: Modifier = Modifier,
+    strong: Boolean = false,
+    warn: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    val bg = if (strong) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
+    val fg = if (strong) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val sub = if (strong) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else if (warn) aagaaru.outflow else MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        modifier.heightIn(min = 96.dp).background(bg, RoundedCornerShape(Space.cardCorner))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(12.dp).semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = if (strong) fg else aagaaru.gold, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(value, style = MaterialTheme.typography.titleMedium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(note, style = MaterialTheme.typography.bodySmall, color = sub, maxLines = 2)
+    }
+}
+
+/** HD-06: one line with the count of what waits on Don; opens the Questions inbox. */
+@Composable
+fun AttentionLine(count: Int, detail: String, onOpen: () -> Unit) {
+    Row(
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+            .background(aagaaru.warn.copy(alpha = 0.10f), RoundedCornerShape(Space.cardCorner))
+            .clickable(onClick = onOpen).heightIn(min = Space.minTouch).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = aagaaru.warn)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(if (count == 1) "1 thing needs you" else "$count things need you", style = MaterialTheme.typography.titleSmall)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Open the questions", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** HD-08: the day's kural from the set of thirty on wealth, Tamil first, then its meaning. */
+@Composable
+fun DailyKuralCard(zone: ZoneId) {
+    val k = com.inbakumar.finance.core.kural.WealthKurals.forDay(java.time.LocalDate.now(zone).toEpochDay())
+    Group {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = aagaaru.gold, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Thirukkural", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Text("Kural ${k.number}", style = MaterialTheme.typography.labelMedium, color = aagaaru.gold)
+            }
+            Text(
+                k.line1 + "\n" + k.line2,
+                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = NotoTamil, fontFeatureSettings = null, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+            )
+            Text(k.english, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** HD-09: this month, the six-month average, the budget and what is left, with a % used bar. */
+@Composable
+fun ExpenseOverviewCard(state: HomeState, onOpen: () -> Unit) {
+    val budget = state.monthlyBudgetPaise ?: state.budgetTotalPaise.takeIf { it > 0 }
+    Group {
+        Column(Modifier.clickable(onClick = onOpen).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Expense overview", style = MaterialTheme.typography.titleSmall)
+            Row {
+                Figure("This month", rupeesWhole(state.monthSpendPaise), Modifier.weight(1f))
+                Figure("Average", if (state.averagePaise > 0) rupeesWhole(state.averagePaise) else "Not yet", Modifier.weight(1f))
+                Figure("Budget", budget?.let { rupeesWhole(it) } ?: "None set", Modifier.weight(1f))
+                val left = budget?.let { it - state.monthSpendPaise }
+                Figure(
+                    if (left != null && left < 0) "Over by" else "Remaining",
+                    left?.let { rupeesWhole(kotlin.math.abs(it)) } ?: "–",
+                    Modifier.weight(1f),
+                    color = if (left != null && left < 0) aagaaru.outflow else aagaaru.good,
+                )
+            }
+            if (budget != null && budget > 0) {
+                val used = (state.monthSpendPaise * 1000 / budget).toInt()
+                LinearProgressIndicator(
+                    progress = { (used / 1000f).coerceIn(0f, 1f) },
+                    color = if (used > 1000) aagaaru.outflow else MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.outlineVariant,
+                    modifier = Modifier.fillMaxWidth().height(8.dp),
+                    gapSize = 0.dp, drawStopIndicator = {},
+                )
+                Text("${used / 10}.${used % 10}% of the budget used", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (state.netOfRefunds) Text("After refunds", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun Figure(label: String, value: String, modifier: Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
+    Column(modifier.semantics(mergeDescendants = true) {}) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text(value, style = MaterialTheme.typography.titleSmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** HD-11: Regular, Exceptional and Unclassified as a donut, each with its amount and %. */
+@Composable
+fun SplitDonutCard(split: RegularitySplit, onClassify: () -> Unit) {
+    if (split.totalPaise <= 0) return
+    val parts = listOf(
+        Triple("Regular", split.regularPaise, MaterialTheme.colorScheme.primary),
+        Triple("Exceptional", split.exceptionalPaise, aagaaru.warn),
+        Triple("Unclassified", split.unclassifiedPaise, MaterialTheme.colorScheme.outline),
+    )
+    Group {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Regular and exceptional", style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(120.dp)) {
+                    DonutChart(
+                        values = parts.map { it.second }, colors = parts.map { it.third }, thickness = 16.dp,
+                        description = parts.joinToString { "${it.first} ${rupeesWhole(it.second)}" },
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(rupeesWhole(split.totalPaise), style = MaterialTheme.typography.titleSmall)
+                            Text("spent", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    parts.forEach { (label, paise, color) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(10.dp).background(color, RoundedCornerShape(5.dp)))
+                            Spacer(Modifier.width(8.dp))
+                            Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(rupeesWhole(paise), style = MaterialTheme.typography.titleSmall)
+                                Text("${(paise * 100 / split.totalPaise)}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+            if (!split.check) {
+                Text("These don't add up to this month's ${rupeesWhole(split.totalPaise)}. Please send a screenshot.", style = MaterialTheme.typography.bodySmall, color = aagaaru.outflow)
+            }
+            if (split.unclassifiedCount > 0) {
+                Text(
+                    "${split.unclassifiedCount} spends are unclassified. Tap to set classes in Categories.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.heightIn(min = Space.minTouch).clickable(onClick = onClassify),
+                )
+            }
+        }
+    }
+}

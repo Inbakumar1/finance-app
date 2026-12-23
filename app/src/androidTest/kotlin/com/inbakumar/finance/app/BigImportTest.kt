@@ -203,9 +203,9 @@ class BigImportTest {
             runCatching { compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("View charts")) }.isSuccess
         }
         waitFor("View charts")
-        // Budgets were set above, so Home's Budgets card shows the monthly budget line.
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Manage all budgets"))
-        compose.waitUntil(10_000) { has("a day") || has("Budget used up") }
+        // Budgets were set above, so Home's expense overview shows how much of the budget is used (0.18.0).
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Expense overview"))
+        compose.waitUntil(10_000) { has("of the budget used") }
         scrollAll()
         assertTrue("no crash note expected", !has("closed unexpectedly"))
         Log.i(TAG, "all screens opened after a full-size import")

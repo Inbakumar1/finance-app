@@ -99,19 +99,16 @@ fun HomeScreen(
     /** F23 (0.15.0): net worth, savings rate, dues and flags for the dashboard card. */
     dashboard: com.inbakumar.finance.app.data.Dashboard? = null,
     onWealth: () -> Unit = {},
+    /** 0.18.0: opens the one Questions inbox. */
+    onQuestions: () -> Unit = onReview,
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { Spacer(Modifier.height(4.dp)) }
-        if (ownerName.isNotEmpty()) item {
-            Text(
-                androidx.compose.ui.res.stringResource(com.inbakumar.finance.app.R.string.home_hello, ownerName),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 20.dp),
-            )
-        }
+        // HD-01: greeting by the time of day, and the money month's dates.
+        if (ownerName.isNotEmpty()) item { HomeGreeting(ownerName, state.periodLabel ?: monthTitle(state.month), zone) }
         if (state.health.isNotEmpty() && !state.loading) item { HealthBanner(state.health, onFixHealth) }
         if (!smsCanRead && !state.loading && state.error == null) item { SmsTurnOnCard(onTurnOnSms, onSmsSettings) }
         if (showSetup && setupTotal > 0 && setupDone < setupTotal && !state.loading) item { SetupCard(setupDone, setupTotal, onSetup) }
@@ -126,26 +123,32 @@ fun HomeScreen(
             state.loading -> item { Group { GroupRow("Opening your data…", "", divider = false) } }
             state.transactionCount == 0 -> item { EmptyHome(onImport, onSetup) }
             else -> {
-                // O14: everything that waits on Don, in one place at the top.
-                val waiting = listOf(questions.size, state.pendingDuplicates, smsNotUnderstood, state.billsDueSoon).sum()
-                if (waiting > 0) item {
-                    NeedsYouCard(
-                        questions = questions.size, duplicates = state.pendingDuplicates, notUnderstood = smsNotUnderstood,
-                        billsDue = state.billsDueSoon, onReview = onReview, onOpenSms = onOpenSms, onViewBills = onViewBills,
-                    )
-                }
-                item { StandingCard(state, dashboard, zone, onWealth, onViewBills) }
-                if (questions.isNotEmpty()) item { QuestionsCard(questions, onAnswer) }
+                // HD-02 to HD-05: the four figures that answer "where do I stand?", above the fold.
+                item { KpiGrid(state, dashboard, zone, onWealth, onViewBills, onAccounts) }
+                // HD-06: everything that waits on Don, as one line that opens the Questions inbox.
+                val stale = smsCanRead && smsLastRead != null && System.currentTimeMillis() - smsLastRead > 26L * 3_600_000
+                val parts = listOfNotNull(
+                    questions.size.takeIf { it > 0 }?.let { if (it == 1) "1 question" else "$it questions" },
+                    state.pendingDuplicates.takeIf { it > 0 }?.let { if (it == 1) "1 possible duplicate" else "$it possible duplicates" },
+                    smsNotUnderstood.takeIf { it > 0 }?.let { "$it SMS not understood" },
+                    state.billsDueSoon.takeIf { it > 0 }?.let { if (it == 1) "1 bill due soon" else "$it bills due soon" },
+                    "bank SMS not read for over a day".takeIf { stale },
+                )
+                val waiting = questions.size + state.pendingDuplicates + smsNotUnderstood + state.billsDueSoon + (if (stale) 1 else 0)
+                if (waiting > 0) item { AttentionLine(waiting, parts.joinToString(" · ").replaceFirstChar { it.uppercase() }, onQuestions) }
+                // HD-07: cash flow this month.
                 if (state.moneyInPaise > 0 || state.monthSpendPaise > 0) item { MeterCard(state, onMoneyIn) }
-                state.safe?.let { safe -> item { SafeCard(state, safe, onViewBills) } }
+                // HD-08: the day's kural on wealth.
+                item { DailyKuralCard(zone) }
+                // HD-09 and HD-10: expense overview, then the months before it.
+                item { ExpenseOverviewCard(state, onViewCharts) }
                 item { ExpensesCard(state, onViewCharts, onExpensesMonth) }
-                state.split?.let { split -> if (split.totalPaise > 0) item { SplitCard(split, onClassify, state.refundsPaise) } }
+                // HD-11: Regular, Exceptional and Unclassified.
+                state.split?.let { split -> if (split.totalPaise > 0) item { SplitDonutCard(split, onClassify) } }
+                // HD-12: financial intelligence.
                 if (state.insights.isNotEmpty()) item { InsightsCard(state.insights, onInsight) }
-                item { BudgetsCard(state, onManageBudgets) }
-                item { LatestCard(state, zone, onViewTransactions, onOpenTransaction) }
+                state.safe?.let { safe -> if (state.monthBills.isNotEmpty() || safe.forecastSpentPaise != null) item { SafeCard(state, safe, onViewBills) } }
                 if (smsCanRead) item { SmsLastReadRow(smsLastRead, smsReading, zone, onReadSmsNow) }
-                item { TilesRow(state, onCash, onAccounts) }
-                item { BillsCard(state, zone, onViewBills, onBillPaid) }
                 item { FooterLinks(state, zone, onImport, onReview) }
             }
         }
@@ -225,11 +228,11 @@ private fun monthName(state: HomeState): String =
 fun trendLabels(months: List<java.time.YearMonth>): List<String> =
     months.map { shownMonth(it).month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH) }
 
-/** The Aagaaru meter: money in against money out this month, with Kural 478 under it. */
+/** HD-07: money in against money out this month; the meter shows the surplus or deficit and the share spent. */
 @Composable
 private fun MeterCard(state: HomeState, onMoneyIn: (() -> Unit)?) {
     HomeCard(
-        stringResource(R.string.home_meter), trailing = monthName(state),
+        "Cash flow this month", trailing = monthName(state),
         action = if (onMoneyIn != null) stringResource(R.string.home_see_money_in) else null, onAction = { onMoneyIn?.invoke() },
     ) {
         AagaaruMeter(state.moneyInPaise, state.monthSpendPaise, Modifier.padding(top = 4.dp), weeks = state.weeks)
@@ -241,7 +244,7 @@ private fun MeterCard(state: HomeState, onMoneyIn: (() -> Unit)?) {
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
-        KuralLine(Modifier.padding(top = 4.dp, bottom = 14.dp))
+        Spacer(Modifier.height(10.dp))
     }
 }
 
@@ -308,7 +311,7 @@ private fun SafeCard(state: HomeState, safe: com.inbakumar.finance.core.insights
 
 @Composable
 private fun ExpensesCard(state: HomeState, onViewCharts: () -> Unit, onExpensesMonth: (java.time.YearMonth) -> Unit) {
-    HomeCard(stringResource(R.string.nav_expenses), action = stringResource(R.string.home_view_charts), onAction = onViewCharts) {
+    HomeCard("Spending analysis", trailing = "Last months", action = stringResource(R.string.home_view_charts), onAction = onViewCharts) {
         // The whole card opens the expenses analysis.
         Column(Modifier.fillMaxWidth().clickable(onClick = onViewCharts)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.Bottom) {

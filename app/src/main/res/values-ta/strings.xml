@@ -92,6 +92,7 @@
     <string name="nav_import">காப்பை இறக்கு</string>
     <string name="nav_setup">அமைப்புப் பட்டியல்</string>
     <string name="nav_settings">அமைப்புகள்</string>
+    <string name="nav_questions">கேள்விகள்</string>
     <string name="nav_help">உதவி</string>
     <string name="nav_all_accounts">எல்லாக் கணக்குகளும்</string>
     <string name="tab_plan">நுண்ணறிவு</string>
@@ -114,6 +115,9 @@
     <string name="welcome_start">Aagaaru-ஐத் தொடங்கு</string>
     <string name="welcome_skip">இப்போது வேண்டாம்</string>
     <string name="welcome_later">இவை அனைத்தையும் பின்னர் அமைப்புகளில் மாற்றலாம்.</string>
+    <string name="home_morning">வணக்கம், %1$s</string>
+    <string name="home_afternoon">வணக்கம், %1$s</string>
+    <string name="home_evening">வணக்கம், %1$s</string>
     <string name="home_hello">வணக்கம், %1$s</string>
     <string name="settings_language">மொழி</string>
     <string name="settings_language_detail">English அல்லது தமிழ். இந்தத் தேர்வை Android, Aagaaru-க்கு மட்டும் வைத்துக்கொள்ளும்.</string>

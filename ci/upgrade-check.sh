@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Upgrade check, run by CI on an Android 15 test phone: does the new release build install over the
-# version Don has (0.15.0), open his database and keep every row? (0.17.0 keeps database version 11.) Made-up data only.
+# version Don has (0.15.0), open his database and keep every row? (0.18.0 keeps database version 11.) Made-up data only.
 #   1. 0.15.0, built from its release commit with the same key Don's copy has, writes made-up data with its
 #      own test and stays installed.
 #   2. The new release build (shrunk, same key) is installed over it and started, as Don would.

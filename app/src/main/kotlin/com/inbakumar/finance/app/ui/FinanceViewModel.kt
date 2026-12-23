@@ -251,6 +251,10 @@ data class TransactionsState(
     val regularity: Map<Long, Regularity> = emptyMap(),
     /** The search returned as many rows as it keeps: there may be more. */
     val hitLimit: Boolean = false,
+    /** UI2 (0.18.0): the spends counted in [spendPaise], so each day's figure adds up to it. */
+    val countedSpendIds: Set<Long> = emptySet(),
+    /** UI2 (0.18.0): salary, refunds and cashback among the listed rows; transfers and card bills stay out. */
+    val moneyInPaise: Long = 0,
 )
 
 /**
@@ -1009,6 +1013,8 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                         loading = false, month = month, query = query, rows = list, quick = quick, kinds = kinds, filters = filters,
                         spendPaise = list.filter { it.kind in SPEND_KINDS && categoryName(it.category) !in uncounted }
                             .sumOf { it.amountPaise },
+                        countedSpendIds = list.filter { it.kind in SPEND_KINDS && categoryName(it.category) !in uncounted }.map { it.id }.toSet(),
+                        moneyInPaise = list.filter { it.kind in MONEY_IN_KINDS }.sumOf { it.amountPaise },
                         regularity = list.filter { it.kind in SPEND_KINDS }.associate { t ->
                             t.id to Regularity.resolve(
                                 Regularity.from(t.regularityOwn),
@@ -1061,6 +1067,9 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
 
     /** One entry by id, for the editor a question opens. */
     suspend fun transactionById(id: Long): TransactionEntity? = repository.transaction(id)
+
+    /** UI2 question 4 (0.18.0): the purchase a refund most likely belongs to, for a hint only. */
+    suspend fun likelyPurchaseFor(t: TransactionEntity): TransactionEntity? = runCatching { repository.likelyPurchaseFor(t) }.getOrNull()
 
     private val myAccounts = MutableStateFlow(com.inbakumar.finance.core.accounts.MyAccounts())
 

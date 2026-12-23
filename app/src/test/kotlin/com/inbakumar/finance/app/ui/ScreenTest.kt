@@ -150,19 +150,19 @@ class ScreenTest {
 
     // --- Taps ---
 
-    @Test fun billCircleMarksThatBillPaid() {
-        var paid: Long? = null
+    @Test fun duesTileOpensBills() {
+        // 0.18.0: bills left Home for the Dues this week tile, which opens Bills.
+        var opened = false
         compose.setContent {
             FinanceTheme {
                 HomeScreen(
                     SampleData.homeState, zone, onViewCharts = {}, onManageBudgets = {}, onViewTransactions = {}, onOpenTransaction = {},
-                    onCash = {}, onAccounts = {}, onViewBills = {}, onBillPaid = { paid = it }, onImport = {}, onReview = {},
+                    onCash = {}, onAccounts = {}, onViewBills = { opened = true }, onBillPaid = {}, onImport = {}, onReview = {},
                 )
             }
         }
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasContentDescription("Mark Mobile bill paid"))
-        compose.onNodeWithContentDescription("Mark Mobile bill paid").performClick()
-        assertEquals(2L, paid)
+        compose.onNodeWithText("Dues this week", substring = true).performClick()
+        assertEquals(true, opened)
     }
 
     @Test fun countedSwitchTurnsInvestmentBackOn() {
@@ -281,10 +281,11 @@ class ScreenTest {
 
     @Test fun homeBudgetScrolled() {
         compose.setContent { FinanceTheme { Surface(color = MaterialTheme.colorScheme.background) { noHomeTaps(SampleData.homeWithBudget) } } }
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Category budgets · most over first"))
+        // 0.18.0: category budgets live on Insights > Budgets; Home's expense overview shows the monthly budget.
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Expense overview"))
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/30b-home-budget-card.png")
-        compose.onNodeWithText("Over by ₹640").assertExists()
+        compose.onNodeWithText("of the budget used", substring = true).assertExists()
     }
 
     @Test fun budgetsWithMonthly() = shot("31-budgets-monthly") {

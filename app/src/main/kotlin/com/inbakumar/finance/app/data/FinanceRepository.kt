@@ -1490,7 +1490,45 @@ class FinanceRepository(
             savingsTargetPercent = settings.savingsTargetPercent,
             savingsWarnPercent = settings.savingsWarnPercent,
             policiesNotDecided = w.policies.count { !it.decided },
+            cardLimitPaise = runCatching {
+                myAccounts().accounts.filter { it.accountKind == com.inbakumar.finance.core.accounts.AccountKind.CARD }
+                    .mapNotNull { it.limitPaise }.takeIf { it.isNotEmpty() }?.sum()
+            }.getOrNull(),
+            netWorthLastMonthPaise = runCatching { netWorthMonths(month, net.totalPaise) }.getOrNull(),
         )
+    }
+
+    /**
+     * UI2 question 4 (0.18.0): for a refund, the one earlier purchase at the same shop within 60 days
+     * of at least the refund's amount; null when none or more than one fits. Shown as a hint only:
+     * nothing is linked and no total changes.
+     */
+    suspend fun likelyPurchaseFor(t: TransactionEntity): TransactionEntity? = withContext(Dispatchers.IO) {
+        if (t.kind != TxnKind.REFUND.name) return@withContext null
+        val shop = com.inbakumar.finance.core.names.ShopName.clean(t.merchant)?.lowercase() ?: return@withContext null
+        val fits = database().transactions().since(t.timeMillis - 60L * 86_400_000L).filter {
+            it.kind in SPEND_KINDS && it.timeMillis < t.timeMillis && it.amountPaise >= t.amountPaise &&
+                com.inbakumar.finance.core.names.ShopName.clean(it.merchant)?.lowercase() == shop
+        }
+        fits.singleOrNull()
+    }
+
+    private val netWorthMonthsFile get() = java.io.File(context.filesDir, NET_WORTH_MONTHS_FILE)
+
+    /**
+     * UI1 question 8 (0.18.0): keeps this month's net worth (the latest figure seen in the month) and
+     * returns last month's, or null until a month has been kept, so Home shows "from next month"
+     * rather than a made-up change.
+     */
+    private fun netWorthMonths(month: YearMonth, totalPaise: Long): Long? {
+        val text = SealedText.read(netWorthMonthsFile)
+        val o = if (text == null) org.json.JSONObject() else org.json.JSONObject(text)
+        if (!o.has(month.toString()) || o.getLong(month.toString()) != totalPaise) {
+            o.put(month.toString(), totalPaise)
+            SealedText.write(netWorthMonthsFile, o.toString())
+        }
+        val last = month.minusMonths(1).toString()
+        return if (o.has(last)) o.getLong(last) else null
     }
 
     // ---- Data health (F26): job run times, balance check (T25), missing SMS (G1), time on screen ----
@@ -1726,6 +1764,8 @@ class FinanceRepository(
         fromEmail + QuestionFinder.find(
             recent.map { QEntry(it.id, it.timeMillis, it.amountPaise, it.kind, it.merchant, it.category, it.origin, it.accountLast4) },
             answered, usual, typical, suggestions, nowMillis, zone, sinceMillis = monthStart,
+            // 0.18.0: the Questions inbox lists them all; Home shows only the count.
+            limit = INBOX_QUESTIONS,
         )
     }
 
@@ -2257,6 +2297,10 @@ data class Dashboard(
     val savingsTargetPercent: Int,
     val savingsWarnPercent: Int,
     val policiesNotDecided: Int,
+    /** UI1 (0.18.0): the card limits Don typed, added up; null when none is typed, so no use % is made up. */
+    val cardLimitPaise: Long? = null,
+    /** UI1 (0.18.0): net worth kept for last month, or null until there is one. */
+    val netWorthLastMonthPaise: Long? = null,
 )
 
 /** What Data health shows (F26). Times are null when the job never ran. */
@@ -2306,8 +2350,11 @@ private fun categoryOrUncategorised(raw: String?): String = raw?.trim()?.ifEmpty
 
 /** 0.17.0: the files kept beside the database that a backup carries, so a restore brings them back. */
 internal const val SHOP_PICTURES_FILE = "shop-pictures.json"
+internal const val NET_WORTH_MONTHS_FILE = "net-worth-months.json"
+/** 0.18.0: how many questions the inbox holds at once. */
+internal const val INBOX_QUESTIONS = 30
 private const val SHOP_PICTURE_PX = 128
 internal val SIDE_FILES = setOf(
     "shop-names.json", SHOP_PICTURES_FILE, "taught-sms.json", "wealth.json", "balance-history.json",
-    "change-log.json", "card-rules.json", "my-accounts.json", "my-cards.json",
+    "change-log.json", "card-rules.json", "my-accounts.json", "my-cards.json", NET_WORTH_MONTHS_FILE,
 )

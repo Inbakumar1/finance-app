@@ -1,5 +1,9 @@
 package com.inbakumar.finance.app.ui
 
+import androidx.compose.ui.unit.sp
+
+import androidx.compose.ui.semantics.semantics
+
 import androidx.compose.foundation.background
 import com.inbakumar.finance.app.R
 import androidx.compose.ui.res.stringResource
@@ -170,9 +174,6 @@ fun TransactionRow(
         Column(Modifier.weight(1f)) {
             // E9: the shop name gets the whole line; the Regular or Review tag sits on the line below.
             Text(shopTitle(t), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (regularity != null) {
-                Row(Modifier.padding(vertical = 2.dp)) { RegularityTag(regularity) }
-            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // #108: the account's own colour, the same as in Add and Accounts.
                 if (account.isNotEmpty() || t.bank != null) {
@@ -198,7 +199,17 @@ fun TransactionRow(
                 maxLines = 1,
             )
         }
-        Text(amount, color = color, modifier = Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleSmall)
+        // UI2 (0.18.0): the tag sits under the amount: Regular, Exceptional or Review for spends, Income or
+        // Refund for money in, Transfer for money moved between Don's own accounts.
+        Column(Modifier.padding(start = 8.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(amount, color = color, style = MaterialTheme.typography.titleSmall)
+            when {
+                regularity != null -> RegularityTag(regularity)
+                t.kind == "INCOME" || t.kind == "CASHBACK" -> KindTag(if (t.kind == "CASHBACK") "Cashback" else "Income", aagaaru.good)
+                t.kind == "REFUND" -> KindTag("Refund", aagaaru.good)
+                t.kind == "TRANSFER" -> KindTag("Transfer", MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
     if (divider) HorizontalDivider(Modifier.padding(start = 64.dp), color = MaterialTheme.colorScheme.outlineVariant)
 }
@@ -288,24 +299,6 @@ fun TransactionsScreen(
                 }
             }
         }
-        if (!searching) {
-            item {
-                // This month, last month and earlier months by name (#73, #81): one tap opens that month.
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    (0L until MONTH_CHIPS).forEach { back ->
-                        val ym = thisMonth.minusMonths(back)
-                        FilterChip(
-                            selected = state.quick == QuickFilter.ALL && state.month == ym,
-                            onClick = { onQuick(QuickFilter.ALL); onMonth(ym) },
-                            label = { Text(monthChipLabel(ym, thisMonth)) },
-                        )
-                    }
-                }
-            }
-        }
         item {
             if (searching) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -330,14 +323,23 @@ fun TransactionsScreen(
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
             } else {
-                MonthSwitcher(state.month, onMonth)
+                // UI2 (0.18.0): one period button in place of the row of month chips.
+                PeriodButton(state.month, thisMonth, onMonth, onPickDates = onFilters)
                 Text(
-                    "${state.rows.size} transactions · ${rupeesWhole(state.spendPaise)} spent",
+                    "${state.rows.size} transactions · ${monthTitle(state.month)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
+            }
+        }
+        // UI2: Spent, Money in and Count for what is listed; transfers and card bill payments are in neither total.
+        if (state.rows.isNotEmpty()) item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SummaryTile("Spent", rupeesWhole(state.spendPaise), aagaaru.outflow, Modifier.weight(1f))
+                SummaryTile("Money in", rupeesWhole(state.moneyInPaise), aagaaru.good, Modifier.weight(1f))
+                SummaryTile("Count", state.rows.size.toString(), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
             }
         }
         if (!state.loading && state.rows.isEmpty()) {
@@ -355,7 +357,23 @@ fun TransactionsScreen(
             }
         }
         byDay.forEach { (day, rows) ->
-            item(key = "h$day") { SectionLabel(dayHeader.format(day)) }
+            item(key = "h$day") {
+                // UI2 question 2: the day's spend only, with any money in as a second small figure.
+                val spent = rows.filter { it.id in state.countedSpendIds }.sumOf { it.amountPaise }
+                val came = rows.filter { it.kind in com.inbakumar.finance.app.data.MONEY_IN_KINDS }.sumOf { it.amountPaise }
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Text(
+                        dayHeader.format(day).uppercase() + " · " + rows.size,
+                        style = MaterialTheme.typography.bodySmall, letterSpacing = 0.4.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+                    )
+                    if (came > 0) Text("+" + rupeesWhole(came) + "  ", style = MaterialTheme.typography.bodySmall, color = aagaaru.good)
+                    if (spent > 0) Text("−" + rupeesWhole(spent), style = MaterialTheme.typography.labelLarge, color = aagaaru.outflow)
+                }
+            }
             item(key = "g$day") {
                 Group {
                     rows.forEachIndexed { i, t ->
@@ -392,6 +410,8 @@ fun TransactionSheet(
     /** UI2 (0.17.0): pick or remove Don's own picture for this shop. */
     onShopPicture: (() -> Unit)? = null,
     onRemoveShopPicture: (() -> Unit)? = null,
+    /** UI2 question 4 (0.18.0): the one earlier purchase this refund most likely belongs to; shown only, never linked. */
+    likelyPurchase: TransactionEntity? = null,
 ) {
     val current = categoryName(t.category)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -411,6 +431,12 @@ fun TransactionSheet(
                 listOf(rupees(t.amountPaise), longDate(t.timeMillis, zone), accountText(t)).filter { it.isNotEmpty() }.joinToString(" · "),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            likelyPurchase?.let { p ->
+                Text(
+                    "Likely for your ${longDate(p.timeMillis, zone)} purchase of ${rupees(p.amountPaise)} at ${shopTitle(p)}",
+                    style = MaterialTheme.typography.bodySmall, color = aagaaru.good,
+                )
+            }
             TextButton(onClick = onEdit, modifier = Modifier.padding(top = 4.dp)) { Text("Edit amount, shop, date or type") }
             if (onShopPicture != null && shopPictureKey(t) != null) {
                 androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
@@ -562,4 +588,55 @@ internal fun monthChipLabel(month: YearMonth, thisMonth: YearMonth): String = wh
     else -> shownMonth(month).let { n ->
         n.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH) + if (n.year == shownMonth(thisMonth).year) "" else " " + n.year
     }
+}
+
+@Composable
+private fun SummaryTile(label: String, value: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+    Column(
+        modifier.background(MaterialTheme.colorScheme.surface, androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .semantics(mergeDescendants = true) {},
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleSmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * UI2 (0.18.0): the period as one button. The arrows step a month; the button lists this month and
+ * the eleven before it, and "Pick dates" opens the filter sheet for any dates.
+ */
+@Composable
+fun PeriodButton(month: YearMonth, thisMonth: YearMonth, onMonth: (YearMonth) -> Unit, onPickDates: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { onMonth(month.minusMonths(1)) }) {
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Month before")
+        }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            androidx.compose.material3.OutlinedButton(onClick = { open = true }) {
+                Text(monthChipLabel(month, thisMonth) + (if (month == thisMonth || month == thisMonth.minusMonths(1)) " · " + monthTitle(month) else ""), maxLines = 1)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                (0L until MONTH_CHIPS).forEach { back ->
+                    val ym = thisMonth.minusMonths(back)
+                    DropdownMenuItem(text = { Text(monthChipLabel(ym, thisMonth) + if (back < 2) " · " + monthTitle(ym) else "") }, onClick = { onMonth(ym); open = false })
+                }
+                DropdownMenuItem(text = { Text("Pick dates…") }, onClick = { open = false; onPickDates() })
+            }
+        }
+        IconButton(onClick = { onMonth(month.plusMonths(1)) }, enabled = month.isBefore(thisMonth)) {
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Month after")
+        }
+    }
+}
+
+@Composable
+private fun KindTag(text: String, color: androidx.compose.ui.graphics.Color) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        modifier = Modifier.background(color.copy(alpha = 0.12f), androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+    )
 }

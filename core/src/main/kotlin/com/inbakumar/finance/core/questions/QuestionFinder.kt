@@ -17,7 +17,7 @@ data class QEntry(
     val last4: String?,
 )
 
-enum class QuestionKind { FUTURE_DATE, SAME_SPEND_TWICE, SPEND_OR_TRANSFER, UNUSUAL_CATEGORY, BIG_SPEND, SHOP_CATEGORY, DOUBLE_CHARGE, FEE, SALARY, EMAIL_REVIEW }
+enum class QuestionKind { FUTURE_DATE, SAME_SPEND_TWICE, SPEND_OR_TRANSFER, UNUSUAL_CATEGORY, BIG_SPEND, SHOP_CATEGORY, DOUBLE_CHARGE, FEE, SALARY, EMAIL_REVIEW, UNKNOWN_SHOP }
 
 /** One tap answer. [code] is what the app acts on; [label] is the button's words. */
 data class QAnswer(val code: String, val label: String)
@@ -179,6 +179,23 @@ object QuestionFinder {
                 ),
             )
         }
+
+        // UI2 (0.18.0): money left for a shop the bank named only in code (a UPI id or bank filler).
+        // It still counts as spent; the question asks for a name, used for later spends there too.
+        recent.filter { it.kind in spendKinds && it.origin != "manual" && !it.merchant.isNullOrBlank() }
+            .filter { com.inbakumar.finance.core.names.ShopName.clean(it.merchant) == null }
+            .distinctBy { it.merchant!!.trim().lowercase() }
+            .forEach { e ->
+                add(
+                    Question(
+                        "unknown:" + e.merchant!!.trim().lowercase(), QuestionKind.UNKNOWN_SHOP, e.id,
+                        "Where was ${rupees(e.amountPaise)} spent on ${day(e.timeMillis)}?",
+                        "The bank gave no shop name" + (e.last4?.let { ", only that it left ••$it" } ?: "") +
+                            ". It still counts as spent. A name you give is used for later spends there too.",
+                        listOf(QAnswer(EDIT, "Name the shop"), QAnswer(KEEP, "Leave it")),
+                    ),
+                )
+            }
 
         // A shop filed under a different category from where it nearly always goes.
         recent.filter { it.kind in spendKinds && !it.merchant.isNullOrBlank() && !isEmpty(it.category) }.forEach { e ->

@@ -85,7 +85,7 @@ class WalkThroughTest {
         shot("welcome")
         compose.onNode(hasSetTextAction()).performTextInput("Don")
         compose.onNodeWithText("Start using Aagaaru").performScrollTo().performClick()
-        compose.waitUntil(120_000) { has("Hello, Don") && !has("Opening your data") && !has("Welcome to Aagaaru") }
+        compose.waitUntil(120_000) { has(", Don") && !has("Opening your data") && !has("Welcome to Aagaaru") }
         shot("home")
         listOf(
             "Expenses", "Transactions", "Money in", "Budgets", "Bills", "Accounts", "Best card to use", "Subscriptions",

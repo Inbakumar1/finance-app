@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -88,9 +89,10 @@ class Screen08Test {
         shot("44-month-chips") {
             TransactionsScreen(SampleData.transactionsState, zone, onMonth = { month = it }, onQuery = {}, onOpen = {}, thisMonth = thisMonth)
         }
-        compose.onNodeWithText("This month").assertExists()
-        compose.onNodeWithText("Last month").performClick()
-        assertEquals(thisMonth.minusMonths(1), month)
+        // 0.18.0: one period button; its arrow steps back a month.
+        compose.onNodeWithText("transactions ·", substring = true).assertExists()
+        compose.onNodeWithContentDescription("Month before").performClick()
+        assertEquals(SampleData.transactionsState.month.minusMonths(1), month)
     }
 
     @Test fun chipLabels() {

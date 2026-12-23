@@ -71,6 +71,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
@@ -474,6 +475,7 @@ private enum class Route(val menuLabel: String?, @androidx.annotation.StringRes 
     SMS("Bank SMS", R.string.nav_sms), MY_AI("My AI", R.string.nav_my_ai), IMPORT("Import backup", R.string.nav_import),
     SETUP("Setup checklist", R.string.nav_setup), SETTINGS("Settings", R.string.nav_settings), HELP("Help", R.string.nav_help),
     DATA_HEALTH("Data health", R.string.nav_data_health), WEALTH("Net worth", R.string.nav_wealth),
+    QUESTIONS("Questions", R.string.nav_questions),
     CATEGORY(null), ADD(null), PLAN(null), CARDS(null), MORE(null),
 }
 
@@ -818,7 +820,7 @@ private fun MainContent(
                         }
                         // E7: the + sits up here on every screen that adds a spend, so it never covers a
                         // row's amount or a question's buttons, as in iPhone apps.
-                        if (route in setOf(Route.HOME, Route.EXPENSES, Route.CATEGORY, Route.TRANSACTIONS) && home.transactionCount > 0) {
+                        if (route in setOf(Route.EXPENSES, Route.CATEGORY) && home.transactionCount > 0) {
                             IconButton(onClick = { go(Route.ADD) }) { Icon(Icons.Rounded.Add, contentDescription = "Add a spend") }
                         }
                         if (TABS.none { it.first == route }) {
@@ -829,6 +831,18 @@ private fun MainContent(
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 )
+            },
+            // UI1 question 4 (0.18.0): a round + on Home and Transactions; each list ends with space below its
+            // last card, so the button never covers an amount. It hides while scrolling down.
+            floatingActionButton = {
+                if (route in setOf(Route.HOME, Route.TRANSACTIONS) && home.transactionCount > 0 && fabVisible.value) {
+                    FloatingActionButton(
+                        onClick = { go(Route.ADD) },
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ) { Icon(Icons.Rounded.Add, contentDescription = "Add a spend") }
+                }
             },
             bottomBar = {
                 if (TABS.any { it.first == route }) {
@@ -864,6 +878,7 @@ private fun MainContent(
                     onBillPaid = vm::markBillPaid,
                     onImport = { go(Route.IMPORT) },
                     onReview = { go(Route.REVIEW) },
+                    onQuestions = { go(Route.QUESTIONS) },
                     modifier = m,
                     smsCanRead = sms.canRead,
                     onTurnOnSms = askSms,
@@ -1110,6 +1125,27 @@ private fun MainContent(
                 )
                 Route.DATA_HEALTH -> DataHealthScreen(state = dataHealth, zone = zone, modifier = m)
                 Route.WEALTH -> com.inbakumar.finance.app.ui.WealthScreen(state = wealth, actions = vm.wealthActions, modifier = m)
+                // UI3 (0.18.0): one inbox for everything that waits on Don.
+                Route.QUESTIONS -> com.inbakumar.finance.app.ui.QuestionsInboxScreen(
+                    questions = questions,
+                    duplicates = home.pendingDuplicates,
+                    notUnderstood = sms.notUnderstood.size,
+                    billsDue = home.billsDueSoon,
+                    smsStale = sms.canRead && sms.lastReadMillis?.let { System.currentTimeMillis() - it > 26L * 3_600_000 } == true,
+                    onAnswer = { q, code ->
+                        when (code) {
+                            com.inbakumar.finance.core.questions.QuestionFinder.EDIT ->
+                                scope.launch { editingTransaction = vm.transactionById(q.entryId) }
+                            com.inbakumar.finance.core.questions.QuestionFinder.PICK -> pickingForQuestion = q
+                            else -> vm.answerQuestion(q, code)
+                        }
+                    },
+                    onDuplicates = { go(Route.REVIEW) },
+                    onSms = { go(Route.SMS) },
+                    onBills = { go(Route.BILLS) },
+                    onReadSms = { vm.readSms() },
+                    modifier = m,
+                )
                 Route.COMPARE -> CompareScreen(
                     state = comparison, zone = zone, onMonth = vm::selectComparisonMonth, onOpen = { openTransaction = it }, modifier = m,
                     onPickFile = onPickCompareFile, onBackToImport = { vm.loadComparison(null) },
@@ -1171,6 +1207,7 @@ private fun MainContent(
 
     openTransaction?.let { t ->
         LaunchedEffect(t.id) { vm.loadHistory() }
+        val likelyPurchase by androidx.compose.runtime.produceState<com.inbakumar.finance.app.data.TransactionEntity?>(null, t.id) { value = vm.likelyPurchaseFor(t) }
         val suggestions = remember(t.id, pastEntries) { vm.categorySuggestions(t.merchant, t.amountPaise, t.timeMillis) }
         TransactionSheet(
             t = t,
@@ -1194,6 +1231,7 @@ private fun MainContent(
                     androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly),
                 )
             },
+            likelyPurchase = likelyPurchase,
             onRemoveShopPicture = com.inbakumar.finance.app.ui.shopPictureKey(t)?.takeIf { it in shopPictures }?.let { key ->
                 { vm.removeShopPicture(key); openTransaction = null }
             },
@@ -1285,6 +1323,7 @@ private fun menuIcon(r: Route): ImageVector = when (r) {
     Route.HELP -> Icons.AutoMirrored.Rounded.HelpOutline
     Route.DATA_HEALTH -> Icons.Rounded.HealthAndSafety
     Route.WEALTH -> Icons.Rounded.AccountBalance
+    Route.QUESTIONS -> Icons.Rounded.NotificationsActive
 }
 
 private fun tabIcon(r: Route): ImageVector = when (r) {
