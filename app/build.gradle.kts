@@ -13,8 +13,8 @@ android {
         applicationId = "com.inbakumar.finance"
         minSdk = 29
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.16.0"
+        versionCode = 19
+        versionName = "0.17.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Each device test starts from a cleared app, like a fresh install.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"

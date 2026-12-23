@@ -36,9 +36,35 @@ import java.util.Locale
 fun LargeTitle(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.headlineLarge,
+        style = MaterialTheme.typography.titleLarge,
         modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
     )
+    if (LocalDecoration.current == DECORATION_SUBTLE) KolamLine(Modifier.padding(start = 20.dp, bottom = 6.dp))
+}
+
+/**
+ * BR1 (0.17.0): the "Subtle" Tamil decoration, an original kolam line: a row of dots with a looping
+ * line woven round them, in the logo's gold, kept faint so it never competes with figures.
+ */
+@Composable
+fun KolamLine(modifier: Modifier = Modifier) {
+    val gold = aagaaru.gold.copy(alpha = 0.55f)
+    androidx.compose.foundation.Canvas(modifier.size(width = 84.dp, height = 10.dp)) {
+        val dots = 6
+        val step = size.width / dots
+        val mid = size.height / 2
+        val r = size.height * 0.11f
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(0f, mid)
+            for (i in 0 until dots) {
+                val x0 = i * step
+                val up = if (i % 2 == 0) -1f else 1f
+                cubicTo(x0 + step * 0.25f, mid + up * size.height * 0.5f, x0 + step * 0.75f, mid + up * size.height * 0.5f, x0 + step, mid)
+            }
+        }
+        drawPath(path, gold, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2.dp.toPx()))
+        for (i in 0 until dots) drawCircle(gold, r, androidx.compose.ui.geometry.Offset(i * step + step / 2, mid))
+    }
 }
 
 @Composable

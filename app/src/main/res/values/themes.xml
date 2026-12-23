@@ -4,5 +4,5 @@
     <style name="Theme.Aagaaru" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/aagaaru_ground</item>
     </style>
-    <color name="aagaaru_ground">#FFF6F3EC</color>
+    <color name="aagaaru_ground">#FFF8F4EA</color>
 </resources>

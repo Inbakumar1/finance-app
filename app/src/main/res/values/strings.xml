@@ -73,7 +73,7 @@
     <string name="faq_compare_q">How do I check Aagaaru against my old app?</string>
     <string name="faq_compare_a">In Compare, pick Compare with a file and choose the old app\'s backup. It only compares: nothing is added or deleted. Each entry is listed as in both, only in Aagaaru or only in the other app.</string>
     <string name="faq_refunds_q">Why don\'t refunds come off my month\'s spend?</string>
-    <string name="faq_refunds_a">So your totals match the old app while both run. Refunds show on Home as their own line. Once you stop using the old app, turn on Settings > Totals after refunds.</string>
+    <string name="faq_refunds_a">So your totals match the old app while both run. Refunds show on Home as their own line. Once you stop using the old app, turn on Settings > I\'ve retired my old app.</string>
     <string name="faq_health_q">How do I know nothing was missed?</string>
     <string name="faq_health_a">Data health checks that each bank balance in SMS follows from the last one, flags banks that went quiet, and shows when each daily job last ran and every automatic change.</string>
     <string name="money_in_rule">Transfers between your own accounts and card bill payments aren\'t counted here. If an entry is your own money, tap it and set its type to Transfer; later money from the same sender is left out too.</string>
@@ -81,7 +81,7 @@
     <!-- Navigation (A15: these screens also come in Tamil) -->
     <string name="nav_home">Home</string>
     <string name="nav_expenses">Expenses</string>
-    <string name="nav_spends">Spends</string>
+    <string name="nav_spends">Transactions</string>
     <string name="nav_money_in">Money in</string>
     <string name="nav_budgets">Budgets</string>
     <string name="nav_bills">Bills</string>
@@ -100,9 +100,9 @@
     <string name="nav_settings">Settings</string>
     <string name="nav_help">Help</string>
     <string name="nav_all_accounts">All accounts</string>
-    <string name="tab_plan">Plan</string>
+    <string name="tab_plan">Insights</string>
     <string name="tab_cards">Cards</string>
-    <string name="tab_more">More</string>
+    <string name="tab_more">Profile</string>
     <string name="on">On</string>
     <string name="off">Off</string>
 
@@ -134,7 +134,7 @@
     <string name="sms_disclosure_control">You can turn this off any time in Android\'s app settings, and delete everything in Settings > Your data.</string>
     <string name="sms_disclosure_allow">Allow</string>
     <string name="sms_disclosure_not_now">Not now</string>
-    <string name="title_more">More</string>
+    <string name="title_more">Profile</string>
     <string name="title_add_transaction">Add transaction</string>
     <string name="home_safe_to_spend">Safe to spend</string>
     <string name="home_meter">Aagaaru meter</string>

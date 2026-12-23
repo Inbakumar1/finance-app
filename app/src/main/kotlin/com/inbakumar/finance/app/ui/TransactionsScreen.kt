@@ -165,7 +165,7 @@ fun TransactionRow(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CategoryBadge(category, 40.dp)
+        ShopBadge(t, 40.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             // E9: the shop name gets the whole line; the Regular or Review tag sits on the line below.
@@ -389,6 +389,9 @@ fun TransactionSheet(
     namedByYou: Boolean = false,
     /** #104 and #105: opens the full picker with search and New. */
     onMoreCategories: (() -> Unit)? = null,
+    /** UI2 (0.17.0): pick or remove Don's own picture for this shop. */
+    onShopPicture: (() -> Unit)? = null,
+    onRemoveShopPicture: (() -> Unit)? = null,
 ) {
     val current = categoryName(t.category)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -409,6 +412,15 @@ fun TransactionSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             TextButton(onClick = onEdit, modifier = Modifier.padding(top = 4.dp)) { Text("Edit amount, shop, date or type") }
+            if (onShopPicture != null && shopPictureKey(t) != null) {
+                androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                    ShopBadge(t, 32.dp)
+                    TextButton(onClick = onShopPicture) {
+                        Text(if (onRemoveShopPicture != null) "Change shop picture" else "Add your own picture for this shop")
+                    }
+                    if (onRemoveShopPicture != null) TextButton(onClick = onRemoveShopPicture) { Text("Remove") }
+                }
+            }
             if (onRegularity != null && t.kind in SPEND_KINDS) {
                 RegularityPicker(regularity, hasShop = !t.merchant.isNullOrBlank(), onPick = onRegularity)
             }

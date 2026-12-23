@@ -129,8 +129,9 @@ class AppSettings(context: Context) {
         set(value) { prefs.edit().putInt("savings_target", value.coerceIn(0, 90)).apply() }
 
     /**
-     * T16 (0.16.0): month totals after refunds. Off by default: Don's 19 Dec rule keeps totals matching
-     * the old app while both run, and he turns this on once he retires it.
+     * UI3 (0.17.0): the "Retire old app" switch. Off by default: Don's 19 Dec rule keeps totals matching
+     * the old app while both run. On, month totals come after refunds (T16) and the comparison with the
+     * old app is hidden. The key is the 0.16.0 refunds switch's, so nothing is lost.
      */
     var netOfRefunds: Boolean
         get() = prefs.getBoolean("net_of_refunds", false)
@@ -181,6 +182,16 @@ class AppSettings(context: Context) {
     var theme: String
         get() = prefs.getString(KEY_THEME, THEME_SYSTEM) ?: THEME_SYSTEM
         set(value) { prefs.edit().putString(KEY_THEME, value).apply() }
+
+    /** 0.17.0: one of the four colour themes ("emerald", "mist", "forest", "minimal"); Emerald Heritage by default. */
+    var palette: String
+        get() = prefs.getString("palette", "emerald") ?: "emerald"
+        set(value) { prefs.edit().putString("palette", value).apply() }
+
+    /** 0.17.0: Tamil decoration, "subtle" (default) or "minimal". */
+    var decoration: String
+        get() = prefs.getString("decoration", "subtle") ?: "subtle"
+        set(value) { prefs.edit().putString("decoration", value).apply() }
 
     /** Dims transfers, card payments and other entries that are neither spend nor money in. */
     var fadeNonSpend: Boolean

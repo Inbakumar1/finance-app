@@ -42,7 +42,11 @@ object BackupFile {
     data class Summary(val createdAtMillis: Long, val transactions: Int, val dbVersion: Int)
 
     /** All tables as JSON bytes (not yet locked). */
-    suspend fun dump(db: FinanceDatabase, nowMillis: Long = System.currentTimeMillis()): ByteArray = db.withTransaction {
+    suspend fun dump(
+        db: FinanceDatabase,
+        nowMillis: Long = System.currentTimeMillis(),
+        files: Map<String, String> = emptyMap(),
+    ): ByteArray = db.withTransaction {
         val sql = db.openHelper.writableDatabase
         val tables = sql.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").use { c ->
             buildList { while (c.moveToNext()) add(c.getString(0)) }
@@ -57,6 +61,9 @@ object BackupFile {
                     sql.query("SELECT * FROM `$t`").use { c -> put(t, tableJson(c)) }
                 }
             })
+            // 0.17.0: the small files kept beside the database (net worth, cards, accounts, shop names
+            // and pictures, taught SMS), so a restore brings them back too. Older backups have none.
+            if (files.isNotEmpty()) put("files", buildJsonObject { files.forEach { (name, text) -> put(name, text) } })
         }
         root.toString().toByteArray(Charsets.UTF_8)
     }
@@ -89,11 +96,18 @@ object BackupFile {
         return Summary(root["createdAtMillis"]?.jsonPrimitive?.longOrNull ?: 0, txns, root["dbVersion"]?.jsonPrimitive?.int ?: 0)
     }
 
+    /** The small files a 0.17.0 or later backup carries beside the tables: name to text. */
+    fun files(bytes: ByteArray): Map<String, String> {
+        val root = json.parseToJsonElement(bytes.toString(Charsets.UTF_8)).jsonObject
+        return root["files"]?.jsonObject?.mapNotNull { (k, v) -> v.jsonPrimitive.contentOrNull?.let { k to it } }?.toMap() ?: emptyMap()
+    }
+
     /**
      * Replaces everything in [db] with the backup, in one transaction: if anything fails, nothing
      * changes. A backup from a newer app version is refused. Tables or columns this version
      * doesn't have are skipped; returns how many transactions came back.
      */
+
     suspend fun restore(db: FinanceDatabase, bytes: ByteArray): Int {
         val root = json.parseToJsonElement(bytes.toString(Charsets.UTF_8)).jsonObject
         require(root["app"]?.jsonPrimitive?.contentOrNull == "Aagaaru") { "This file isn't an Aagaaru backup." }

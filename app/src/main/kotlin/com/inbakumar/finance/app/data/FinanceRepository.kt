@@ -186,6 +186,10 @@ class FinanceRepository(
                         )
                     },
                 )
+                // UI3 (0.17.0): a spend that may be a second copy of one in the backup waits, out of the
+                // totals, until Don answers on Review; "Different" brings it back.
+                database.duplicates().secondIdsDecided(ORIGIN_SMS_IMPORT, DECISION_PENDING)
+                    .forEach { database.transactions().setExcluded(it, true) }
                 database.sms().markReplaced()
                 database.imports().insert(summary)
             }
@@ -195,7 +199,7 @@ class FinanceRepository(
 
     /**
      * Records Don's call on one pair. "Same spend" hides the later row from totals; "different"
-     * keeps both. Nothing is deleted, so [undoDuplicate] can put it back.
+     * keeps both. A bank SMS that may be a copy of a backup row is already out of the totals while it waits. Nothing is deleted, so [undoDuplicate] can put it back.
      */
     suspend fun decideDuplicate(pairId: Long, sameSpend: Boolean, nowMillis: Long = System.currentTimeMillis()) {
         val database = database()
@@ -211,7 +215,10 @@ class FinanceRepository(
         database.withTransaction {
             val pair = database.duplicates().get(pairId) ?: return@withTransaction
             database.duplicates().setDecision(pairId, DECISION_PENDING, null)
-            if (database.duplicates().otherSameCalls(pair.secondId, pairId) == 0) {
+            // UI3 (0.17.0): a possible copy of a backup row waits out of the totals again until answered.
+            if (pair.origin == ORIGIN_SMS_IMPORT) {
+                database.transactions().setExcluded(pair.secondId, true)
+            } else if (database.duplicates().otherSameCalls(pair.secondId, pairId) == 0) {
                 database.transactions().setExcluded(pair.secondId, false)
             }
         }
@@ -1288,6 +1295,49 @@ class FinanceRepository(
     }
 
     private val shopNamesFile get() = java.io.File(context.filesDir, "shop-names.json")
+    private val shopPicturesFile get() = java.io.File(context.filesDir, SHOP_PICTURES_FILE)
+
+    /**
+     * UI2 (0.17.0): Don's own pictures for shops, kept only on this phone and in his locked backup:
+     * the shop's name in lower case to a small JPEG (base64). Never anywhere else.
+     */
+    suspend fun shopPictures(): Map<String, ByteArray> = withContext(Dispatchers.IO) {
+        runCatching {
+            val text = SealedText.read(shopPicturesFile) ?: return@runCatching emptyMap()
+            val o = org.json.JSONObject(text)
+            o.keys().asSequence().associateWith { android.util.Base64.decode(o.getString(it), android.util.Base64.NO_WRAP) }
+        }.getOrDefault(emptyMap())
+    }
+
+    /** Shrinks the picture Don picked to a 128-pixel square and keeps it for [shop]. */
+    suspend fun setShopPicture(shop: String, uri: Uri) = withContext(Dispatchers.IO) {
+        val key = shop.trim().lowercase()
+        require(key.isNotEmpty()) { "This spend has no shop name to keep a picture for." }
+        val bytes = readLimited(uri, 30L * 1024 * 1024, "That picture is too big.")
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "That file isn't a picture the phone can open." }
+        var sample = 1
+        while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= SHOP_PICTURE_PX) sample *= 2
+        val full = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: error("That file isn't a picture the phone can open.")
+        val side = minOf(full.width, full.height)
+        val square = android.graphics.Bitmap.createBitmap(full, (full.width - side) / 2, (full.height - side) / 2, side, side)
+        val small = android.graphics.Bitmap.createScaledBitmap(square, SHOP_PICTURE_PX, SHOP_PICTURE_PX, true)
+        val out = java.io.ByteArrayOutputStream()
+        small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+        val text = SealedText.read(shopPicturesFile)
+        val o = if (text == null) org.json.JSONObject() else org.json.JSONObject(text)
+        o.put(key, android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP))
+        SealedText.write(shopPicturesFile, o.toString())
+    }
+
+    suspend fun removeShopPicture(shop: String) = withContext(Dispatchers.IO) {
+        val text = SealedText.read(shopPicturesFile) ?: return@withContext
+        val o = org.json.JSONObject(text)
+        o.remove(shop.trim().lowercase())
+        SealedText.write(shopPicturesFile, o.toString())
+    }
 
     /** Shops Don renamed (#97): old name, lower case, to his name. Applied to new entries too. */
     private fun shopNames(): Map<String, String> {
@@ -1764,7 +1814,7 @@ class FinanceRepository(
      * five there. Returns the file's size in bytes.
      */
     suspend fun backupNow(tree: Uri, nowMillis: Long = System.currentTimeMillis()): Long = withContext(Dispatchers.IO) {
-        val plain = com.inbakumar.finance.app.datasafety.BackupFile.dump(database(), nowMillis)
+        val plain = com.inbakumar.finance.app.datasafety.BackupFile.dump(database(), nowMillis, sideFilesForBackup())
         val locked = com.inbakumar.finance.app.datasafety.BackupFile.lock(context, plain)
         com.inbakumar.finance.app.datasafety.BackupFile.writeToFolder(
             context, tree, com.inbakumar.finance.app.datasafety.BackupFile.fileName(nowMillis, zone), locked,
@@ -1807,8 +1857,18 @@ class FinanceRepository(
 
     /** Replaces everything on this phone with an opened backup. Returns how many transactions came back. */
     suspend fun restoreBackup(plain: ByteArray): Int = withContext(Dispatchers.IO) {
-        com.inbakumar.finance.app.datasafety.BackupFile.restore(database(), plain)
+        val files = com.inbakumar.finance.app.datasafety.BackupFile.files(plain)
+        val n = com.inbakumar.finance.app.datasafety.BackupFile.restore(database(), plain)
+        // A 0.17.0 or later backup also brings back the files kept beside the database; an older one
+        // leaves this phone's copies as they are.
+        files.forEach { (name, text) -> if (name in SIDE_FILES) SealedText.write(java.io.File(context.filesDir, name), text) }
+        n
     }
+
+    /** The sealed files beside the database that a backup carries; ones missing or unreadable are skipped. */
+    private fun sideFilesForBackup(): Map<String, String> = SIDE_FILES.mapNotNull { name ->
+        runCatching { SealedText.read(java.io.File(context.filesDir, name)) }.getOrNull()?.let { name to it }
+    }.toMap()
 
     private val cardRulesFile get() = java.io.File(context.filesDir, "card-rules.json")
 
@@ -2243,3 +2303,11 @@ data class MonthComparison(
 }
 
 private fun categoryOrUncategorised(raw: String?): String = raw?.trim()?.ifEmpty { null } ?: "Uncategorised"
+
+/** 0.17.0: the files kept beside the database that a backup carries, so a restore brings them back. */
+internal const val SHOP_PICTURES_FILE = "shop-pictures.json"
+private const val SHOP_PICTURE_PX = 128
+internal val SIDE_FILES = setOf(
+    "shop-names.json", SHOP_PICTURES_FILE, "taught-sms.json", "wealth.json", "balance-history.json",
+    "change-log.json", "card-rules.json", "my-accounts.json", "my-cards.json",
+)

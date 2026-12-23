@@ -1,5 +1,13 @@
 package com.inbakumar.finance.app.ui
 
+import androidx.compose.foundation.layout.size
+
+import androidx.compose.foundation.layout.Box
+
+import androidx.compose.foundation.rememberScrollState
+
+import androidx.compose.foundation.horizontalScroll
+
 import androidx.compose.runtime.remember
 import com.inbakumar.finance.app.R
 import androidx.compose.ui.res.stringResource
@@ -162,6 +170,8 @@ fun SettingsScreen(
     onUndoEmailImport: () -> Unit = {},
     onSalaryEarly: (Int) -> Unit = {},
     onTheme: (String) -> Unit = {},
+    onPalette: (String) -> Unit = {},
+    onDecoration: (String) -> Unit = {},
     onFade: (Boolean) -> Unit = {},
     onNetOfRefunds: (Boolean) -> Unit = {},
     backup: BackupActions = BackupActions(),
@@ -271,10 +281,27 @@ fun SettingsScreen(
                     IconTile(Icons.Rounded.DarkMode, aagaaru.gold)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Theme")
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Appearance")
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("system" to "Like phone", "light" to "Light", "dark" to "Dark").forEach { (key, label) ->
                                 FilterChip(selected = state.theme == key, onClick = { onTheme(key) }, label = { Text(label) })
+                            }
+                        }
+                        Text("Colour theme")
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AppPalette.entries.forEach { p ->
+                                FilterChip(
+                                    selected = state.palette == p.key, onClick = { onPalette(p.key) }, label = { Text(p.label) },
+                                    leadingIcon = {
+                                        Box(Modifier.size(14.dp).background(androidx.compose.ui.graphics.Color(p.light.primary), androidx.compose.foundation.shape.CircleShape))
+                                    },
+                                )
+                            }
+                        }
+                        Text("Tamil decoration")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(DECORATION_SUBTLE to "Subtle", DECORATION_MINIMAL to "Minimal").forEach { (key, label) ->
+                                FilterChip(selected = state.decoration == key, onClick = { onDecoration(key) }, label = { Text(label) })
                             }
                         }
                     }
@@ -285,8 +312,8 @@ fun SettingsScreen(
                     state.fadeNonSpend, onFade,
                 )
                 SwitchRow(
-                    Icons.Rounded.Savings, aagaaru.good, "Totals after refunds",
-                    "Takes refunds off the month's spend and money in. Leave off while you still compare with your old app, so the totals match it.",
+                    Icons.Rounded.Savings, aagaaru.good, "I've retired my old app",
+                    "Takes refunds off the month's spend and money in, and hides the comparison with your old app. Leave off while you still use both, so the totals match.",
                     state.netOfRefunds, onNetOfRefunds,
                 )
             }

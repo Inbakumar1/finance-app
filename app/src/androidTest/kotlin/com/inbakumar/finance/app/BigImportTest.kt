@@ -141,7 +141,7 @@ class BigImportTest {
         compose.onNodeWithText("Bars").performClick(); compose.waitForIdle()
         compose.onNodeWithText("List").performClick(); compose.waitForIdle(); scrollAll()
 
-        menu("Spends")
+        menu("Transactions")
         waitFor("transactions ·", millis = 30_000)
         // Search sits at the top of the list, so type before scrolling.
         compose.onNode(hasSetTextAction()).performTextInput("zzq")

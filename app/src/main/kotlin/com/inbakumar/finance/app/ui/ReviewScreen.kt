@@ -72,7 +72,7 @@ fun ReviewScreen(
                         when {
                             item.pair.certain -> "Same bank reference: almost surely counted twice"
                             item.pair.origin == com.inbakumar.finance.app.data.ORIGIN_SMS_IMPORT ->
-                                "Bank SMS and backup file: same amount within 10 minutes, card digits missing"
+                                "Bank SMS and backup file: same amount within 10 minutes, card digits missing. The SMS one is left out of totals until you answer."
                             else -> "Same card and amount within 10 minutes"
                         },
                         fontSize = 13.sp,

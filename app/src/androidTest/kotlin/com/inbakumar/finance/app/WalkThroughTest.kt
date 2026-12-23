@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performClick
@@ -87,7 +88,7 @@ class WalkThroughTest {
         compose.waitUntil(120_000) { has("Hello, Don") && !has("Opening your data") && !has("Welcome to Aagaaru") }
         shot("home")
         listOf(
-            "Expenses", "Spends", "Money in", "Budgets", "Bills", "Accounts", "Best card to use", "Subscriptions",
+            "Expenses", "Transactions", "Money in", "Budgets", "Bills", "Accounts", "Best card to use", "Subscriptions",
             "Summary", "Monthly report", "Categories", "Review duplicates", "Compare with another app", "Bank SMS",
             "My AI", "Import backup", "Setup checklist", "Settings", "Help", "Data health", "Net worth",
         ).forEach { name ->
@@ -96,9 +97,10 @@ class WalkThroughTest {
             shot(name.lowercase().replace(' ', '-'))
         }
         menu("Home")
-        listOf("Plan", "Cards", "More").forEach { tab ->
-            compose.onNode(hasText(tab) and hasClickAction()).performClick()
-            shot("tab-" + tab.lowercase())
+        // UI3 (0.17.0): Insights, Cards and Profile tabs, found by tag (the Home screen also says "Insights").
+        listOf("plan" to "insights", "cards" to "cards", "more" to "profile").forEach { (tag, name) ->
+            compose.onNodeWithTag("tab-$tag").performClick()
+            shot("tab-$name")
         }
     }
 }

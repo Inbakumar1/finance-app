@@ -462,9 +462,9 @@ private fun CompareDetail(m: MonthComparison, zone: ZoneId, onOpen: (Transaction
 data class MoreItem(val label: String, val detail: String?, val icon: androidx.compose.ui.graphics.vector.ImageVector, val badge: Int, val onClick: () -> Unit)
 
 @Composable
-fun MoreScreen(items: List<MoreItem>, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).testTag("more")) {
-        LargeTitle(stringResource(R.string.title_more))
+fun MoreScreen(items: List<MoreItem>, modifier: Modifier = Modifier, title: String = stringResource(R.string.title_more), tag: String = "more") {
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).testTag(tag)) {
+        LargeTitle(title)
         Group {
             items.forEachIndexed { i, item ->
                 Row(

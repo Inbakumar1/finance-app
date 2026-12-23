@@ -51,7 +51,6 @@ import com.inbakumar.finance.app.ui.SummaryScreen
 import com.inbakumar.finance.app.ui.MoneyInScreen
 import com.inbakumar.finance.app.ui.MyAiScreen
 import com.inbakumar.finance.app.ui.HelpScreen
-import com.inbakumar.finance.app.ui.PlanSwitch
 import com.inbakumar.finance.app.ui.SearchFilters
 import com.inbakumar.finance.app.ui.SearchFiltersSheet
 import com.inbakumar.finance.app.ui.SetupScreen
@@ -72,6 +71,9 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Notifications
@@ -356,7 +358,7 @@ class MainActivity : FragmentActivity() {
             }
             val settingsState by vm.settings.collectAsStateWithLifecycle()
             LaunchedEffect(settingsState.allowScreenshots) { applyScreenshots(settingsState.allowScreenshots) }
-            FinanceTheme(settingsState.theme) {
+            FinanceTheme(settingsState.theme, settingsState.palette, settingsState.decoration) {
                 if (!lockState.unlocked && settingsState.appLockOn) {
                     val available = appLock.isAvailable()
                     // Show the unlock sheet straight away each time the lock screen appears.
@@ -463,7 +465,7 @@ private fun CrashReportDialog(report: String, onCopy: () -> Unit, onLater: () ->
 
 /** Where the app can go. Home is always at the bottom of the back stack. */
 private enum class Route(val menuLabel: String?, @androidx.annotation.StringRes val labelRes: Int = 0) {
-    HOME("Home", R.string.nav_home), EXPENSES("Expenses", R.string.nav_expenses), TRANSACTIONS("Spends", R.string.nav_spends),
+    HOME("Home", R.string.nav_home), EXPENSES("Expenses", R.string.nav_expenses), TRANSACTIONS("Transactions", R.string.nav_spends),
     MONEY_IN("Money in", R.string.nav_money_in), BUDGETS("Budgets", R.string.nav_budgets), BILLS("Bills", R.string.nav_bills),
     ACCOUNTS("Accounts", R.string.nav_accounts), BEST_CARD("Best card to use", R.string.nav_best_card),
     SUBSCRIPTIONS("Subscriptions", R.string.nav_subscriptions), SUMMARY("Summary", R.string.nav_summary),
@@ -475,7 +477,7 @@ private enum class Route(val menuLabel: String?, @androidx.annotation.StringRes 
     CATEGORY(null), ADD(null), PLAN(null), CARDS(null), MORE(null),
 }
 
-/** The five tabs at the bottom (sheet row 26): Home, Spends, Plan (budgets and bills), Cards, More. */
+/** The five tabs at the bottom (UI3, 0.17.0): Home, Transactions, Insights, Cards, Profile. */
 private val TABS = listOf(
     Route.HOME to R.string.nav_home, Route.TRANSACTIONS to R.string.nav_spends, Route.PLAN to R.string.tab_plan,
     Route.CARDS to R.string.tab_cards, Route.MORE to R.string.tab_more,
@@ -524,6 +526,13 @@ private fun MainContent(
     val pastTagNotes by vm.pastTagNotes.collectAsStateWithLifecycle()
     val pastEntries by vm.pastEntries.collectAsStateWithLifecycle()
     val namesGiven by vm.namesGiven.collectAsStateWithLifecycle()
+    val shopPictures by vm.shopPictures.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.loadShopPictures() }
+    // UI2 (0.17.0): Don's own shop picture comes from the phone's photo picker, which shares only the one picture.
+    var pictureFor by rememberSaveable { mutableStateOf<String?>(null) }
+    val pickShopPicture = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+    ) { uri -> pictureFor?.let { shop -> if (uri != null) vm.setShopPicture(shop, uri) }; pictureFor = null }
     val categoryUses by vm.categoryUses.collectAsStateWithLifecycle()
     val comparison by vm.comparison.collectAsStateWithLifecycle()
     val dataHealth by vm.dataHealth.collectAsStateWithLifecycle()
@@ -534,7 +543,6 @@ private fun MainContent(
     val moneyIn by vm.moneyIn.collectAsStateWithLifecycle()
     val myAi by vm.myAi.collectAsStateWithLifecycle()
     val aiFigures by vm.aiFigures.collectAsStateWithLifecycle()
-    var planBills by rememberSaveable { mutableStateOf(false) }
     var showFilters by remember { mutableStateOf(false) }
     // Phone settings can change while Aagaaru is in the background: look again on every return.
     var resumed by remember { mutableIntStateOf(0) }
@@ -726,6 +734,7 @@ private fun MainContent(
         LocalCategoryOrder provides categoryOrder,
         LocalCategoryLooks provides categoryLooks,
         LocalFadeNonSpend provides settings.fadeNonSpend,
+        com.inbakumar.finance.app.ui.LocalShopPictures provides shopPictures,
     ) {
     ModalNavigationDrawer(
         drawerState = drawer,
@@ -743,7 +752,8 @@ private fun MainContent(
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Route.entries.filter { it.menuLabel != null }.forEach { r ->
+                // UI3: the comparison with the old app goes once Don says he has retired it.
+                Route.entries.filter { it.menuLabel != null && !(it == Route.COMPARE && settings.netOfRefunds) }.forEach { r ->
                     val badge = when (r) {
                         Route.REVIEW -> home.pendingDuplicates
                         Route.SMS -> sms.notUnderstood.size
@@ -827,6 +837,7 @@ private fun MainContent(
                             NavigationBarItem(
                                 selected = route == r,
                                 onClick = { goFromMenu(r) },
+                                modifier = Modifier.testTag("tab-" + r.name.lowercase()),
                                 icon = { Icon(tabIcon(r), contentDescription = null) },
                                 label = { Text(androidx.compose.ui.res.stringResource(label)) },
                             )
@@ -1017,6 +1028,8 @@ private fun MainContent(
                     onUndoEmailImport = vm::undoLastEmailImport,
                     onSalaryEarly = vm::setSalaryEarlyDays,
                     onTheme = vm::setTheme,
+                    onPalette = vm::setPalette,
+                    onDecoration = vm::setDecoration,
                     onFade = vm::setFadeNonSpend,
                     onNetOfRefunds = vm::setNetOfRefunds,
                     backup = backup,
@@ -1047,21 +1060,22 @@ private fun MainContent(
                     pastEntries = pastEntries,
                     suggest = vm::categorySuggestions,
                 ) }
-                Route.PLAN -> Column(m.fillMaxSize()) {
-                    PlanSwitch(planBills) { planBills = it }
-                    if (planBills) {
-                        BillsScreen(
-                            state = bills, zone = zone, hasTransactions = today.transactionCount > 0, onPaid = vm::markBillPaid,
-                            onUndoPaid = vm::undoBillPaid, onSave = vm::saveBill, onStop = vm::stopBill, onResume = vm::resumeBill,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        BudgetsScreen(
-                            state = budgets, hasTransactions = today.transactionCount > 0, onSuggest = vm::suggestBudgets,
-                            onSave = vm::setBudget, onRemove = vm::removeBudget, modifier = Modifier.weight(1f), onSetMonthly = vm::setMonthlyBudget,
-                        )
-                    }
-                }
+                // UI3 (0.17.0): the Insights tab gathers the analysis screens; budgets and bills open from it.
+                Route.PLAN -> MoreScreen(
+                    title = androidx.compose.ui.res.stringResource(R.string.tab_plan),
+                    tag = "insights",
+                    items = listOf(
+                        MoreItem("Summary", "This month, last month and both years", Icons.Rounded.Summarize, 0) { go(Route.SUMMARY) },
+                        MoreItem("Spending analysis", "Charts by category and month", Icons.Rounded.PieChart, 0) { go(Route.EXPENSES) },
+                        MoreItem("Money in", "Salary, refunds and cashback", Icons.Rounded.Savings, 0) { go(Route.MONEY_IN) },
+                        MoreItem("Budgets", "Monthly and category budgets", Icons.Rounded.AccountBalanceWallet, 0) { go(Route.BUDGETS) },
+                        MoreItem("Bills", "Due dates and reminders", Icons.Rounded.Event, home.billsDueSoon) { go(Route.BILLS) },
+                        MoreItem("Net worth", "What you own and owe, loans, insurance", Icons.Rounded.AccountBalance, 0) { go(Route.WEALTH) },
+                        MoreItem("Monthly report", "What went wrong this month", Icons.Rounded.Insights, 0) { go(Route.REPORT) },
+                        MoreItem("Subscriptions", null, Icons.Rounded.Autorenew, 0) { go(Route.SUBSCRIPTIONS) },
+                    ),
+                    modifier = m,
+                )
                 Route.CARDS -> Column(m.fillMaxSize()) {
                     Group {
                         GroupRow("Best card to use", "Open", subtitle = "Which card earns most where you pay", divider = false, onClick = { go(Route.BEST_CARD) })
@@ -1076,23 +1090,20 @@ private fun MainContent(
                         },
                     )
                 }
+                // UI3 (0.17.0): Profile holds settings, data care and help.
                 Route.MORE -> MoreScreen(
-                    items = listOf(
-                        MoreItem("Summary", "This month, last month and both years", Icons.Rounded.Summarize, 0) { go(Route.SUMMARY) },
-                        MoreItem("Expenses", "Charts by category", Icons.Rounded.PieChart, 0) { go(Route.EXPENSES) },
-                        MoreItem("Money in", "Salary, refunds and cashback", Icons.Rounded.Savings, 0) { go(Route.MONEY_IN) },
-                        MoreItem("Categories", "Counted in reports, Regular or Exceptional", Icons.Rounded.Category, 0) { go(Route.CATEGORIES) },
-                        MoreItem("Monthly report", "What went wrong this month", Icons.Rounded.Insights, 0) { go(Route.REPORT) },
-                        MoreItem("Subscriptions", null, Icons.Rounded.Autorenew, 0) { go(Route.SUBSCRIPTIONS) },
-                        MoreItem("Review duplicates", null, Icons.Rounded.ContentCopy, home.pendingDuplicates) { go(Route.REVIEW) },
-                        MoreItem("Compare with another app", "Each month in both apps", Icons.AutoMirrored.Rounded.CompareArrows, 0) { go(Route.COMPARE) },
-                        MoreItem("Bank SMS", null, Icons.Rounded.Sms, sms.notUnderstood.size) { go(Route.SMS) },
+                    title = androidx.compose.ui.res.stringResource(R.string.title_more),
+                    items = listOfNotNull(
+                        MoreItem("Settings", "Theme, lock, privacy, backup", Icons.Rounded.Settings, 0) { go(Route.SETTINGS) },
                         MoreItem("Data health", "Balances, quiet banks, job times", Icons.Rounded.HealthAndSafety, 0) { go(Route.DATA_HEALTH) },
-                        MoreItem("Net worth", "What you own and owe, loans, insurance", Icons.Rounded.AccountBalance, 0) { go(Route.WEALTH) },
+                        MoreItem("Bank SMS", null, Icons.Rounded.Sms, sms.notUnderstood.size) { go(Route.SMS) },
+                        MoreItem("Review duplicates", null, Icons.Rounded.ContentCopy, home.pendingDuplicates) { go(Route.REVIEW) },
                         MoreItem("Import backup", null, Icons.Rounded.FileOpen, 0) { go(Route.IMPORT) },
-                        MoreItem("Setup checklist", "${setupSteps.count { it.done }} of ${setupSteps.size} done", Icons.Rounded.TaskAlt, 0) { go(Route.SETUP) },
+                        if (settings.netOfRefunds) null
+                        else MoreItem("Compare with another app", "Each month in both apps", Icons.AutoMirrored.Rounded.CompareArrows, 0) { go(Route.COMPARE) },
+                        MoreItem("Categories", "Counted in reports, Regular or Exceptional", Icons.Rounded.Category, 0) { go(Route.CATEGORIES) },
                         MoreItem("My AI", if (myAi.on) myAi.app.label else "Off", Icons.Rounded.AutoAwesome, 0) { go(Route.MY_AI) },
-                        MoreItem("Settings", null, Icons.Rounded.Settings, 0) { go(Route.SETTINGS) },
+                        MoreItem("Setup checklist", "${setupSteps.count { it.done }} of ${setupSteps.size} done", Icons.Rounded.TaskAlt, 0) { go(Route.SETUP) },
                         MoreItem("Help", null, Icons.AutoMirrored.Rounded.HelpOutline, 0) { go(Route.HELP) },
                     ),
                     modifier = m,
@@ -1175,6 +1186,17 @@ private fun MainContent(
             regularity = transactions.regularity[t.id] ?: com.inbakumar.finance.core.classify.Regularity.from(t.regularityOwn),
             onRegularity = { r, wholeShop -> vm.setRegularity(t, r, wholeShop); openTransaction = null },
             onOwnPayee = { vm.markOwnPayee(t); openTransaction = null },
+            onShopPicture = {
+                pictureFor = com.inbakumar.finance.app.ui.shopTitle(t)
+                openTransaction = null
+                beforeLeaving()
+                pickShopPicture.launch(
+                    androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
+            },
+            onRemoveShopPicture = com.inbakumar.finance.app.ui.shopPictureKey(t)?.takeIf { it in shopPictures }?.let { key ->
+                { vm.removeShopPicture(key); openTransaction = null }
+            },
         )
     }
     // #104, #105: the full picker for one spend, with search, New and suggestions first.
@@ -1254,9 +1276,9 @@ private fun menuIcon(r: Route): ImageVector = when (r) {
     Route.ADD -> Icons.Rounded.Add
     Route.COMPARE -> Icons.AutoMirrored.Rounded.CompareArrows
     Route.SETUP -> Icons.Rounded.TaskAlt
-    Route.PLAN -> Icons.Rounded.Savings
+    Route.PLAN -> Icons.Rounded.Insights
     Route.CARDS -> Icons.Rounded.CreditCard
-    Route.MORE -> Icons.Rounded.MoreHoriz
+    Route.MORE -> Icons.Rounded.AccountCircle
     Route.SUMMARY -> Icons.Rounded.Summarize
     Route.MONEY_IN -> Icons.Rounded.Savings
     Route.MY_AI -> Icons.Rounded.AutoAwesome
@@ -1267,8 +1289,8 @@ private fun menuIcon(r: Route): ImageVector = when (r) {
 
 private fun tabIcon(r: Route): ImageVector = when (r) {
     Route.HOME -> Icons.Rounded.Home
-    Route.TRANSACTIONS -> Icons.Rounded.SwapVert
-    Route.PLAN -> Icons.Rounded.Savings
+    Route.TRANSACTIONS -> Icons.AutoMirrored.Rounded.ReceiptLong
+    Route.PLAN -> Icons.Rounded.Insights
     Route.CARDS -> Icons.Rounded.CreditCard
-    else -> Icons.Rounded.MoreHoriz
+    else -> Icons.Rounded.AccountCircle
 }

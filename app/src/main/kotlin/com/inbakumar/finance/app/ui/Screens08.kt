@@ -149,7 +149,7 @@ private fun CombinationChartBody(
     val regular = MaterialTheme.colorScheme.primary
     val exceptional = aagaaru.outflow
     val unclassified = MaterialTheme.colorScheme.outlineVariant
-    val budgetColor = Color(0xFF2F6FDB)
+    val budgetColor = aagaaru.info
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(fontSize = 10.sp, color = muted)

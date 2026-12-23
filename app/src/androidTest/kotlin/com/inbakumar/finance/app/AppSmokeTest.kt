@@ -83,7 +83,7 @@ class AppSmokeTest {
         waitFor("Nothing to review.")
         menu("Expenses")
         waitFor("No counted spends")
-        menu("Spends")
+        menu("Transactions")
         waitFor("No transactions this month.")
         menu("Categories")
         waitFor("Categories appear here")

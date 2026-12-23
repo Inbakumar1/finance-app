@@ -1,5 +1,7 @@
 package com.inbakumar.finance.app.ui
 
+import androidx.compose.ui.graphics.asImageBitmap
+
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -381,6 +383,10 @@ data class SettingsState(
     val allowScreenshots: Boolean = true,
     val hideAmounts: Boolean = false,
     val theme: String = AppSettings.THEME_SYSTEM,
+    /** One of the four colour themes. */
+    val palette: String = "emerald",
+    /** Tamil decoration: "subtle" or "minimal". */
+    val decoration: String = "subtle",
     val fadeNonSpend: Boolean = false,
     /** T16: month totals after refunds (off while the old app still runs). */
     val netOfRefunds: Boolean = false,
@@ -1187,6 +1193,31 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     /** #109: shop names Don gave himself, lower case. */
     val namesGiven: StateFlow<Set<String>> = _namesGiven.asStateFlow()
 
+    /** UI2 (0.17.0): Don's own shop pictures, by shop name in lower case. */
+    private val _shopPictures = MutableStateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap())
+    val shopPictures: StateFlow<Map<String, androidx.compose.ui.graphics.ImageBitmap>> = _shopPictures.asStateFlow()
+
+    fun loadShopPictures() {
+        viewModelScope.launch {
+            runCatching {
+                repository.shopPictures().mapNotNull { (k, b) ->
+                    android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size)?.let { k to it.asImageBitmap() }
+                }.toMap()
+            }.onSuccess { _shopPictures.value = it }
+                .onFailure { if (it is CancellationException) throw it; crashLog.record("Shop pictures not loaded", it) }
+        }
+    }
+
+    fun setShopPicture(shop: String, uri: android.net.Uri) = dataWork("Picture kept for $shop") {
+        repository.setShopPicture(shop, uri)
+        loadShopPictures()
+    }
+
+    fun removeShopPicture(shop: String) = dataWork("Picture removed for $shop") {
+        repository.removeShopPicture(shop)
+        loadShopPictures()
+    }
+
     fun loadHistory() {
         viewModelScope.launch { runCatching { _namesGiven.value = repository.namesGiven() } }
         viewModelScope.launch {
@@ -1549,6 +1580,8 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             allowScreenshots = appSettings.allowScreenshots,
             hideAmounts = appSettings.hideAmounts,
             theme = appSettings.theme,
+            palette = appSettings.palette,
+            decoration = appSettings.decoration,
             fadeNonSpend = appSettings.fadeNonSpend,
             netOfRefunds = appSettings.netOfRefunds,
             appLockOn = appSettings.appLockOn,
@@ -1622,13 +1655,23 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         _settings.value = _settings.value.copy(theme = theme)
     }
 
+    fun setPalette(palette: String) {
+        appSettings.palette = palette
+        _settings.value = _settings.value.copy(palette = palette)
+    }
+
+    fun setDecoration(decoration: String) {
+        appSettings.decoration = decoration
+        _settings.value = _settings.value.copy(decoration = decoration)
+    }
+
     /** T16: turned on once Don retires the old app; Home's spend and meter then count refunds off. */
     fun setNetOfRefunds(on: Boolean) {
         appSettings.netOfRefunds = on
         netOfRefunds.value = on
         _settings.value = _settings.value.copy(netOfRefunds = on)
         viewModelScope.launch {
-            runCatching { repository.logChange(com.inbakumar.finance.core.health.ChangeLog.YOU, if (on) "Totals now after refunds" else "Totals now before refunds") }
+            runCatching { repository.logChange(com.inbakumar.finance.core.health.ChangeLog.YOU, if (on) "Old app retired: totals after refunds, comparison hidden" else "Old app back in use: totals before refunds, comparison shown") }
         }
     }
 
@@ -1745,6 +1788,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                     appSettings.dbSetAsideMillis = 0
                     _settings.value = _settings.value.copy(backupWorking = false, restoreAsksPassword = false, backupMessage = "Restored $n transactions.")
                     checkBudgets()
+                    loadShopPictures()
                 }
                 .onFailure {
                     if (it is CancellationException) throw it

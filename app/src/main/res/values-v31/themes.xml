@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Android 12+ start-up screen: the gold mark on onyx, like the app icon. -->
+    <!-- Android 12+ start-up screen: the logo on its white tile over the ivory ground. -->
     <style name="Theme.Aagaaru" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/aagaaru_ground</item>
-        <item name="android:windowSplashScreenBackground">#FF0F1012</item>
+        <item name="android:windowSplashScreenBackground">#FFF8F4EA</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#FFFFFFFF</item>
     </style>
-    <color name="aagaaru_ground">#FFF6F3EC</color>
+    <color name="aagaaru_ground">#FFF8F4EA</color>
 </resources>
