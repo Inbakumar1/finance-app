@@ -109,6 +109,14 @@ class AppSettings(context: Context) {
         prefs.edit().putString("screen_time", keep.entries.joinToString(";") { "${it.key}=${it.value}" }).apply()
     }
 
+    /**
+     * T11 (0.16.0): how long the last cold starts took to their first screen, in milliseconds, newest
+     * last (up to 10). Measured on Don's phone; time only, nothing else.
+     */
+    var startups: List<Long>
+        get() = prefs.getString("startups", null).orEmpty().split(';').mapNotNull { it.toLongOrNull() }
+        set(value) { prefs.edit().putString("startups", value.takeLast(10).joinToString(";")).apply() }
+
     fun screenTime(): Map<java.time.LocalDate, Long> =
         prefs.getString("screen_time", null).orEmpty().split(';').mapNotNull { part ->
             val (d, s) = part.split('=').takeIf { it.size == 2 } ?: return@mapNotNull null
@@ -119,6 +127,14 @@ class AppSettings(context: Context) {
     var savingsTargetPercent: Int
         get() = prefs.getInt("savings_target", 30)
         set(value) { prefs.edit().putInt("savings_target", value.coerceIn(0, 90)).apply() }
+
+    /**
+     * T16 (0.16.0): month totals after refunds. Off by default: Don's 19 Dec rule keeps totals matching
+     * the old app while both run, and he turns this on once he retires it.
+     */
+    var netOfRefunds: Boolean
+        get() = prefs.getBoolean("net_of_refunds", false)
+        set(value) { prefs.edit().putBoolean("net_of_refunds", value).apply() }
 
     /** G14: below this savings rate the dashboard warns. */
     var savingsWarnPercent: Int

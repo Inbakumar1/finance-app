@@ -314,7 +314,7 @@ private fun ExpensesCard(state: HomeState, onViewCharts: () -> Unit, onExpensesM
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
                 Text(rupeesWhole(state.monthSpendPaise), style = MaterialTheme.typography.headlineMedium)
-                Text(monthName(state), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (state.netOfRefunds) monthName(state) + " · after refunds" else monthName(state), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             state.percentOfAverage?.let { pct ->
                 Column(horizontalAlignment = Alignment.End) {

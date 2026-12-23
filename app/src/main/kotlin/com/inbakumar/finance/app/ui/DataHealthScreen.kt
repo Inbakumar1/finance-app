@@ -103,6 +103,16 @@ fun DataHealthScreen(state: DataHealthState, zone: ZoneId, modifier: Modifier = 
                     GroupRow("Today", minutes(h.screenSecondsToday))
                     GroupRow("Last 7 days", minutes(h.screenSecondsWeek), divider = false)
                 }
+                SectionLabel("Start-up on this phone")
+                Group {
+                    val last = h.startupsMillis.lastOrNull()
+                    if (last == null) {
+                        GroupRow("Not measured yet", "Shows after the next fresh start", divider = false)
+                    } else {
+                        GroupRow("Last start", seconds(last))
+                        GroupRow("Slowest of the last ${h.startupsMillis.size}", seconds(h.startupsMillis.max()), divider = false)
+                    }
+                }
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -119,3 +129,6 @@ private fun minutes(seconds: Long): String = when {
     seconds < 60 -> "under a minute"
     else -> "${seconds / 60} min"
 }
+
+/** "1.4 s": a start-up time for Data health (T11). */
+private fun seconds(millis: Long): String = String.format(java.util.Locale.ENGLISH, "%.1f s", millis / 1000.0)

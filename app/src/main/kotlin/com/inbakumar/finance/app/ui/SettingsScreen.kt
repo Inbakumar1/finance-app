@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Opacity
+import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -162,6 +163,7 @@ fun SettingsScreen(
     onSalaryEarly: (Int) -> Unit = {},
     onTheme: (String) -> Unit = {},
     onFade: (Boolean) -> Unit = {},
+    onNetOfRefunds: (Boolean) -> Unit = {},
     backup: BackupActions = BackupActions(),
     onMonthStart: (Int) -> Unit = {},
     onAverage: (Int) -> Unit = {},
@@ -281,6 +283,11 @@ fun SettingsScreen(
                     Icons.Rounded.Opacity, MaterialTheme.colorScheme.onSurfaceVariant, "Fade out non expense or income",
                     "Dims transfers, card bill payments and other moves in lists, so spends and money in stand out.",
                     state.fadeNonSpend, onFade,
+                )
+                SwitchRow(
+                    Icons.Rounded.Savings, aagaaru.good, "Totals after refunds",
+                    "Takes refunds off the month's spend and money in. Leave off while you still compare with your old app, so the totals match it.",
+                    state.netOfRefunds, onNetOfRefunds,
                 )
             }
         }

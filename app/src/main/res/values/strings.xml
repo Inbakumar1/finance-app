@@ -66,6 +66,16 @@
     <string name="faq_screenshot_a">Screenshots are off to protect your figures. Turn them on in Settings, Privacy, Allow screenshots.</string>
     <string name="faq_pay_q">Can Aagaaru pay a bill?</string>
     <string name="faq_pay_a">No. Aagaaru only advises. It never pays or moves money.</string>
+    <string name="faq_worth_q">How is net worth worked out?</string>
+    <string name="faq_worth_a">Bank balances from your latest bank SMS, plus what you add on the Net worth screen (gold, deposits, PF, property), minus card dues and loans left. Gold is counted once, and the emergency fund shows how much of its cover is gold.</string>
+    <string name="faq_teach_q">A bank SMS was read wrongly. How do I fix it?</string>
+    <string name="faq_teach_a">Open Bank SMS, tap Teach me on the message and pick what it is: I spent it, Money came in, Bill due or Not money. Aagaaru remembers that wording for later SMS from the same bank.</string>
+    <string name="faq_compare_q">How do I check Aagaaru against my old app?</string>
+    <string name="faq_compare_a">In Compare, pick Compare with a file and choose the old app\'s backup. It only compares: nothing is added or deleted. Each entry is listed as in both, only in Aagaaru or only in the other app.</string>
+    <string name="faq_refunds_q">Why don\'t refunds come off my month\'s spend?</string>
+    <string name="faq_refunds_a">So your totals match the old app while both run. Refunds show on Home as their own line. Once you stop using the old app, turn on Settings > Totals after refunds.</string>
+    <string name="faq_health_q">How do I know nothing was missed?</string>
+    <string name="faq_health_a">Data health checks that each bank balance in SMS follows from the last one, flags banks that went quiet, and shows when each daily job last ran and every automatic change.</string>
     <string name="money_in_rule">Transfers between your own accounts and card bill payments aren\'t counted here. If an entry is your own money, tap it and set its type to Transfer; later money from the same sender is left out too.</string>
 
     <!-- Navigation (A15: these screens also come in Tamil) -->

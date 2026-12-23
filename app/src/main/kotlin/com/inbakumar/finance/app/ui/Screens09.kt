@@ -503,6 +503,11 @@ private val FAQS = listOf(
     Faq(R.string.faq_regular_q, R.string.faq_regular_a),
     Faq(R.string.faq_screenshot_q, R.string.faq_screenshot_a),
     Faq(R.string.faq_pay_q, R.string.faq_pay_a),
+    Faq(R.string.faq_worth_q, R.string.faq_worth_a),
+    Faq(R.string.faq_teach_q, R.string.faq_teach_a),
+    Faq(R.string.faq_compare_q, R.string.faq_compare_a),
+    Faq(R.string.faq_refunds_q, R.string.faq_refunds_a),
+    Faq(R.string.faq_health_q, R.string.faq_health_a),
 )
 
 /** Help (A10): short answers, the last problem report to copy, and a way to send feedback. */

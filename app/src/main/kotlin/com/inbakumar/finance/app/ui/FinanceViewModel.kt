@@ -177,6 +177,8 @@ data class HomeState(
     val periodLabel: String? = null,
     /** Refunds that came in this month, shown against spending on the Regular/Exceptional card. */
     val refundsPaise: Long = 0,
+    /** T16: the month's spend and money in are shown after refunds. */
+    val netOfRefunds: Boolean = false,
     /** This month in a few lines: budget, projection, top category, one-offs, last month (item 21). */
     val insights: List<com.inbakumar.finance.core.insights.InsightLine> = emptyList(),
     /** The month's biggest category, which its insight line opens (#89). */
@@ -380,6 +382,8 @@ data class SettingsState(
     val hideAmounts: Boolean = false,
     val theme: String = AppSettings.THEME_SYSTEM,
     val fadeNonSpend: Boolean = false,
+    /** T16: month totals after refunds (off while the old app still runs). */
+    val netOfRefunds: Boolean = false,
     val appLockOn: Boolean = true,
     val widgetShowsAmounts: Boolean = false,
     /** The on-phone welcome (#101) still waits to be shown. */
@@ -677,8 +681,14 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         val more: HomeMore,
         val monthly: List<com.inbakumar.finance.app.data.MonthlyBudgetEntity>,
         val classes: List<com.inbakumar.finance.app.data.ClassTotal>,
-        val refunds: Long,
+        val refunds: Refunds,
     )
+
+    /** This month's refunds and whether Don counts totals after them (T16). */
+    private data class Refunds(val paise: Long, val net: Boolean)
+
+    /** T16: off until Don retires the old app (his 19 Dec rule); Settings turns it on. */
+    private val netOfRefunds = MutableStateFlow(AppSettings(app).netOfRefunds)
 
     private data class HomeMore(
         val bills: List<BillEntity>,
@@ -714,8 +724,8 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     combine(
                         parts, more, db.budgets().monthlyChanges(), db.transactions().classTotals(SPEND_KINDS, from, to),
-                        db.transactions().moneyBetween(listOf("REFUND"), from, to),
-                    ) { p, m, monthly, classes, refunds -> HomeInputs(p, m, monthly, classes, refunds.totalPaise ?: 0) }
+                        combine(db.transactions().moneyBetween(listOf("REFUND"), from, to), netOfRefunds) { r, net -> Refunds(r.totalPaise ?: 0, net) },
+                    ) { p, m, monthly, classes, refunds -> HomeInputs(p, m, monthly, classes, refunds) }
                         .mapLatest { (p, m, monthly, classes, refunds) ->
                         val trend = if (p.count == 0) emptyList() else repository.monthlyTotals(month, trendFetch())
                         val byClass = classes.associate { it.regularity to it.totalPaise }
@@ -726,12 +736,20 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                             totalPaise = p.month.totalPaise ?: 0,
                             unclassifiedCount = classes.firstOrNull { it.regularity == REGULARITY_UNCLASSIFIED }?.count ?: 0,
                         )
-                        val base = homeState(month, p, m, trend).copy(
+                        val plain = homeState(month, p, m, trend)
+                        // T16: with totals after refunds on, a refund comes off the month's spend and is not
+                        // also counted as money in, so the meter and savings rate don't count it twice.
+                        val netted = if (refunds.net && refunds.paise > 0) plain.copy(
+                            monthSpendPaise = (plain.monthSpendPaise - refunds.paise).coerceAtLeast(0),
+                            moneyInPaise = (plain.moneyInPaise - refunds.paise).coerceAtLeast(0),
+                        ) else plain
+                        val base = netted.copy(
+                            netOfRefunds = refunds.net,
                             monthlyBudgetPaise = monthlyBudgetFor(monthly, month),
                             split = split,
                             health = healthIssues(p.count),
                             periodLabel = com.inbakumar.finance.core.period.FinMonth.rangeLabel(month, Period.startDay),
-                            refundsPaise = refunds,
+                            refundsPaise = refunds.paise,
                             weeks = runCatching { repository.weeklyInOut(from, minOf(to, System.currentTimeMillis())) }.getOrDefault(emptyList()),
                         )
                         val today = LocalDate.now(repository.zone)
@@ -1532,6 +1550,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             hideAmounts = appSettings.hideAmounts,
             theme = appSettings.theme,
             fadeNonSpend = appSettings.fadeNonSpend,
+            netOfRefunds = appSettings.netOfRefunds,
             appLockOn = appSettings.appLockOn,
             widgetShowsAmounts = appSettings.widgetShowsAmounts,
             welcomeDone = appSettings.welcomeDone,
@@ -1601,6 +1620,16 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     fun setTheme(theme: String) {
         appSettings.theme = theme
         _settings.value = _settings.value.copy(theme = theme)
+    }
+
+    /** T16: turned on once Don retires the old app; Home's spend and meter then count refunds off. */
+    fun setNetOfRefunds(on: Boolean) {
+        appSettings.netOfRefunds = on
+        netOfRefunds.value = on
+        _settings.value = _settings.value.copy(netOfRefunds = on)
+        viewModelScope.launch {
+            runCatching { repository.logChange(com.inbakumar.finance.core.health.ChangeLog.YOU, if (on) "Totals now after refunds" else "Totals now before refunds") }
+        }
     }
 
     fun setFadeNonSpend(fade: Boolean) {

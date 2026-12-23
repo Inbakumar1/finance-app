@@ -345,7 +345,15 @@ class MainActivity : FragmentActivity() {
         applyScreenshots(AppSettings(this).allowScreenshots)
         enableEdgeToEdge()
         val zone = (application as FinanceApp).repository.zone
+        val coldStart = savedInstanceState == null && !startMeasured
         setContent {
+            // T11: time from the process start to the first frame drawn, on a cold start only.
+            if (coldStart) LaunchedEffect(Unit) {
+                androidx.compose.runtime.withFrameNanos { }
+                startMeasured = true
+                val took = android.os.SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis()
+                if (took in 1..60_000) runCatching { AppSettings(this@MainActivity).let { it.startups = it.startups + took } }
+            }
             val settingsState by vm.settings.collectAsStateWithLifecycle()
             LaunchedEffect(settingsState.allowScreenshots) { applyScreenshots(settingsState.allowScreenshots) }
             FinanceTheme(settingsState.theme) {
@@ -399,6 +407,11 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+    }
+
+    companion object {
+        /** T11: the start-up time is taken once per process, not again after a rotation or a new window. */
+        @Volatile private var startMeasured = false
     }
 
     /** F26: when Aagaaru came on screen, to add up the time it takes (time only, nothing else). */
@@ -1005,6 +1018,7 @@ private fun MainContent(
                     onSalaryEarly = vm::setSalaryEarlyDays,
                     onTheme = vm::setTheme,
                     onFade = vm::setFadeNonSpend,
+                    onNetOfRefunds = vm::setNetOfRefunds,
                     backup = backup,
                     onMonthStart = vm::setMonthStartDay,
                     onAverage = vm::setAverageMonths,

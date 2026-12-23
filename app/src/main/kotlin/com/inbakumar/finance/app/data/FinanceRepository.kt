@@ -1523,6 +1523,7 @@ class FinanceRepository(
             screenSecondsToday = screen[today] ?: 0L,
             screenSecondsWeek = screen.filterKeys { it > today.minusDays(7) }.values.sum(),
             changes = recentChanges(),
+            startupsMillis = settings.startups,
         )
     }
 
@@ -2213,6 +2214,8 @@ data class DataHealth(
     val screenSecondsWeek: Long,
     /** The newest changes to entries, newest first (T13). */
     val changes: List<com.inbakumar.finance.core.health.ChangeLog.Entry> = emptyList(),
+    /** T11: the last cold starts to the first screen, in milliseconds, newest last. */
+    val startupsMillis: List<Long> = emptyList(),
 )
 
 /** A stretch where one account's bank balance moved differently from Aagaaru's entries (T25). */
