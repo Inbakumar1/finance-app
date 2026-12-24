@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.inbakumar.finance.core.classify.RegularitySplit
 import java.time.ZoneId
 
@@ -182,10 +183,13 @@ fun DailyKuralCard(zone: ZoneId) {
                 Text("Thirukkural", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 Text("Kural ${k.number}", style = MaterialTheme.typography.labelMedium, color = aagaaru.gold)
             }
-            Text(
-                k.line1 + "\n" + k.line2,
-                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = NotoTamil, fontFeatureSettings = null, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-            )
+            // P1 (Don, 24 Dec): the two kural lines stay two lines, in body size, shrinking a little to fit.
+            val tamil = MaterialTheme.typography.bodyMedium.copy(fontFamily = NotoTamil, fontFeatureSettings = null)
+            Column(Modifier.semantics(mergeDescendants = true) {}) {
+                OneLineText(k.line1, tamil, Modifier.fillMaxWidth(), minSize = 11.sp)
+                OneLineText(k.line2, tamil, Modifier.fillMaxWidth(), minSize = 11.sp)
+            }
+            Spacer(Modifier.height(2.dp))
             Text(k.english, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

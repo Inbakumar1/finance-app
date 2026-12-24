@@ -147,3 +147,39 @@ private val longDate = DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a", Locale.
 
 fun shortDate(millis: Long, zone: ZoneId): String = shortDate.format(Instant.ofEpochMilli(millis).atZone(zone))
 fun longDate(millis: Long, zone: ZoneId): String = longDate.format(Instant.ofEpochMilli(millis).atZone(zone))
+
+/**
+ * P1 (0.19.0): text kept on one line, shrinking in small steps (never below [minSize]) until it fits
+ * the width it is given, so a long word such as "Transactions" or a kural line never breaks in two.
+ */
+@Composable
+fun OneLineText(
+    text: String,
+    style: androidx.compose.ui.text.TextStyle,
+    modifier: Modifier = Modifier,
+    color: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
+    minSize: androidx.compose.ui.unit.TextUnit = 10.sp,
+    textAlign: androidx.compose.ui.text.style.TextAlign? = null,
+) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val maxPx = constraints.maxWidth
+        val base = if (style.fontSize.isSp) style.fontSize else 14.sp
+        val fitted = androidx.compose.runtime.remember(text, style, maxPx) {
+            var size = base
+            if (maxPx != androidx.compose.ui.unit.Constraints.Infinity) {
+                while (size.value > minSize.value &&
+                    measurer.measure(text, style.copy(fontSize = size), maxLines = 1, softWrap = false).size.width > maxPx
+                ) {
+                    size = (size.value - 0.5f).sp
+                }
+            }
+            size
+        }
+        Text(
+            text, style = style.copy(fontSize = fitted, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified),
+            color = color, maxLines = 1, softWrap = false,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = textAlign,
+        )
+    }
+}

@@ -119,6 +119,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -853,7 +854,13 @@ private fun MainContent(
                                 onClick = { goFromMenu(r) },
                                 modifier = Modifier.testTag("tab-" + r.name.lowercase()),
                                 icon = { Icon(tabIcon(r), contentDescription = null) },
-                                label = { Text(androidx.compose.ui.res.stringResource(label)) },
+                                // P1 (Don, 24 Dec): one line, shrinking a little to fit, so "Transactions" never breaks.
+                                label = {
+                                    com.inbakumar.finance.app.ui.OneLineText(
+                                        androidx.compose.ui.res.stringResource(label), MaterialTheme.typography.labelMedium,
+                                        minSize = 9.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    )
+                                },
                             )
                         }
                     }
