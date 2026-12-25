@@ -580,11 +580,15 @@ private fun MainContent(
     // #113: opens the SMS app with the bank's balance request typed in; Don presses Send himself.
     val checkBalance: (String, String) -> Unit = { to, text ->
         runCatching {
-            context.startActivity(
+            // P1 (1.1): "tel:" opens the dialer with the bank's missed-call number; Don presses Call. The app never calls.
+            val intent = if (to.startsWith("tel:")) {
+                android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + android.net.Uri.encode(to.removePrefix("tel:"))))
+            } else {
                 android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + android.net.Uri.encode(to)))
-                    .putExtra("sms_body", text),
-            )
-        }.onFailure { vm.notice("No SMS app could open the balance request.") }
+                    .putExtra("sms_body", text)
+            }
+            context.startActivity(intent)
+        }.onFailure { vm.notice("No phone or SMS app could open the balance request.") }
     }
 
     // X1: setting data aside or bringing it back restarts Aagaaru in a fresh process.
@@ -1217,6 +1221,7 @@ private fun MainContent(
         var likelyPurchase by remember(t.id) { mutableStateOf<com.inbakumar.finance.app.data.TransactionEntity?>(null) }
         LaunchedEffect(t.id) { likelyPurchase = vm.likelyPurchaseFor(t) }
         val suggestions = remember(t.id, pastEntries) { vm.categorySuggestions(t.merchant, t.amountPaise, t.timeMillis) }
+        var picked by remember(t.id) { mutableStateOf<com.inbakumar.finance.core.classify.Regularity?>(null) }
         TransactionSheet(
             t = t,
             zone = zone,
@@ -1228,8 +1233,12 @@ private fun MainContent(
             onDelete = { vm.deleteSpend(t.id); openTransaction = null },
             onDismiss = { openTransaction = null },
             onEdit = { editingTransaction = t; openTransaction = null },
-            regularity = transactions.regularity[t.id] ?: com.inbakumar.finance.core.classify.Regularity.from(t.regularityOwn),
-            onRegularity = { r, wholeShop -> vm.setRegularity(t, r, wholeShop); openTransaction = null },
+            // 1.1 (P10): the sheet stays open after a pick and shows it at once; Don closes it himself.
+            regularity = picked ?: transactions.regularity[t.id] ?: com.inbakumar.finance.core.classify.Regularity.from(t.regularityOwn),
+            onRegularity = { r, wholeShop ->
+                vm.setRegularity(t, r, wholeShop)
+                picked = r ?: com.inbakumar.finance.core.classify.Regularity.UNCLASSIFIED
+            },
             onOwnPayee = { vm.markOwnPayee(t); openTransaction = null },
             onShopPicture = {
                 pictureFor = com.inbakumar.finance.app.ui.shopTitle(t)

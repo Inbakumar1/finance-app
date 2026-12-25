@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.sp
 
 import androidx.compose.ui.semantics.semantics
 
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import com.inbakumar.finance.app.R
 import androidx.compose.ui.res.stringResource
@@ -96,11 +97,14 @@ fun shownMonth(month: YearMonth): YearMonth =
 /** Money in (income, refund, cashback) shows with a plus; transfers and card payments in grey. */
 @Composable
 private fun amountText(t: TransactionEntity): Pair<String, Color> = when {
-    t.kind in SPEND_KINDS -> rupees(t.amountPaise) to MaterialTheme.colorScheme.onSurface
+    t.kind in SPEND_KINDS -> listAmount(t.amountPaise) to MaterialTheme.colorScheme.onSurface
     // #122: money in always shows as a plus, even if an older backup saved it with a minus sign.
-    t.kind in setOf("INCOME", "REFUND", "CASHBACK", "WALLET_IN") -> "+" + rupees(kotlin.math.abs(t.amountPaise)) to aagaaru.good
-    else -> rupees(t.amountPaise) to MaterialTheme.colorScheme.onSurfaceVariant
+    t.kind in setOf("INCOME", "REFUND", "CASHBACK", "WALLET_IN") -> "+" + listAmount(kotlin.math.abs(t.amountPaise)) to aagaaru.good
+    else -> listAmount(t.amountPaise) to MaterialTheme.colorScheme.onSurfaceVariant
 }
+
+/** V3 (1.1): lists show paise only when there are some: ₹450, but ₹449.50. The sheet keeps the exact figure. */
+private fun listAmount(paise: Long): String = rupees(paise).removeSuffix(".00")
 
 private fun accountText(t: TransactionEntity): String =
     listOfNotNull(t.bank?.trim()?.ifEmpty { null }, t.accountLast4?.let { "••$it" }).joinToString(" ")
@@ -344,7 +348,19 @@ fun TransactionsScreen(
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SummaryTile("Spent", rupeesWhole(state.spendPaise), aagaaru.outflow, Modifier.weight(1f))
                 SummaryTile("Money in", rupeesWhole(state.moneyInPaise), aagaaru.good, Modifier.weight(1f))
-                SummaryTile("Count", state.rows.size.toString(), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                // V9 (1.1): the count is already in the line above; this tile says whether spending is up or down.
+                val last = state.lastMonthSpendPaise
+                if (last != null && last > 0) {
+                    val diff = state.spendPaise - last
+                    SummaryTile(
+                        "vs last month",
+                        (if (diff > 0) "+" else if (diff < 0) "−" else "") + rupeesWhole(kotlin.math.abs(diff)),
+                        if (diff > 0) aagaaru.warn else aagaaru.good,
+                        Modifier.weight(1f),
+                    )
+                } else {
+                    SummaryTile("Count", state.rows.size.toString(), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                }
             }
         }
         if (!state.loading && state.rows.isEmpty()) {
@@ -420,7 +436,10 @@ fun TransactionSheet(
 ) {
     val current = categoryName(t.category)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             Text(shopTitle(t), style = MaterialTheme.typography.titleMedium)
             if (namedByYou) {
                 Text(
@@ -442,24 +461,36 @@ fun TransactionSheet(
                     style = MaterialTheme.typography.bodySmall, color = aagaaru.good,
                 )
             }
-            TextButton(onClick = onEdit, modifier = Modifier.padding(top = 4.dp)) { Text("Edit amount, shop, date or type") }
-            if (onShopPicture != null && shopPictureKey(t) != null) {
-                androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-                    ShopBadge(t, 32.dp)
-                    TextButton(onClick = onShopPicture) {
-                        Text(if (onRemoveShopPicture != null) "Change shop picture" else "Add your own picture for this shop")
-                    }
-                    if (onRemoveShopPicture != null) TextButton(onClick = onRemoveShopPicture) { Text("Remove") }
-                }
-            }
-            if (onRegularity != null && t.kind in SPEND_KINDS) {
-                RegularityPicker(regularity, hasShop = !t.merchant.isNullOrBlank(), onPick = onRegularity)
-            }
-            if (onOwnPayee != null && t.kind in SPEND_KINDS && !t.merchant.isNullOrBlank()) {
-                TextButton(onClick = onOwnPayee) { Text("This is my own or family account: count as a transfer") }
-            }
             Text("Category", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
-            if (onMoreCategories != null) {
+            // 1.1 (P11): search right here, so a category is one type and one tap away.
+            var query by remember(t.id) { mutableStateOf("") }
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it.take(30) },
+                placeholder = { Text("Search categories") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            val q = query.trim()
+            if (q.isNotEmpty()) {
+                val found = categories.filter { it.contains(q, ignoreCase = true) }
+                    .sortedBy { if (it.startsWith(q, ignoreCase = true)) 0 else 1 }.take(8)
+                found.forEach { c ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onCategory(c) }.heightIn(min = Space.minTouch).padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CategoryBadge(c, 30.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(c, modifier = Modifier.weight(1f))
+                        if (c == current) Icon(Icons.Rounded.Check, contentDescription = "Current category", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                if (found.none { it.equals(q, ignoreCase = true) }) {
+                    TextButton(onClick = { onCategory(q) }, modifier = Modifier.heightIn(min = Space.minTouch)) { Text("Add \"$q\" as a new category") }
+                }
+            } else if (onMoreCategories != null) {
                 // The current category, the best suggestions with their reasons, then the full picker.
                 val shown = (listOf(current to null as String?) + suggestions.filter { it.category != current }.take(3).map { it.category to it.reason })
                 shown.forEach { (c, reason) ->
@@ -479,7 +510,7 @@ fun TransactionSheet(
                     }
                 }
                 TextButton(onClick = onMoreCategories, modifier = Modifier.heightIn(min = Space.minTouch)) {
-                    Text("Search all categories or add one")
+                    Text("See all categories")
                 }
             } else LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
                 items((listOf(current) + categories.filter { it != current }).distinct()) { c ->
@@ -493,6 +524,24 @@ fun TransactionSheet(
                         if (c == current) Icon(Icons.Rounded.Check, contentDescription = "Current category", tint = MaterialTheme.colorScheme.primary)
                     }
                 }
+            }
+            if (onRegularity != null && t.kind in SPEND_KINDS) {
+                RegularityPicker(regularity, hasShop = !t.merchant.isNullOrBlank(), onPick = onRegularity)
+            }
+            TextButton(onClick = onEdit, modifier = Modifier.padding(top = 4.dp)) { Text("Edit amount, shop, date or type") }
+            if (onShopPicture != null && shopPictureKey(t) != null) {
+                androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                    ShopBadge(t, 32.dp)
+                    TextButton(onClick = onShopPicture) {
+                        Text(if (onRemoveShopPicture != null) "Change shop picture" else "Add your own picture for this shop")
+                    }
+                    if (onRemoveShopPicture != null) TextButton(onClick = onRemoveShopPicture) { Text("Remove") }
+                }
+            }
+            if (onOwnPayee != null && t.kind in SPEND_KINDS && !t.merchant.isNullOrBlank()) {
+                // 1.1 (P11): kept low, so it isn't tapped by mistake while picking a category.
+                HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                TextButton(onClick = onOwnPayee) { Text("This is my own or family account: count as a transfer") }
             }
             if (t.origin != ORIGIN_MANUAL) {
                 Text(

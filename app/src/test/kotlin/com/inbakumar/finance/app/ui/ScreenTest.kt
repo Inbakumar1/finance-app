@@ -210,7 +210,7 @@ class ScreenTest {
         compose.setContent {
             FinanceTheme { BillsScreen(BillsState(SampleData.bills), zone, true, { paid = it }, {}, { _, _, _, _, _ -> }, {}, {}) }
         }
-        compose.onAllNodesWithText("Paid")[0].performClick()
+        compose.onAllNodesWithText("Mark paid")[0].performClick()
         assertEquals(1L, paid)
     }
 

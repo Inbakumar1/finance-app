@@ -207,8 +207,13 @@ fun RegularityPicker(current: Regularity?, hasShop: Boolean, onPick: (Regularity
         if (current != null && current != Regularity.UNCLASSIFIED) TextButton(onClick = { onPick(null, false) }) { Text("Clear") }
     }
     if (hasShop) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = Space.minTouch).clickable { wholeShop = !wholeShop }) {
-            Switch(checked = wholeShop, onCheckedChange = { wholeShop = it })
+        // 1.1 (P10): turning this on after a pick applies that pick to every spend at the shop.
+        val toggle = { on: Boolean ->
+            wholeShop = on
+            if (on && (current == Regularity.REGULAR || current == Regularity.EXCEPTIONAL)) onPick(current, true)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = Space.minTouch).clickable { toggle(!wholeShop) }) {
+            Switch(checked = wholeShop, onCheckedChange = { toggle(it) })
             Spacer(Modifier.width(8.dp))
             Text("For every spend at this shop", style = MaterialTheme.typography.bodyMedium)
         }

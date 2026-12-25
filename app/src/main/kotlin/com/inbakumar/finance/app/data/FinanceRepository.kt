@@ -1487,9 +1487,10 @@ class FinanceRepository(
         val bills = database.bills().allNow().oneEach().filter { it.active }
         val cardDues = bills.filter { it.billType.uppercase().contains("CARD") && it.nextDueEpochDay >= today.toEpochDay() - 60 }
             .mapNotNull { b -> b.amountPaise?.let { (it - (paidSoFar.value[b.id] ?: 0L)).coerceAtLeast(0) } }
+        val gold = runCatching { goldRates() }.getOrNull()
         val net = com.inbakumar.finance.core.wealth.NetWorth.of(
             bankBalances = balances.filter { it.balancePaise != null && it.availableLimitPaise == null }.mapNotNull { it.balancePaise },
-            cardDues = cardDues, wealth = w, today = today,
+            cardDues = cardDues, wealth = w, today = today, gold = gold,
         )
         val month = thisMonth()
         val totals = monthlyTotals(month.minusMonths(1), 3)
@@ -1519,7 +1520,37 @@ class FinanceRepository(
                     .mapNotNull { it.limitPaise }.takeIf { it.isNotEmpty() }?.sum()
             }.getOrNull(),
             netWorthLastMonthPaise = runCatching { netWorthMonths(month, net.totalPaise) }.getOrNull(),
+            goldRates = gold,
+            netWorthDays = runCatching { netWorthDays(today.toEpochDay(), net.totalPaise) }.getOrDefault(emptyList()),
         )
+    }
+
+    // ---- P2, P3 (1.1): the day's gold rates, and one net worth figure a day for the trend ----
+
+    private val goldRatesFile get() = java.io.File(context.filesDir, GOLD_RATES_FILE)
+    private val netWorthDaysFile get() = java.io.File(context.filesDir, NET_WORTH_DAYS_FILE)
+
+    /** The newest gold rates the morning file gave, or null before the first. */
+    fun goldRates(): com.inbakumar.finance.core.wealth.GoldRates? =
+        SealedText.read(goldRatesFile)?.let { com.inbakumar.finance.core.wealth.GoldRates.fromJson(it) }
+
+    private fun keepGoldRates(r: com.inbakumar.finance.core.wealth.GoldRates) {
+        val old = goldRates()
+        if (old != null && old.epochDay >= r.epochDay) return
+        SealedText.write(goldRatesFile, com.inbakumar.finance.core.wealth.GoldRates.toJson(r))
+    }
+
+    /** Keeps today's net worth (the last 120 days) and returns the days kept, oldest first. */
+    private fun netWorthDays(today: Long, totalPaise: Long): List<Pair<Long, Long>> {
+        val text = SealedText.read(netWorthDaysFile)
+        val o = if (text == null) org.json.JSONObject() else org.json.JSONObject(text)
+        val key = today.toString()
+        if (!o.has(key) || o.getLong(key) != totalPaise) {
+            o.put(key, totalPaise)
+            o.keys().asSequence().toList().filter { (it.toLongOrNull() ?: 0) < today - NET_WORTH_DAYS_KEPT }.forEach { o.remove(it) }
+            SealedText.write(netWorthDaysFile, o.toString())
+        }
+        return o.keys().asSequence().mapNotNull { k -> k.toLongOrNull()?.let { it to o.getLong(k) } }.sortedBy { it.first }.toList()
     }
 
     /**
@@ -2171,6 +2202,8 @@ class FinanceRepository(
     private suspend fun readIlakyaEmails(tree: Uri, nowMillis: Long): IlakyaShareResult {
         val (found, text) = SharedFolder.readFound(context, tree, EMAIL_FILE) ?: return IlakyaShareResult(0, 0)
         val file = IlakyaFiles.parseInbox(text, nowMillis)
+        // P2 (1.1): the day's gold rates ride in the same file; the newest are kept on the phone.
+        file.goldRates?.let { runCatching { keepGoldRates(it) } }
         val database = database()
         val allIds = file.emails.map { it.id } + file.refunds.map { REFUND_ID + it.id } + file.bills.map { BILL_ID + it.id }
         val seen = allIds.chunked(500).flatMap { database.emails().seen(it) }.toSet()
@@ -2408,6 +2441,10 @@ data class Dashboard(
     val cardLimitPaise: Long? = null,
     /** UI1 (0.18.0): net worth kept for last month, or null until there is one. */
     val netWorthLastMonthPaise: Long? = null,
+    /** P2 (1.1): the gold rates used, with their date; null before the morning file gives any. */
+    val goldRates: com.inbakumar.finance.core.wealth.GoldRates? = null,
+    /** P3 (1.1): net worth on each day the app was opened (epoch day to paise), oldest first. */
+    val netWorthDays: List<Pair<Long, Long>> = emptyList(),
 )
 
 /** What Data health shows (F26). Times are null when the job never ran. */
@@ -2462,6 +2499,7 @@ internal const val NET_WORTH_MONTHS_FILE = "net-worth-months.json"
 internal const val AUTO_KINDS_FILE = "auto-kinds.json"
 /** 1.1: the day's gold rates from the morning file. */
 internal const val GOLD_RATES_FILE = "gold-rates.json"
+private const val NET_WORTH_DAYS_KEPT = 120L
 /** 1.1: one net worth figure a day, for the trend line. */
 internal const val NET_WORTH_DAYS_FILE = "net-worth-days.json"
 /** 0.18.0: how many questions the inbox holds at once. */

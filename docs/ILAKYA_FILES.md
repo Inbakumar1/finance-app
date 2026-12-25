@@ -56,9 +56,20 @@ once an hour) and on Share now. Each `id` is used once. Only `id`, `time` and `a
   ],
   "bills": [
     { "id": "gmail-message-id", "name": "Card bill", "bank": "Bank name", "amount": 5000.0, "due": "2026-12-25" }
-  ]
+  ],
+  "goldRates": {
+    "date": "2026-12-25", "source": "Name of the public rate page",
+    "perGram24k": 7800.0, "perGram22k": 7150.0, "perGram18k": 5850.0
+  }
 }
 ```
+
+- `goldRates` (from 1.1.0, optional): the day's gold rate per gram in rupees, read by the morning task
+  from a public rate page. `date` and `perGram24k` are required; 22K and 18K follow from 24K by purity
+  when missing. A 24K rate under ₹1,000 or over ₹10,00,000 a gram, or an unreadable date, is skipped.
+  Aagaaru keeps the newest rates on the phone and values gold Don entered by grams and karat with them;
+  a rate more than 3 days old is shown with its date. The task adds only this block: no new file, and
+  the Gmail rules for the file stay as they are. (The figures above are made up.)
 
 - `refunds` become money in as refunds, or turn a matching credit (same amount, within 3 days)
   into a refund. `bills` become bill reminders, updated by name. Both are read from 0.10.0.

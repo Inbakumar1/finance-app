@@ -120,6 +120,27 @@ fun BillsScreen(
                 }
             }
         } else {
+            // P4 (1.1): the next 30 days on one line, red dots for what is due within 3 days.
+            val next30 = active.filter { LocalDate.ofEpochDay(it.nextDueEpochDay) <= today.plusDays(30) }
+            if (next30.isNotEmpty()) {
+                item {
+                    Group {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val sum = next30.sumOf { it.amountPaise ?: 0 }
+                            ChartHeadline(
+                                "${next30.size} bill" + (if (next30.size > 1) "s" else "") + " in the next 30 days" +
+                                    (if (sum > 0) ", about ${rupeesWhole(sum)}" else ""),
+                            )
+                            TimelineStrip(
+                                next30.map {
+                                    val d = ChronoUnit.DAYS.between(today, LocalDate.ofEpochDay(it.nextDueEpochDay)).toInt().coerceAtLeast(0)
+                                    TimelineMark(d, it.name, urgent = d <= 3)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
             item { SectionLabel(stringResource(R.string.label_coming_up)) }
             item {
                 Group {

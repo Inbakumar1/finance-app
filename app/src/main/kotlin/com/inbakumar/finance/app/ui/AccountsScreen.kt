@@ -136,7 +136,7 @@ fun AccountsScreen(
         item {
             Text(
                 "Balances, card limits and dues come from your bank SMS, each with its date. Figures more than 3 days old are marked. " +
-                    "Check balance opens your SMS app with the bank's balance request typed in; you press Send, and the reply is read here.",
+                    "Check balance opens your phone app with your bank's balance number (from the bank's own website), or your SMS app if you typed a number. Call from the phone number the bank has; the balance SMS that comes back is read here.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 32.dp),
@@ -177,11 +177,17 @@ private fun AccountRow(
                 Text(line.name, maxLines = 1)
                 Text(line.kind.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            line.summary?.let { Text(rupeesWhole(it.monthSpendPaise), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            // V8 (1.1): the main number is what is there (balance, or a card's available credit), not
+            // what was spent; spending gets its own labelled line below.
+            val main = line.last4?.let { state.balances[it] }?.let { if (line.kind == AccountKind.CARD) it.availableLimitPaise else it.balancePaise }
+            main?.let { Text(rupeesWhole(it), style = MaterialTheme.typography.titleSmall) }
         }
         Column(Modifier.padding(start = 48.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             line.summary?.let { s ->
-                ShareBar(s.monthSpendPaise.toFloat() / top, bankColor(line.bank).copy(alpha = 0.7f))
+                if (s.monthSpendPaise > 0) {
+                    Fact("Spent this month " + rupeesWhole(s.monthSpendPaise), muted = true)
+                    ShareBar(s.monthSpendPaise.toFloat() / top, bankColor(line.bank).copy(alpha = 0.7f))
+                }
             }
             val b = line.last4?.let { state.balances[it] }
             when (line.kind) {
@@ -213,8 +219,14 @@ private fun AccountRow(
             line.summary?.let { s -> Fact("${s.count} transactions · last ${shortDate(s.lastMillis, zone)}", muted = true) }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 val to = line.mine?.balanceSmsTo
+                // P1 (1.1): the bank's own balance line when Don typed none; a missed call opens the dialer.
+                val known = if (line.kind == AccountKind.SAVINGS || line.kind == AccountKind.CURRENT) {
+                    com.inbakumar.finance.core.accounts.BalanceLines.forBank(line.bank)
+                } else null
                 if (!to.isNullOrBlank()) {
                     TextButton(onClick = { onCheckBalance(to, line.mine?.balanceSmsText.orEmpty()) }) { Text("Check balance") }
+                } else if (known != null) {
+                    TextButton(onClick = { onCheckBalance("tel:" + known.missedCall, "") }) { Text("Check balance") }
                 }
                 TextButton(onClick = onEdit) { Text(if (line.mine == null) "Set up" else "Edit") }
                 line.last4?.let { l4 -> TextButton(onClick = { onOpenAccount(l4) }) { Text("Spends") } }

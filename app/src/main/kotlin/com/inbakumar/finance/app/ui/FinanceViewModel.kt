@@ -263,6 +263,8 @@ data class TransactionsState(
     val countedSpendIds: Set<Long> = emptySet(),
     /** UI2 (0.18.0): salary, refunds and cashback among the listed rows; transfers and card bills stay out. */
     val moneyInPaise: Long = 0,
+    /** V9 (1.1): last month's spends up to the same day; null when searching or for a quick range. */
+    val lastMonthSpendPaise: Long? = null,
 )
 
 /**
@@ -1024,7 +1026,15 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                     range != null -> db.transactions().listBetween(range.first, range.second)
                     else -> monthBounds(month).let { (from, to) -> db.transactions().listBetween(from, to) }
                 }
-                combine(rows, db.categories().all(), db.rules().classRules()) { all, categories, shopRules ->
+                // V9 (1.1): last month's spends to the same day, so "vs last month" compares like with like.
+                val before = if (!searching && range == null) {
+                    val (from, to) = monthBounds(month)
+                    val (pFrom, pTo) = monthBounds(month.minusMonths(1))
+                    val now = System.currentTimeMillis()
+                    val cut = if (now in from until to) minOf(pTo, pFrom + (now - from)) else pTo
+                    db.transactions().spendBetween(SPEND_KINDS, pFrom, cut).map { it.totalPaise }
+                } else flowOf(null)
+                combine(rows, db.categories().all(), db.rules().classRules(), before) { all, categories, shopRules, lastMonth ->
                     val uncounted = categories.filter { !it.counted }.map { it.name }.toSet()
                     val categoryClass = categories.mapNotNull { c -> Regularity.from(c.regularity)?.let { c.name to it } }.toMap()
                     val shopClass = shopRules.mapNotNull { r -> Regularity.from(r.regularity)?.let { r.merchantKey to it } }.toMap()
@@ -1050,6 +1060,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                             )
                         },
                         hitLimit = searching && all.size >= SEARCH_LIMIT,
+                        lastMonthSpendPaise = lastMonth,
                     )
                 }
             }

@@ -10,7 +10,8 @@ set -u
 cd "$(git rev-parse --show-toplevel)"
 if [ $# -gt 0 ]; then files=("$@"); else mapfile -t files < <(git ls-files); fi
 # Banks' public help and SMS numbers, printed on their own messages and websites.
-allowed_numbers='7308080808|9215676766|9876543210|9999999999'
+# 1.1.0: 9594612612 and 9223766666 are banks' public balance numbers (see core BalanceLines), not personal numbers.
+allowed_numbers='7308080808|9215676766|9876543210|9999999999|9594612612|9223766666'
 fail=0
 report() { echo "PRIVACY_CHECK: $1"; fail=1; }
 for f in "${files[@]}"; do

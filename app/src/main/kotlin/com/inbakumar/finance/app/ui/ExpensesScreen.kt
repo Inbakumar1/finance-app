@@ -87,6 +87,26 @@ fun ExpensesScreen(
             item {
                 Group { CombinationChart(state.splits, state.averagePaise, state.month, onMonth, Modifier.padding(8.dp), onOpenMonth = onOpenMonth) }
             }
+            // P6 (1.1): the ribbon: Regular as the steady base, Exceptional on top, so a one-off month stands out.
+            val ribbon = state.splits.takeLast(12)
+            if (ribbon.size >= 3) {
+                item {
+                    Group {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val avgEx = ribbon.dropLast(1).map { it.exceptionalPaise }.average().toLong()
+                            val now = ribbon.last()
+                            ChartHeadline(
+                                when {
+                                    now.exceptionalPaise > avgEx * 3 / 2 && now.exceptionalPaise > 0 ->
+                                        "One-off spends are high this month: ${rupeesWhole(now.exceptionalPaise)} against ${rupeesWhole(avgEx)} usual"
+                                    else -> "Regular ${rupeesWhole(now.regularPaise)} and one-off ${rupeesWhole(now.exceptionalPaise)} this month"
+                                },
+                            )
+                            RibbonChart(ribbon.map { RibbonMonth(monthYearShort(it.month), it.regularPaise, it.exceptionalPaise) })
+                        }
+                    }
+                }
+            }
         } else if (state.trend.isNotEmpty()) {
             item { SectionLabel(stringResource(R.string.label_monthly_expenses)) }
             item {

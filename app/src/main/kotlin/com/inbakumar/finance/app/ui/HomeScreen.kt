@@ -136,18 +136,16 @@ fun HomeScreen(
                 )
                 val waiting = questions.size + state.pendingDuplicates + smsNotUnderstood + state.billsDueSoon + (if (stale) 1 else 0)
                 if (waiting > 0) item { AttentionLine(waiting, parts.joinToString(" · ").replaceFirstChar { it.uppercase() }, onQuestions) }
+                // V1 (1.1): Home answers three things, in this order: where you stand (above), what to act on
+                // (the line above and the top 3 insights, each opening its fix), and how the month is going.
+                // Charts by month, the class split and the bill calendar live on Insights and Bills.
+                if (state.insights.isNotEmpty()) item { InsightsCard(state.insights.take(3), onInsight) }
                 // HD-07: cash flow this month.
                 if (state.moneyInPaise > 0 || state.monthSpendPaise > 0) item { MeterCard(state, onMoneyIn) }
-                // HD-08: the day's kural on wealth.
-                item { DailyKuralCard(zone) }
-                // HD-09 and HD-10: expense overview, then the months before it.
+                // HD-09: expense overview with the budget.
                 item { ExpenseOverviewCard(state, onViewCharts) }
-                item { ExpensesCard(state, onViewCharts, onExpensesMonth) }
-                // HD-11: Regular, Exceptional and Unclassified.
-                state.split?.let { split -> if (split.totalPaise > 0) item { SplitDonutCard(split, onClassify) } }
-                // HD-12: financial intelligence.
-                if (state.insights.isNotEmpty()) item { InsightsCard(state.insights, onInsight) }
-                state.safe?.let { safe -> if (state.monthBills.isNotEmpty() || safe.forecastSpentPaise != null) item { SafeCard(state, safe, onViewBills) } }
+                // HD-08: the day's kural on wealth, last, as a close to the page.
+                item { DailyKuralCard(zone) }
                 if (smsCanRead) item { SmsLastReadRow(smsLastRead, smsReading, zone, onReadSmsNow) }
                 item { FooterLinks(state, zone, onImport, onReview) }
             }
@@ -261,120 +259,7 @@ private fun MeterCard(state: HomeState, onMoneyIn: (() -> Unit)?) {
     }
 }
 
-/**
- * C1 (0.10.0): one number for the month, what can still be spent after the bills still due, with
- * the month-end forecast and a small calendar of the bills left this month.
- */
-@Composable
-private fun SafeCard(state: HomeState, safe: com.inbakumar.finance.core.insights.SafeToSpend.Result, onViewBills: () -> Unit) {
-    val over = safe.safePaise < 0
-    HomeCard(stringResource(R.string.home_safe_to_spend), trailing = "${safe.daysLeft} days left", action = stringResource(R.string.home_view_bills), onAction = onViewBills) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                if (over) "${rupeesWhole(-safe.safePaise)} over" else rupeesWhole(safe.safePaise),
-                style = MaterialTheme.typography.headlineMedium,
-                color = if (over) aagaaru.outflow else aagaaru.good,
-            )
-            Text(
-                if (over) {
-                    "Spending and the bills still due are past " + (if (safe.fromBudget) "your monthly budget." else "this month's money in.")
-                } else {
-                    "About ${rupeesWhole(safe.perDayPaise)} a day. " +
-                        (if (safe.fromBudget) "From your monthly budget, as no money in is recorded yet" else "From money in") +
-                        (if (safe.billsDuePaise > 0) ", after ${rupeesWhole(safe.billsDuePaise)} of bills still due." else ".")
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            safe.forecastSpentPaise?.let { f ->
-                val ahead = f + safe.billsDuePaise - safe.basePaise
-                Text(
-                    "At this pace the month ends near ${rupeesWhole(f)} spent" +
-                        (if (ahead > 0) ", ${rupeesWhole(ahead)} more than " + (if (safe.fromBudget) "your budget." else "money in.") else ", within " + (if (safe.fromBudget) "your budget." else "money in.")),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (ahead > 0) aagaaru.outflow else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        if (state.monthBills.isNotEmpty()) {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                state.monthBills.forEach { b ->
-                    val due = java.time.LocalDate.ofEpochDay(b.nextDueEpochDay)
-                    Column(
-                        Modifier.background(MaterialTheme.colorScheme.surfaceVariant, androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                            .heightIn(min = Space.minTouch).clickable(onClick = onViewBills).padding(horizontal = 12.dp, vertical = 8.dp)
-                            .semantics(mergeDescendants = true) {},
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(due.dayOfMonth.toString(), style = MaterialTheme.typography.titleMedium)
-                        Text(due.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH), style = MaterialTheme.typography.labelSmall)
-                        Text(b.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 96.dp))
-                        b.amountPaise?.let { Text(rupeesWhole(it), style = MaterialTheme.typography.labelSmall, color = aagaaru.outflow) }
-                    }
-                }
-            }
-        } else {
-            Spacer(Modifier.height(12.dp))
-        }
-    }
-}
 
-@Composable
-private fun ExpensesCard(state: HomeState, onViewCharts: () -> Unit, onExpensesMonth: (java.time.YearMonth) -> Unit) {
-    HomeCard("Spending analysis", trailing = "Last months", action = stringResource(R.string.home_view_charts), onAction = onViewCharts) {
-        // The whole card opens the expenses analysis.
-        Column(Modifier.fillMaxWidth().clickable(onClick = onViewCharts)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.Bottom) {
-            Column(Modifier.weight(1f)) {
-                Text(rupeesWhole(state.monthSpendPaise), style = MaterialTheme.typography.headlineMedium)
-                Text(if (state.netOfRefunds) monthName(state) + " · after refunds" else monthName(state), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            state.percentOfAverage?.let { pct ->
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        "$pct%",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = if (pct > 100) aagaaru.outflow else MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text("of monthly avg", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        state.monthlyBudgetPaise?.let { budget ->
-            val left = budget - state.monthSpendPaise
-            Text(
-                "Budget ${rupeesWhole(budget)} · " + if (left >= 0) "${rupeesWhole(left)} left" else "over by ${rupeesWhole(-left)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (left >= 0) MaterialTheme.colorScheme.onSurfaceVariant else aagaaru.outflow,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-            )
-        }
-        state.pace?.let { p ->
-            Text(
-                p.text,
-                color = when (p.good) { true -> aagaaru.good; false -> aagaaru.outflow; null -> MaterialTheme.colorScheme.onSurfaceVariant },
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-        }
-        if (state.trend.isNotEmpty()) {
-            TrendChart(
-                totals = state.trend.map { it.totalPaise },
-                labels = trendLabels(state.trend.map { it.month }),
-                averagePaise = state.averagePaise,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                onOpen = { i -> onExpensesMonth(state.trend[i].month) },
-                openLabel = "Analyse month",
-                months = state.trend.map { it.month },
-            )
-        }
-        }
-    }
-}
 
 @Composable
 private fun Bar(fraction: Float, over: Boolean) {

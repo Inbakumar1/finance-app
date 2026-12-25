@@ -83,10 +83,30 @@ fun WealthScreen(state: WealthState, actions: WealthActions, modifier: Modifier 
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Net worth", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text((if (n.totalPaise < 0) "−" else "") + rupeesWhole(kotlin.math.abs(n.totalPaise)), style = MaterialTheme.typography.headlineMedium)
-                    Text(
-                        "Bank ${rupeesWhole(n.bankPaise)} + things you own ${rupeesWhole(n.assetsPaise)} − card dues ${rupeesWhole(n.cardDuesPaise)} − loans ${rupeesWhole(n.loansPaise)}",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    // P3 (1.1): own against owe, then what the owning is made of, then how it moved.
+                    OwnOweBars(n.bankPaise + n.assetsPaise, n.cardDuesPaise + n.loansPaise, Modifier.padding(top = 8.dp))
+                    val palette = aagaaru.categories
+                    val parts = listOf(Segment("Bank", n.bankPaise, palette[0])) +
+                        n.assetsByKind.entries.sortedByDescending { it.value }.mapIndexed { i, (k, v) ->
+                            Segment(if (k == AssetKind.GOLD) "Gold" else k.label, v, if (k == AssetKind.GOLD) aagaaru.gold else palette[(i + 2) % palette.size])
+                        }
+                    if (parts.count { it.paise > 0 } > 1) {
+                        ChartHeadline("What you own", Modifier.padding(top = 12.dp))
+                        SegmentBar(parts, "What you own: " + parts.filter { it.paise > 0 }.joinToString { "${it.label} ${rupeesWhole(it.paise)}" })
+                    }
+                    val days = d.netWorthDays.takeLast(90)
+                    if (days.size >= 3) {
+                        val change = days.last().second - days.first().second
+                        val since = dayFormat.format(LocalDate.ofEpochDay(days.first().first))
+                        ChartHeadline(
+                            (if (change >= 0) "Up " else "Down ") + rupeesWhole(kotlin.math.abs(change)) + " since $since",
+                            Modifier.padding(top = 12.dp),
+                        )
+                        Sparkline(
+                            days.map { it.second }, if (change >= 0) aagaaru.good else aagaaru.outflow,
+                            "Net worth from $since to today, " + (if (change >= 0) "up " else "down ") + rupeesWhole(kotlin.math.abs(change)),
+                        )
+                    }
                 }
                 n.emergencyMonths(d.averageMonthSpendPaise)?.let { months ->
                     val goldShare = if (n.emergencyPaise > 0) (n.emergencyGoldPaise * 100 / n.emergencyPaise) else 0
@@ -107,8 +127,19 @@ fun WealthScreen(state: WealthState, actions: WealthActions, modifier: Modifier 
 
         SectionLabel("Things you own")
         Group {
+            val rates = state.dashboard?.goldRates
             state.wealth.assets.forEachIndexed { i, a ->
-                GroupRow(a.name, rupeesWhole(a.valuePaise), subtitle = a.kind.label + (if (a.emergency) " · emergency fund" else "") + " · as of " + dayFormat.format(LocalDate.ofEpochDay(a.asOfEpochDay)), onClick = { asset = a })
+                // P2 (1.1): gold by weight follows the day's rate from the morning file.
+                val value = com.inbakumar.finance.core.wealth.GoldValue.of(a, rates)
+                val sub = if (a.byWeight) {
+                    val g = java.math.BigDecimal.valueOf(a.grams!!).stripTrailingZeros().toPlainString()
+                    "$g g · ${a.karat}K · " + when {
+                        rates == null -> "waiting for the day's rate"
+                        rates.isStale(today.toEpochDay()) -> "rate of " + dayFormat.format(LocalDate.ofEpochDay(rates.epochDay)) + ", not updated since"
+                        else -> "today's rate " + rupeesWhole(rates.perGram(a.karat!!)) + "/g"
+                    }
+                } else a.kind.label + " · as of " + dayFormat.format(LocalDate.ofEpochDay(a.asOfEpochDay))
+                GroupRow(a.name, rupeesWhole(value), subtitle = sub + (if (a.emergency) " · emergency fund" else ""), onClick = { asset = a })
             }
             GroupRow("Add gold, deposit, PF or other", "+", divider = false, onClick = { asset = Asset(newId(), "", AssetKind.GOLD, 0, today.toEpochDay()) })
         }
@@ -142,7 +173,7 @@ fun WealthScreen(state: WealthState, actions: WealthActions, modifier: Modifier 
         Spacer(Modifier.height(24.dp))
     }
 
-    asset?.let { a -> AssetDialog(a, isNew = state.wealth.assets.none { it.id == a.id }, onSave = { actions.onSaveAsset(it); asset = null }, onRemove = { actions.onRemoveAsset(a.id); asset = null }, onDismiss = { asset = null }) }
+    asset?.let { a -> AssetDialog(a, state.dashboard?.goldRates, isNew = state.wealth.assets.none { it.id == a.id }, onSave = { actions.onSaveAsset(it); asset = null }, onRemove = { actions.onRemoveAsset(a.id); asset = null }, onDismiss = { asset = null }) }
     loan?.let { l -> LoanDialog(l, isNew = state.wealth.loans.none { it.id == l.id }, onSave = { actions.onSaveLoan(it); loan = null }, onRemove = { actions.onRemoveLoan(l.id); loan = null }, onDismiss = { loan = null }) }
     policy?.let { p -> PolicyDialog(p, isNew = state.wealth.policies.none { it.id == p.id }, onSave = { actions.onSavePolicy(it); policy = null }, onRemove = { actions.onRemovePolicy(p.id); policy = null }, onDismiss = { policy = null }) }
     if (target) state.dashboard?.let { d -> TargetDialog(d.savingsTargetPercent, d.savingsWarnPercent, onSave = { t, w -> actions.onSavingsTarget(t, w); target = false }, onDismiss = { target = false }) }
@@ -182,19 +213,57 @@ private fun EditDialog(title: String, canSave: Boolean, isNew: Boolean, onSave: 
 }
 
 @Composable
-private fun AssetDialog(a: Asset, isNew: Boolean, onSave: (Asset) -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit) {
+private fun AssetDialog(
+    a: Asset,
+    rates: com.inbakumar.finance.core.wealth.GoldRates?,
+    isNew: Boolean,
+    onSave: (Asset) -> Unit,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     var name by remember { mutableStateOf(a.name) }
     var kind by remember { mutableStateOf(a.kind) }
     var value by remember { mutableStateOf(if (a.valuePaise > 0) rupeesText(a.valuePaise) else "") }
     var emergency by remember { mutableStateOf(a.emergency) }
-    EditDialog(if (isNew) "Add something you own" else "Change ${a.name}", name.isNotBlank() && paiseOf(value) > 0, isNew, onSave = {
-        onSave(a.copy(name = name.trim().take(40), kind = kind, valuePaise = paiseOf(value), emergency = emergency, asOfEpochDay = LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).toEpochDay()))
+    // P2 (1.1): gold by grams and karat; its value then follows the day's rate.
+    var grams by remember { mutableStateOf(a.grams?.let { java.math.BigDecimal.valueOf(it).stripTrailingZeros().toPlainString() }.orEmpty()) }
+    var karat by remember { mutableStateOf(a.karat ?: 22) }
+    val g = grams.replace(",", ".").toDoubleOrNull()?.takeIf { it > 0 && it < 100_000 }
+    val byWeight = kind == AssetKind.GOLD && g != null
+    val weighed = if (byWeight && rates != null) Math.round(g!! * rates.perGram(karat)) else null
+    val ok = name.isNotBlank() && (byWeight || paiseOf(value) > 0)
+    EditDialog(if (isNew) "Add something you own" else "Change ${a.name}", ok, isNew, onSave = {
+        onSave(
+            a.copy(
+                name = name.trim().take(40), kind = kind,
+                // With grams, the value kept is the last one worked out, shown until a rate comes.
+                valuePaise = weighed ?: if (byWeight) a.valuePaise else paiseOf(value),
+                emergency = emergency,
+                asOfEpochDay = LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).toEpochDay(),
+                grams = if (byWeight) g else null,
+                karat = if (byWeight) karat else null,
+            ),
+        )
     }, onRemove = onRemove, onDismiss = onDismiss) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             AssetKind.entries.forEach { k -> FilterChip(selected = kind == k, onClick = { kind = k; if (k == AssetKind.GOLD) emergency = true }, label = { Text(k.label) }) }
         }
         Field("Name", name, { name = it })
-        Field("Value today in rupees", value, { v -> value = v.filter { it.isDigit() || it == '.' || it == ',' } }, number = true)
+        if (kind == AssetKind.GOLD) {
+            Field("Weight in grams", grams, { v -> grams = v.filter { it.isDigit() || it == '.' || it == ',' }.take(9) }, number = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(24, 22, 18).forEach { k -> FilterChip(selected = karat == k, onClick = { karat = k }, label = { Text("${k}K") }) }
+            }
+            Text(
+                when {
+                    !byWeight -> "Give the weight and the value follows the day's gold rate, or type the value below."
+                    rates == null -> "The value comes once the morning file brings the day's gold rate."
+                    else -> "Worth ${rupeesWhole(weighed!!)} at the rate of " + dayFormat.format(LocalDate.ofEpochDay(rates.epochDay)) + "."
+                },
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (!byWeight) Field("Value today in rupees", value, { v -> value = v.filter { it.isDigit() || it == '.' || it == ',' } }, number = true)
         SwitchRow("Part of my emergency fund", emergency) { emergency = it }
     }
 }
