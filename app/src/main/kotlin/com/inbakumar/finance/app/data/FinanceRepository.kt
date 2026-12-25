@@ -156,6 +156,7 @@ class FinanceRepository(
                 reapplyRenames(database)
                 database.categories().fillFromTransactions()
                 database.transactions().applyPayeeRules(SPEND_KINDS)
+                applyAutoKinds(database)
                 syncAutoBills(database, plannedBills, nowMillis)
                 // T24 (0.14.0): nothing is deleted. Spends read from SMS that this backup surely holds are
                 // marked "same spend" on Review, so they count once and Undo brings them back. Ones that
@@ -314,27 +315,37 @@ class FinanceRepository(
     suspend fun markBillPaid(id: Long, nowMillis: Long = System.currentTimeMillis()) {
         val database = database()
         database.withTransaction {
-            val b = database.bills().get(id) ?: return@withTransaction
-            val due = LocalDate.ofEpochDay(b.nextDueEpochDay)
-            database.bills().update(
-                b.copy(
-                    lastPaidDueEpochDay = b.nextDueEpochDay,
-                    lastPaidAtMillis = nowMillis,
-                    nextDueEpochDay = BillPlanner.advance(due, b.intervalMonths, b.dueDay).toEpochDay(),
-                    updatedAtMillis = nowMillis,
-                ),
-            )
+            val bill = database.bills().get(id) ?: return@withTransaction
+            // P12 (1.1): the same bill from an SMS and an email is marked paid together.
+            for (b in listOf(bill) + billCopies(database.bills().allNow(), bill)) {
+                val due = LocalDate.ofEpochDay(b.nextDueEpochDay)
+                database.bills().update(
+                    b.copy(
+                        lastPaidDueEpochDay = b.nextDueEpochDay,
+                        lastPaidAtMillis = nowMillis,
+                        nextDueEpochDay = BillPlanner.advance(due, b.intervalMonths, b.dueDay).toEpochDay(),
+                        updatedAtMillis = nowMillis,
+                    ),
+                )
+            }
         }
     }
 
     suspend fun undoBillPaid(id: Long, nowMillis: Long = System.currentTimeMillis()) {
         val database = database()
         database.withTransaction {
-            val b = database.bills().get(id) ?: return@withTransaction
-            val paidDue = b.lastPaidDueEpochDay ?: return@withTransaction
-            database.bills().update(
-                b.copy(nextDueEpochDay = paidDue, lastPaidDueEpochDay = null, lastPaidAtMillis = null, updatedAtMillis = nowMillis),
-            )
+            val bill = database.bills().get(id) ?: return@withTransaction
+            val paidDue = bill.lastPaidDueEpochDay ?: return@withTransaction
+            // P12: copies marked paid with it, for the same due date, come back too.
+            val copies = database.bills().allNow().filter {
+                it.id != bill.id && it.active && it.lastPaidDueEpochDay == paidDue && it.nextDueEpochDay == bill.nextDueEpochDay &&
+                    com.inbakumar.finance.core.bills.BillGroups.bankKey(it.name) == com.inbakumar.finance.core.bills.BillGroups.bankKey(bill.name)
+            }.filter { c -> billCopies(listOf(c.copy(nextDueEpochDay = paidDue)), bill.copy(nextDueEpochDay = paidDue)).isNotEmpty() }
+            for (b in listOf(bill) + copies) {
+                database.bills().update(
+                    b.copy(nextDueEpochDay = paidDue, lastPaidDueEpochDay = null, lastPaidAtMillis = null, updatedAtMillis = nowMillis),
+                )
+            }
         }
     }
 
@@ -406,7 +417,7 @@ class FinanceRepository(
         withContext(Dispatchers.IO) {
             val database = database()
             val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
-            database.bills().allNow().filter { it.active }.mapNotNull { b ->
+            database.bills().allNow().oneEach().filter { it.active }.mapNotNull { b ->
                 val step = billReminderStep(today, LocalDate.ofEpochDay(b.nextDueEpochDay)) ?: return@mapNotNull null
                 val inserted = database.bills().recordAlert(BillAlertEntity(b.id, b.nextDueEpochDay, step, nowMillis))
                 if (inserted == -1L) null else BillDue(b.id, b.name, b.nextDueEpochDay, b.amountPaise, step)
@@ -482,6 +493,7 @@ class FinanceRepository(
                 category = category.trim().ifEmpty { row.category },
             )
             database.transactions().update(updated)
+            if (kind != row.kind) lockAutoKind(row)
             // #120: a credit Don sets to Transfer is his own money; later credits from the same sender follow.
             if (row.kind in MONEY_IN_KINDS && kind == TxnKind.TRANSFER.name) {
                 senderKey(row)?.let { settings.ownMoneySenders = settings.ownMoneySenders + it }
@@ -642,7 +654,9 @@ class FinanceRepository(
             val shop = row.merchant?.trim()?.ifEmpty { null }
             require(shop != null) { "This entry has no payee name to remember." }
             database.rules().upsertPayeeRule(PayeeRuleEntity(shop.lowercase(), shop, nowMillis))
-            database.transactions().applyPayeeRules(SPEND_KINDS)
+            val changed = database.transactions().applyPayeeRules(SPEND_KINDS)
+            applyAutoKinds(database)
+            changed
         }
     }
 
@@ -1008,6 +1022,7 @@ class FinanceRepository(
                     statements.forEach { keepCardBill(database, it, nowMillis) }
                     database.categories().fillFromTransactions()
                     database.transactions().applyPayeeRules(SPEND_KINDS)
+                    applyAutoKinds(database)
                     checkMoneyIn(database, sinceMillis = (fresh.firstOrNull()?.timeMillis ?: nowMillis) - MoneyInCheck.TWO_DAYS)
                     closePaidBills(database, nowMillis)
                     if (learnedNames.isNotEmpty()) runCatching { learnTypedNames(learnedNames) }
@@ -1085,24 +1100,31 @@ class FinanceRepository(
         )
         var closed = 0
         val partial = HashMap<Long, Long>()
+        val done = HashSet<Long>()
         for (r in results) {
-            val b = open.first { it.id == r.billId }
+            val bill = open.first { it.id == r.billId }
+            if (bill.id in done) continue
             if (r.full) {
-                val due = LocalDate.ofEpochDay(b.nextDueEpochDay)
-                database.bills().update(
-                    b.copy(
-                        lastPaidDueEpochDay = b.nextDueEpochDay,
-                        lastPaidAtMillis = LocalDate.ofEpochDay(r.lastPaymentDay).atStartOfDay(zone).toInstant().toEpochMilli(),
-                        nextDueEpochDay = BillPlanner.advance(due, b.intervalMonths, b.dueDay).toEpochDay(),
-                        updatedAtMillis = nowMillis,
-                    ),
-                )
-                closed++
+                // P12 (1.1): a payment that closes one copy of a bill closes its SMS or email copy too.
+                for (b in listOf(bill) + billCopies(open, bill)) {
+                    if (!done.add(b.id)) continue
+                    val due = LocalDate.ofEpochDay(b.nextDueEpochDay)
+                    database.bills().update(
+                        b.copy(
+                            lastPaidDueEpochDay = b.nextDueEpochDay,
+                            lastPaidAtMillis = LocalDate.ofEpochDay(r.lastPaymentDay).atStartOfDay(zone).toInstant().toEpochMilli(),
+                            nextDueEpochDay = BillPlanner.advance(due, b.intervalMonths, b.dueDay).toEpochDay(),
+                            updatedAtMillis = nowMillis,
+                        ),
+                    )
+                    closed++
+                }
             } else {
+                val b = bill
                 partial[b.id] = r.paidPaise
             }
         }
-        paidSoFar.value = partial
+        paidSoFar.value = partial - done
         return closed
     }
 
@@ -1120,7 +1142,9 @@ class FinanceRepository(
         var start = fromMillis
         while (start < toMillis) {
             val end = minOf(start + week, toMillis)
-            weeks += (t.moneyBetweenNow(MONEY_IN_KINDS, start, end).totalPaise ?: 0) to (t.spendBetweenNow(SPEND_KINDS, start, end).totalPaise ?: 0)
+            // 1.1: a loan EMI is money out too; money invested is kept, so it is left out.
+            weeks += (t.moneyBetweenNow(MONEY_IN_KINDS, start, end).totalPaise ?: 0) to
+                ((t.spendBetweenNow(SPEND_KINDS, start, end).totalPaise ?: 0) + (t.moneyBetweenNow(LOAN_KINDS, start, end).totalPaise ?: 0))
             start += week
         }
         weeks
@@ -1460,7 +1484,7 @@ class FinanceRepository(
         val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
         val w = wealth()
         val balances = database.extras().balances().first()
-        val bills = database.bills().allNow().filter { it.active }
+        val bills = database.bills().allNow().oneEach().filter { it.active }
         val cardDues = bills.filter { it.billType.uppercase().contains("CARD") && it.nextDueEpochDay >= today.toEpochDay() - 60 }
             .mapNotNull { b -> b.amountPaise?.let { (it - (paidSoFar.value[b.id] ?: 0L)).coerceAtLeast(0) } }
         val net = com.inbakumar.finance.core.wealth.NetWorth.of(
@@ -1622,7 +1646,7 @@ class FinanceRepository(
             TxnKind.INCOME, TxnKind.REFUND, TxnKind.CASHBACK -> 1
             // Paying a card bill takes money out of the bank and frees the card's limit.
             TxnKind.CARD_PAYMENT -> if (card) 1 else -1
-            TxnKind.EXPENSE, TxnKind.TRANSFER, TxnKind.ATM, TxnKind.WALLET_RECHARGE -> -1
+            TxnKind.EXPENSE, TxnKind.TRANSFER, TxnKind.ATM, TxnKind.WALLET_RECHARGE, TxnKind.LOAN_EMI, TxnKind.INVESTED -> -1
             else -> 0
         }
         return sign * t.amountPaise
@@ -1932,11 +1956,90 @@ class FinanceRepository(
 
     suspend fun saveMyAccount(a: com.inbakumar.finance.core.accounts.MyAccount) = withContext(Dispatchers.IO) {
         SealedText.write(myAccountsFile, com.inbakumar.finance.core.accounts.MyAccounts.toJson(myAccounts().put(a)))
+        applyAutoKinds(database())
     }
 
     suspend fun removeMyAccount(id: String) = withContext(Dispatchers.IO) {
         SealedText.write(myAccountsFile, com.inbakumar.finance.core.accounts.MyAccounts.toJson(myAccounts().remove(id)))
+        applyAutoKinds(database())
     }
+
+    // ---- P8, P16a (1.1): loan repayments, the savings copy of an EMI, and money invested ----
+
+    private val autoKindsFile get() = java.io.File(context.filesDir, AUTO_KINDS_FILE)
+
+    /**
+     * Applies the loan and investment rules (see AutoKinds) and returns how many entries changed. Run
+     * after every import, every SMS read and every account change. When the rules' file can't be opened,
+     * nothing changes, so the record of what came before is never written over.
+     */
+    suspend fun applyAutoKinds(database: FinanceDatabase): Int {
+        val state = runCatching { com.inbakumar.finance.core.classify.AutoKinds.State.fromJson(SealedText.read(autoKindsFile)) }
+            .getOrElse { return 0 }
+        val loans = myAccounts().accounts
+            .filter { it.accountKind == com.inbakumar.finance.core.accounts.AccountKind.LOAN }
+            .mapNotNull { it.last4 }
+        val rows = database.transactions().autoKindRows().map {
+            com.inbakumar.finance.core.classify.AutoKinds.Row(it.id, autoKindKey(it), it.kind, it.amountPaise, it.timeMillis, it.accountLast4, it.merchant, it.note)
+        }
+        runCatching { seedDefaultClasses(database) }
+        val changes = com.inbakumar.finance.core.classify.AutoKinds.plan(rows, loans, state)
+        if (changes.isEmpty()) return 0
+        database.withTransaction { changes.forEach { database.transactions().setKind(it.id, it.to) } }
+        SealedText.write(autoKindsFile, com.inbakumar.finance.core.classify.AutoKinds.State.toJson(com.inbakumar.finance.core.classify.AutoKinds.after(state, changes)))
+        return changes.size
+    }
+
+    /**
+     * P14 (1.1): gives categories with no class a default from their name (bills, groceries and fuel are
+     * Regular; travel, gifts and gadgets Exceptional), and travel shops Exceptional. Each category and
+     * shop gets a default once only, so a class Don sets or clears later is never changed back. Categories
+     * and shops that already have a class keep it.
+     */
+    private suspend fun seedDefaultClasses(database: FinanceDatabase, nowMillis: Long = System.currentTimeMillis()): Int {
+        val seeded = settings.classSeeded
+        val add = HashSet<String>()
+        var changed = 0
+        for (c in database.categories().allNow()) {
+            val key = "c:" + c.name.trim().lowercase()
+            if (key in seeded) continue
+            add += key
+            if (c.regularity != null) continue
+            val d = com.inbakumar.finance.core.classify.DefaultClasses.forCategory(c.name) ?: continue
+            database.rules().setCategoryRegularity(c.name, d.name)
+            changed++
+        }
+        val ruled = database.rules().classRulesNow().map { it.merchantKey }.toSet()
+        for (shop in database.transactions().shopKeys(SPEND_KINDS)) {
+            val key = "s:$shop"
+            if (key in seeded || shop in ruled) continue
+            if (!com.inbakumar.finance.core.classify.DefaultClasses.isTravelShop(shop)) continue
+            add += key
+            database.rules().upsertClassRule(ClassRuleEntity(shop, REGULARITY_EXCEPTIONAL, nowMillis))
+            changed++
+        }
+        if (add.isNotEmpty()) settings.classSeeded = seeded + add
+        return changed
+    }
+
+    /** 1.1: applies the loan, investment and default-class rules now (on opening, for entries from before the update). */
+    suspend fun applyRulesNow(): Int = withContext(Dispatchers.IO) { applyAutoKinds(database()) }
+
+    /** Don set this entry's type himself: the loan and investment rules leave it alone from now on. */
+    private fun lockAutoKind(row: TransactionEntity) {
+        val key = autoKindKey(row)
+        val state = runCatching { com.inbakumar.finance.core.classify.AutoKinds.State.fromJson(SealedText.read(autoKindsFile)) }.getOrElse { return }
+        if (key in state.locked && key !in state.originals) return
+        SealedText.write(
+            autoKindsFile,
+            com.inbakumar.finance.core.classify.AutoKinds.State.toJson(state.copy(originals = state.originals - key, locked = state.locked + key)),
+        )
+    }
+
+    /** The entry's key without its type, so it stays the same when a rule changes the type and after a restore. */
+    private fun autoKindKey(t: TransactionEntity): String = listOf(
+        t.timeMillis, t.amountPaise, t.bank.orEmpty().trim().uppercase(), t.accountLast4.orEmpty(), shopKeyPart(t.merchant), t.referenceNo.orEmpty().trim(),
+    ).joinToString("|")
 
     /** #116: cash in hand: the amount Don counted, plus ATM withdrawals and less cash spends since. */
     suspend fun cashInHand(a: com.inbakumar.finance.core.accounts.MyAccount): Long? = withContext(Dispatchers.IO) {
@@ -2210,7 +2313,7 @@ class FinanceRepository(
         val byCategory = database.transactions().spendByCategoryNow(SPEND_KINDS, from, to)
         val spentBy = byCategory.associate { it.category to it.totalPaise }
         val todayDay = today.toEpochDay()
-        val bills = database.bills().allNow()
+        val bills = database.bills().allNow().oneEach()
             // A bill marked paid moves to its next due date, so these are the unpaid ones.
             .filter { it.active && it.nextDueEpochDay in todayDay..todayDay + 7 }
             .sortedBy { it.nextDueEpochDay }
@@ -2246,8 +2349,12 @@ class FinanceRepository(
         val MONEY_IN_SMS = setOf(TxnKind.INCOME, TxnKind.REFUND, TxnKind.CASHBACK)
 
         fun sameDirection(kind: TxnKind): List<String> = when (kind) {
-            TxnKind.EXPENSE, TxnKind.WALLET_EXPENSE, TxnKind.ATM, TxnKind.CARD_PAYMENT, TxnKind.TRANSFER, TxnKind.BILL, TxnKind.OTHER ->
-                listOf(TxnKind.EXPENSE, TxnKind.WALLET_EXPENSE, TxnKind.ATM, TxnKind.CARD_PAYMENT, TxnKind.TRANSFER, TxnKind.OTHER)
+            TxnKind.EXPENSE, TxnKind.WALLET_EXPENSE, TxnKind.ATM, TxnKind.CARD_PAYMENT, TxnKind.TRANSFER, TxnKind.BILL, TxnKind.OTHER,
+            TxnKind.LOAN_EMI, TxnKind.INVESTED ->
+                listOf(
+                    TxnKind.EXPENSE, TxnKind.WALLET_EXPENSE, TxnKind.ATM, TxnKind.CARD_PAYMENT, TxnKind.TRANSFER, TxnKind.OTHER,
+                    TxnKind.LOAN_EMI, TxnKind.INVESTED,
+                )
             TxnKind.INCOME, TxnKind.REFUND, TxnKind.CASHBACK, TxnKind.WALLET_IN, TxnKind.WALLET_RECHARGE ->
                 listOf(TxnKind.INCOME, TxnKind.REFUND, TxnKind.CASHBACK, TxnKind.WALLET_IN, TxnKind.WALLET_RECHARGE, TxnKind.TRANSFER, TxnKind.OTHER)
         }.map { it.name }
@@ -2351,10 +2458,17 @@ private fun categoryOrUncategorised(raw: String?): String = raw?.trim()?.ifEmpty
 /** 0.17.0: the files kept beside the database that a backup carries, so a restore brings them back. */
 internal const val SHOP_PICTURES_FILE = "shop-pictures.json"
 internal const val NET_WORTH_MONTHS_FILE = "net-worth-months.json"
+/** 1.1: what the loan and investment rules changed, and the entries Don set himself. */
+internal const val AUTO_KINDS_FILE = "auto-kinds.json"
+/** 1.1: the day's gold rates from the morning file. */
+internal const val GOLD_RATES_FILE = "gold-rates.json"
+/** 1.1: one net worth figure a day, for the trend line. */
+internal const val NET_WORTH_DAYS_FILE = "net-worth-days.json"
 /** 0.18.0: how many questions the inbox holds at once. */
 internal const val INBOX_QUESTIONS = 30
 private const val SHOP_PICTURE_PX = 128
 internal val SIDE_FILES = setOf(
     "shop-names.json", SHOP_PICTURES_FILE, "taught-sms.json", "wealth.json", "balance-history.json",
     "change-log.json", "card-rules.json", "my-accounts.json", "my-cards.json", NET_WORTH_MONTHS_FILE,
+    AUTO_KINDS_FILE, GOLD_RATES_FILE, NET_WORTH_DAYS_FILE,
 )

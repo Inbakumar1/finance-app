@@ -66,12 +66,12 @@ class BillPlannerTest {
         assertEquals(LocalDate.of(2027, 3, 31), BillPlanner.advance(LocalDate.of(2027, 2, 28), 1, 31))
     }
 
-    @Test fun remindsFiveDaysTwoDaysAndOnTheDay() {
+    @Test fun remindsThreeDaysBeforeAndOnTheDay() {
         val due = LocalDate.of(2026, 12, 22)
         assertNull(billReminderStep(LocalDate.of(2026, 12, 16), due))
-        assertEquals(5, billReminderStep(LocalDate.of(2026, 12, 17), due))
-        assertEquals(5, billReminderStep(LocalDate.of(2026, 12, 19), due))
-        assertEquals(2, billReminderStep(LocalDate.of(2026, 12, 20), due))
+        assertNull(billReminderStep(LocalDate.of(2026, 12, 18), due))
+        assertEquals(3, billReminderStep(LocalDate.of(2026, 12, 19), due))
+        assertEquals(3, billReminderStep(LocalDate.of(2026, 12, 20), due))
         assertEquals(0, billReminderStep(due, due))
         assertEquals(0, billReminderStep(LocalDate.of(2026, 12, 25), due))
     }

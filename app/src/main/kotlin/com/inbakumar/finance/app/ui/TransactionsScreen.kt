@@ -134,6 +134,8 @@ fun shopTitle(t: TransactionEntity): String {
         "CASHBACK" -> "Cashback"
         "CARD_PAYMENT" -> "Card bill payment"
         "ATM" -> "Cash withdrawal"
+        "LOAN_EMI" -> if (bank != null) "Loan EMI, $bank" else "Loan EMI"
+        "INVESTED" -> "Investment"
         else -> when (paymentMethod(t)) {
             "UPI" -> "UPI payment"
             "Card" -> "Card spend"
@@ -208,6 +210,9 @@ fun TransactionRow(
                 t.kind == "INCOME" || t.kind == "CASHBACK" -> KindTag(if (t.kind == "CASHBACK") "Cashback" else "Income", aagaaru.good)
                 t.kind == "REFUND" -> KindTag("Refund", aagaaru.good)
                 t.kind == "TRANSFER" -> KindTag("Transfer", MaterialTheme.colorScheme.onSurfaceVariant)
+                // 1.1 (P8, P16a): a loan repayment and money invested are money out, never a spend.
+                t.kind == "LOAN_EMI" -> KindTag("Loan EMI", MaterialTheme.colorScheme.onSurfaceVariant)
+                t.kind == "INVESTED" -> KindTag("Invested", aagaaru.good)
             }
         }
     }

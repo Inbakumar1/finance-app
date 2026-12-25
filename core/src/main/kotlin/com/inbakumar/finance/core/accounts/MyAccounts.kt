@@ -45,6 +45,7 @@ data class MyAccounts(val accounts: List<MyAccount> = emptyList()) {
     fun find(bank: String?, last4: String?): MyAccount? {
         val l4 = last4?.takeLast(4)
         return accounts.firstOrNull { l4 != null && it.last4?.takeLast(4) == l4 }
+            ?: accounts.firstOrNull { l4 != null && sameDigits(it.last4, l4) }
             ?: accounts.firstOrNull { l4 == null && it.last4 == null && it.bank != null && it.bank.equals(bank?.trim(), ignoreCase = true) }
     }
 
@@ -52,6 +53,17 @@ data class MyAccounts(val accounts: List<MyAccount> = emptyList()) {
     fun remove(id: String): MyAccounts = MyAccounts(accounts.filterNot { it.id == id })
 
     companion object {
+        /**
+         * 1.1: some banks show 3 digits of an account (a loan as XX817) and others 4; 3 digits match
+         * the last 3 of 4.
+         */
+        fun sameDigits(a: String?, b: String?): Boolean {
+            val x = a?.filter { it.isDigit() }?.takeLast(4).orEmpty()
+            val y = b?.filter { it.isDigit() }?.takeLast(4).orEmpty()
+            if (x.length < 3 || y.length < 3) return false
+            return x == y || (minOf(x.length, y.length) == 3 && x.takeLast(3) == y.takeLast(3))
+        }
+
         const val CASH_ID = "cash"
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
         fun fromJson(text: String?): MyAccounts =

@@ -86,11 +86,23 @@ private data class EmailBill(
     val due: String = "",
 )
 
+/** P2 (1.1): the day's gold rates the morning task writes, in rupees per gram. */
+@Serializable
+private data class EmailGoldRates(
+    /** "2026-12-25". */
+    val date: String = "",
+    val source: String? = null,
+    val perGram24k: Double? = null,
+    val perGram22k: Double? = null,
+    val perGram18k: Double? = null,
+)
+
 @Serializable
 private data class EmailInbox(
     val emails: List<EmailSpend> = emptyList(),
     val refunds: List<EmailRefund> = emptyList(),
     val bills: List<EmailBill> = emptyList(),
+    val goldRates: EmailGoldRates? = null,
 )
 
 /** A refund the email feed found (N17). */
@@ -105,6 +117,8 @@ data class EmailFile(
     val refunds: List<RefundRecord>,
     val bills: List<BillRecord>,
     val skipped: Int,
+    /** P2 (1.1): the day's gold rates, when the file has a sensible set. */
+    val goldRates: com.inbakumar.finance.core.wealth.GoldRates? = null,
 )
 
 /** An email ready to use: checked, with digits masked and only the last 4 of the card kept. */
@@ -189,6 +203,9 @@ object IlakyaFiles {
     /** Entries older than this, or more than a day ahead, are left out (audit E15). */
     const val MAX_AGE_MILLIS = 60L * 86_400_000L
     const val MAX_ENTRIES = 2_000
+    /** A gram of gold outside ₹1,000 to ₹10 lakh is surely misread. */
+    const val GOLD_MIN_PAISE = 100_000L
+    const val GOLD_MAX_PAISE = 100_000_000L
 
     /**
      * Reads the email file. Entries with no id, an unreadable time, no amount, an amount over
@@ -199,6 +216,15 @@ object IlakyaFiles {
     fun parseInbox(text: String, nowMillis: Long = System.currentTimeMillis()): EmailFile {
         val inbox = runCatching { json.decodeFromString(EmailInbox.serializer(), text) }.getOrNull()
             ?: return EmailFile(emptyList(), emptyList(), emptyList(), 0)
+        val gold = inbox.goldRates?.let { g ->
+            val day = runCatching { java.time.LocalDate.parse(g.date) }.getOrNull()
+            fun perGram(v: Double?): Long? = v?.let { Math.round(it * 100) }?.takeIf { it in GOLD_MIN_PAISE..GOLD_MAX_PAISE }
+            val k24 = perGram(g.perGram24k)
+            if (day == null || k24 == null) null
+            else com.inbakumar.finance.core.wealth.GoldRates(
+                day.toEpochDay(), k24, perGram(g.perGram22k), perGram(g.perGram18k), g.source?.let(::safeName)?.take(60)?.ifEmpty { null },
+            )
+        }
         var skipped = 0
         val ids = HashSet<String>()
         fun timeOk(t: Long) = t in (nowMillis - MAX_AGE_MILLIS)..(nowMillis + 86_400_000L)
@@ -231,7 +257,7 @@ object IlakyaFiles {
             if (due == null || name.isEmpty() || !idOk(b.id)) { skipped++; return@mapNotNull null }
             BillRecord(b.id.take(120), name, paise, due)
         }
-        return EmailFile(emails, refunds, bills, skipped)
+        return EmailFile(emails, refunds, bills, skipped, gold)
     }
 
     /** The spends in the email file, as [parseInbox] reads them. */

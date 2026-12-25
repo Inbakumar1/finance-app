@@ -121,12 +121,12 @@ class BillPlanner(
     }
 }
 
-/** Reminder steps in days before the due date: 5 days, 2 days, and the due day itself. */
-val BILL_REMINDER_DAYS = listOf(5, 2, 0)
+/** P4 (1.1): reminder steps in days before the due date: 3 days before, and the due day itself. */
+val BILL_REMINDER_DAYS = listOf(3, 0)
 
 /**
- * The reminder step [today] falls in for a bill due on [due]: 5, 2 or 0 (due day or overdue),
- * or null when it's more than 5 days away.
+ * The reminder step [today] falls in for a bill due on [due]: 3 or 0 (due day or overdue),
+ * or null when it's more than 3 days away.
  */
 fun billReminderStep(today: LocalDate, due: LocalDate): Int? {
     val days = ChronoUnit.DAYS.between(today, due)

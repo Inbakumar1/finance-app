@@ -4,7 +4,13 @@ import java.time.Instant
 
 enum class TxnKind {
     EXPENSE, INCOME, TRANSFER, BILL, CARD_PAYMENT, REFUND, ATM,
-    WALLET_EXPENSE, WALLET_IN, WALLET_RECHARGE, CASHBACK, OTHER;
+    WALLET_EXPENSE, WALLET_IN, WALLET_RECHARGE, CASHBACK, OTHER,
+
+    /** 1.1: a repayment on one of Don's loan accounts. Money out once, never a spend or card use. */
+    LOAN_EMI,
+
+    /** 1.1: money put into a SIP, fund, broker, PPF or NPS. Money out once and saved, never a spend. */
+    INVESTED;
 
     /**
      * Money that left Don's pocket for goods or services (counts towards budgets and rewards).
@@ -12,6 +18,9 @@ enum class TxnKind {
      * and the spends behind them are already counted, so counting the notice would count them twice.
      */
     val isSpend: Boolean get() = this == EXPENSE || this == WALLET_EXPENSE
+
+    /** 1.1: money that leaves for a loan or an investment: counted once in money out, not in spending. */
+    val isCommitted: Boolean get() = this == LOAN_EMI || this == INVESTED
 
     companion object {
         /** Maps the backup file's free-text type column onto our kinds. Unknown values become OTHER. */

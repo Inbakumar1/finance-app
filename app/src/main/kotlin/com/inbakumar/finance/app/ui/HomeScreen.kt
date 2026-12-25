@@ -235,7 +235,20 @@ private fun MeterCard(state: HomeState, onMoneyIn: (() -> Unit)?) {
         "Cash flow this month", trailing = monthName(state),
         action = if (onMoneyIn != null) stringResource(R.string.home_see_money_in) else null, onAction = { onMoneyIn?.invoke() },
     ) {
-        AagaaruMeter(state.moneyInPaise, state.monthSpendPaise, Modifier.padding(top = 4.dp), weeks = state.weeks)
+        // 1.1: loan EMIs are money out (never a spend); money invested is kept, so the meter leaves it out.
+        AagaaruMeter(state.moneyInPaise, state.monthSpendPaise + state.loanEmiPaise, Modifier.padding(top = 4.dp), weeks = state.weeks)
+        if (state.loanEmiPaise > 0 || state.investedPaise > 0) {
+            Text(
+                listOfNotNull(
+                    "Spends ${rupeesWhole(state.monthSpendPaise)}",
+                    state.loanEmiPaise.takeIf { it > 0 }?.let { "loan EMIs ${rupeesWhole(it)}" },
+                    state.investedPaise.takeIf { it > 0 }?.let { "invested ${rupeesWhole(it)} (kept, not spent)" },
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
         if (state.moneyInPaise == 0L) {
             Text(
                 "No money in recorded this month yet. Salary and refunds show here once a bank SMS or import has them.",
@@ -581,7 +594,7 @@ private fun StandingCard(
 ) {
     val today = java.time.LocalDate.now(zone).toEpochDay()
     val due7 = state.bills.filter { it.active && it.nextDueEpochDay in today..(today + 7) }
-    val rate = com.inbakumar.finance.core.wealth.savingsRatePercent(state.moneyInPaise, state.monthSpendPaise)
+    val rate = com.inbakumar.finance.core.wealth.savingsRatePercent(state.moneyInPaise, state.monthSpendPaise + state.loanEmiPaise)
     SectionLabel("Where you stand")
     Group {
         if (d != null && d.hasWealth) {

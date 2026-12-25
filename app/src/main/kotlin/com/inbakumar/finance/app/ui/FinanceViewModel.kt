@@ -19,6 +19,9 @@ import com.inbakumar.finance.app.data.DuplicatePairWithSpends
 import com.inbakumar.finance.app.data.ImportEntity
 import com.inbakumar.finance.app.data.SPEND_KINDS
 import com.inbakumar.finance.app.data.MONEY_IN_KINDS
+import com.inbakumar.finance.app.data.oneEach
+import com.inbakumar.finance.app.data.LOAN_KINDS
+import com.inbakumar.finance.app.data.INVESTED_KINDS
 import com.inbakumar.finance.app.ilakya.SharedFolder
 import com.inbakumar.finance.app.settings.AppSettings
 import com.inbakumar.finance.core.insights.Subscription
@@ -55,6 +58,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -163,6 +167,10 @@ data class HomeState(
     val lastImport: ImportEntity? = null,
     /** Salary, refunds and cashback this month, for the Aagaaru meter. */
     val moneyInPaise: Long = 0,
+    /** 1.1 (P8): loan EMIs paid this month: money out, never a spend. */
+    val loanEmiPaise: Long = 0,
+    /** 1.1 (P16a): money invested this month (SIPs, funds, PPF, NPS): money out that is kept. */
+    val investedPaise: Long = 0,
     /** C1: what's safe to spend this month after bills, with the month-end forecast; null with nothing to measure against. */
     val safe: com.inbakumar.finance.core.insights.SafeToSpend.Result? = null,
     /** C1: unpaid bills due from today to the month's end, for the bill calendar. */
@@ -484,7 +492,9 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                             lastImport = latest,
                             pendingDuplicates = pendingDuplicates,
                         )
-                    }.combine(db.bills().next()) { state, next -> state.copy(nextBill = next) }
+                    }.combine(db.bills().all()) { state, all ->
+                        state.copy(nextBill = all.oneEach().filter { it.active }.minByOrNull { it.nextDueEpochDay })
+                    }
                 }
             }
         }
@@ -604,6 +614,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
 
     val bills: StateFlow<BillsState> = dbFlow
         .flatMapLatest { db -> if (db == null) flowOf(emptyList<BillEntity>()) else db.bills().all() }
+        .map { it.oneEach() }
         .combine(billMessage) { rows, message -> BillsState(rows, message) }
         .combine(repository.billPaidSoFar) { state, paid -> state.copy(paidSoFar = paid) }
         .orOnError(BillsState(message = "Bills could not be loaded."), "Bills screen")
@@ -694,8 +705,8 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         val refunds: Refunds,
     )
 
-    /** This month's refunds and whether Don counts totals after them (T16). */
-    private data class Refunds(val paise: Long, val net: Boolean)
+    /** This month's refunds and whether Don counts totals after them (T16), with loan EMIs and money invested (1.1). */
+    private data class Refunds(val paise: Long, val net: Boolean, val loanPaise: Long = 0, val investedPaise: Long = 0)
 
     /** T16: off until Don retires the old app (his 19 Dec rule); Settings turns it on. */
     private val netOfRefunds = MutableStateFlow(AppSettings(app).netOfRefunds)
@@ -724,7 +735,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                         db.transactions().spendByCategory(SPEND_KINDS, from, to),
                     ) { count, m, latest, budgets, byCategory -> HomeParts(count, m, latest, budgets, byCategory) }
                     val more = combine(
-                        db.bills().all(),
+                        db.bills().all().map { it.oneEach() },
                         db.duplicates().pendingCount(),
                         db.imports().latest(),
                         db.transactions().accounts(SPEND_KINDS, from, activeSince()),
@@ -734,7 +745,10 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     combine(
                         parts, more, db.budgets().monthlyChanges(), db.transactions().classTotals(SPEND_KINDS, from, to),
-                        combine(db.transactions().moneyBetween(listOf("REFUND"), from, to), netOfRefunds) { r, net -> Refunds(r.totalPaise ?: 0, net) },
+                        combine(
+                            db.transactions().moneyBetween(listOf("REFUND"), from, to), netOfRefunds,
+                            db.transactions().moneyBetween(LOAN_KINDS, from, to), db.transactions().moneyBetween(INVESTED_KINDS, from, to),
+                        ) { r, net, loan, invested -> Refunds(r.totalPaise ?: 0, net, loan.totalPaise ?: 0, invested.totalPaise ?: 0) },
                     ) { p, m, monthly, classes, refunds -> HomeInputs(p, m, monthly, classes, refunds) }
                         .mapLatest { (p, m, monthly, classes, refunds) ->
                         val trend = if (p.count == 0) emptyList() else repository.monthlyTotals(month, trendFetch())
@@ -754,6 +768,8 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                             moneyInPaise = (plain.moneyInPaise - refunds.paise).coerceAtLeast(0),
                         ) else plain
                         val base = netted.copy(
+                            loanEmiPaise = refunds.loanPaise,
+                            investedPaise = refunds.investedPaise,
                             netOfRefunds = refunds.net,
                             monthlyBudgetPaise = monthlyBudgetFor(monthly, month),
                             split = split,
@@ -795,6 +811,17 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         .combine(pace) { state, pc -> state.copy(pace = pc) }
         .orOnError(HomeState(loading = false, error = "Home could not be loaded."), "Home screen")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeState())
+
+    // 1.1: once the data opens, apply the loan, investment and default-class rules to what is already here,
+    // so entries from before the update are counted the new way without an import.
+    init {
+        viewModelScope.launch {
+            runCatching {
+                database.first { it != null }
+                repository.applyRulesNow()
+            }.onFailure { if (it is CancellationException) throw it; crashLog.record("Rules not applied", it) }
+        }
+    }
 
     // The Home screen widget (#41) shows the latest figures, saved whenever Home works them out.
     init {
@@ -1085,7 +1112,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                     db.transactions().accounts(SPEND_KINDS, from, activeSince()),
                     db.extras().balances(),
                     db.extras().cardLinks(),
-                    db.bills().all(),
+                    db.bills().all().map { it.oneEach() },
                     money,
                 ) { rows, balanceRows, links, bills, inOut -> AccountsInputs(rows, balanceRows, links, bills, inOut) }
                     .mapLatest { (rows, balanceRows, links, bills, inOut) ->

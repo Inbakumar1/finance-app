@@ -39,7 +39,55 @@ data class Asset(
     val asOfEpochDay: Long,
     /** Counts towards the emergency fund. Don's gold is his emergency fund, so gold starts as true. */
     val emergency: Boolean = kind == AssetKind.GOLD,
-)
+    /** P2 (1.1): for gold, its weight in grams; the value then follows the day's rate. */
+    val grams: Double? = null,
+    /** P2 (1.1): for gold, its purity in karat (24, 22, 18 or another). */
+    val karat: Int? = null,
+) {
+    /** True for gold weighed in grams, whose value comes from [GoldRates] rather than [valuePaise]. */
+    val byWeight: Boolean get() = kind == AssetKind.GOLD && grams != null && grams > 0 && karat != null && karat in 1..24
+}
+
+/**
+ * P2 (1.1): the day's gold rates per gram, written by Don's morning task into the file the app already
+ * reads, so the app stays offline. [rate22] and [rate18] may be missing; then they follow from 24K.
+ */
+@Serializable
+data class GoldRates(
+    val epochDay: Long,
+    val rate24Paise: Long,
+    val rate22Paise: Long? = null,
+    val rate18Paise: Long? = null,
+    val source: String? = null,
+) {
+    /** The rate per gram for [karat]: the given 22K or 18K rate, else 24K scaled by purity. */
+    fun perGram(karat: Int): Long = when (karat) {
+        24 -> rate24Paise
+        22 -> rate22Paise ?: rate24Paise * 22 / 24
+        18 -> rate18Paise ?: rate24Paise * 18 / 24
+        else -> rate24Paise * karat.coerceIn(1, 24) / 24
+    }
+
+    /** A rate more than 3 days old is shown with its date, so an old figure is never taken as today's. */
+    fun isStale(todayEpochDay: Long): Boolean = todayEpochDay - epochDay > 3
+
+    companion object {
+        private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        fun fromJson(text: String): GoldRates? = runCatching { json.decodeFromString<GoldRates>(text) }.getOrNull()
+        fun toJson(r: GoldRates): String = json.encodeToString(r)
+    }
+}
+
+object GoldValue {
+    /**
+     * What an asset is worth: gold by weight is grams × the day's rate for its karat; with no rate yet it
+     * keeps the last value Don saw ([Asset.valuePaise]). Everything else is its typed value.
+     */
+    fun of(asset: Asset, rates: GoldRates?): Long {
+        if (!asset.byWeight || rates == null) return asset.valuePaise
+        return Math.round(asset.grams!! * rates.perGram(asset.karat!!))
+    }
+}
 
 @Serializable
 data class Loan(
@@ -135,6 +183,8 @@ data class NetWorth(
     val emergencyPaise: Long,
     /** How much of [emergencyPaise] is gold (T14). */
     val emergencyGoldPaise: Long,
+    /** P3 (1.1): assets by kind, for the own-against-owe breakdown. */
+    val assetsByKind: Map<AssetKind, Long> = emptyMap(),
 ) {
     val totalPaise: Long get() = bankPaise + assetsPaise - cardDuesPaise - loansPaise
 
@@ -147,15 +197,17 @@ data class NetWorth(
          * [bankBalances] are the newest balances bank SMS gave, one per account; [cardDues] the unpaid card
          * bills. Gold and other assets come only from what Don typed in, so each is counted once.
          */
-        fun of(bankBalances: List<Long>, cardDues: List<Long>, wealth: Wealth, today: LocalDate): NetWorth {
+        fun of(bankBalances: List<Long>, cardDues: List<Long>, wealth: Wealth, today: LocalDate, gold: GoldRates? = null): NetWorth {
+            fun value(a: Asset) = GoldValue.of(a, gold)
             val emergency = wealth.assets.filter { it.emergency }
             return NetWorth(
                 bankPaise = bankBalances.sum(),
-                assetsPaise = wealth.assets.sumOf { it.valuePaise },
+                assetsPaise = wealth.assets.sumOf(::value),
                 cardDuesPaise = cardDues.sum(),
                 loansPaise = wealth.loans.sumOf { LoanMath.status(it, today).outstandingPaise },
-                emergencyPaise = emergency.sumOf { it.valuePaise },
-                emergencyGoldPaise = emergency.filter { it.kind == AssetKind.GOLD }.sumOf { it.valuePaise },
+                emergencyPaise = emergency.sumOf(::value),
+                emergencyGoldPaise = emergency.filter { it.kind == AssetKind.GOLD }.sumOf(::value),
+                assetsByKind = wealth.assets.groupBy { it.kind }.mapValues { (_, list) -> list.sumOf(::value) },
             )
         }
     }

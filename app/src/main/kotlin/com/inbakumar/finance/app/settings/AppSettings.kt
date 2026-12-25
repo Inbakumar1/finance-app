@@ -50,6 +50,11 @@ class AppSettings(context: Context) {
         get() = prefs.getStringSet("own_money_senders", emptySet())!!
         set(value) { prefs.edit().putStringSet("own_money_senders", value).apply() }
 
+    /** 1.1 (P14): categories and shops already given a default class once, so Don's later change stands. */
+    var classSeeded: Set<String>
+        get() = prefs.getStringSet("class_seeded", emptySet())!!
+        set(value) { prefs.edit().putStringSet("class_seeded", value).apply() }
+
     /** #122: how many minus-signed refunds, cashback and credits the 0.13.0 upgrade set right. */
     var minusFixed: Int
         get() = prefs.getInt("minus_fixed", -1)

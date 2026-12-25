@@ -56,4 +56,14 @@ class AccountsTest {
         )
         assertEquals(base.score, fine.score)
     }
+
+    @Test fun threeDigitLoanAccountsMatchTheirEntries() {
+        val loan = MyAccount("l", "Home loan", kind = AccountKind.LOAN.name, bank = "Bank", last4 = "321")
+        val mine = MyAccounts(listOf(loan))
+        assertEquals(loan, mine.find("Bank", "321"))
+        assertEquals(loan, mine.find("Bank", "9321"))
+        assertNull(mine.find("Bank", "2468"))
+        assertTrue(MyAccounts.sameDigits("XX321", "4321"))
+        assertEquals(false, MyAccounts.sameDigits("17", "321"))
+    }
 }

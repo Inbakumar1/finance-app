@@ -175,6 +175,14 @@ interface TransactionDao {
     )
     suspend fun applyPayeeRules(spendKinds: List<String>): Int
 
+    /** P8, P16a (1.1): the entries the loan and investment rules look at or may have changed. */
+    @Query("SELECT * FROM transactions WHERE excluded = 0 AND kind IN ('EXPENSE', 'LOAN_EMI', 'INVESTED', 'TRANSFER')")
+    suspend fun autoKindRows(): List<TransactionEntity>
+
+    /** 1.1 (P14): every shop name among spends, as the class rules key them. */
+    @Query("SELECT DISTINCT LOWER(TRIM(merchant)) FROM transactions WHERE merchant IS NOT NULL AND TRIM(merchant) != '' AND kind IN (:kinds)")
+    suspend fun shopKeys(kinds: List<String>): List<String>
+
     /**
      * An SMS spend of the same amount, within the duplicate window, from another of Don's accounts:
      * when money comes in to one account just as it left another, that was a transfer between them.
@@ -806,6 +814,9 @@ interface EmailDao {
 interface RuleDao {
     @Query("SELECT * FROM class_rules")
     fun classRules(): Flow<List<ClassRuleEntity>>
+
+    @Query("SELECT * FROM class_rules")
+    suspend fun classRulesNow(): List<ClassRuleEntity>
 
     @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
     suspend fun upsertClassRule(row: ClassRuleEntity)

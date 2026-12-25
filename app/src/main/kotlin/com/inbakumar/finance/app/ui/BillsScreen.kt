@@ -142,9 +142,14 @@ fun BillsScreen(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(b.name, maxLines = 1)
+                                // P12 (1.1): when it was paid, so a bill the payment SMS closed says so.
+                                val paidOn = b.lastPaidAtMillis?.let {
+                                    dueFormat.format(java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.of("Asia/Kolkata")).toLocalDate())
+                                }
                                 Text(
-                                    "Paid · next due ${dueFormat.format(LocalDate.ofEpochDay(b.nextDueEpochDay))}",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    (paidOn?.let { "Paid on $it" } ?: "Paid") +
+                                        " · next due ${dueFormat.format(LocalDate.ofEpochDay(b.nextDueEpochDay))}",
+                                    color = aagaaru.good,
                                     fontSize = 13.sp,
                                 )
                             }
@@ -186,7 +191,7 @@ fun BillsScreen(
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Reminders are off", fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Allow notifications to hear about bills 5 days and 2 days before, and on the due day.",
+                            "Allow notifications to hear about bills 3 days before and on the due day.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Button(onClick = { askNotify.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Turn on reminders") }
@@ -197,10 +202,10 @@ fun BillsScreen(
 
         item {
             Hint(
-                "Reminders come 5 days and 2 days before, and on the due day. Bills found in your backup file " +
+                "Reminders come 3 days before and on the due day. Bills found in your backup file " +
                     "show the last bill's amount; the next one can differ. This app only reminds: pay in your " +
                     "bank or card app. When your bank's payment SMS arrives, the bill closes by itself; " +
-                    "you can still tap Paid.",
+                    "you can still tap Mark paid.",
             )
         }
     }
@@ -251,7 +256,7 @@ private fun BillRow(b: BillEntity, today: LocalDate, onClick: () -> Unit, onPaid
             }
         }
         val haptic = LocalHapticFeedback.current
-        TextButton(onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onPaid() }) { Text("Paid") }
+        TextButton(onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onPaid() }) { Text("Mark paid") }
     }
 }
 

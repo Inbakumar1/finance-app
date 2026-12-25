@@ -262,7 +262,8 @@ private fun AccountEditor(
     var opening by remember { mutableStateOf(rupeesText(initial.openingPaise)) }
     var smsTo by remember { mutableStateOf(initial.balanceSmsTo.orEmpty()) }
     var smsText by remember { mutableStateOf(initial.balanceSmsText.orEmpty()) }
-    val ok = name.isNotBlank() && (last4.isEmpty() || last4.length == 4)
+    // 1.1 (P8): a loan's SMS shows 3 digits (XX817), so 3 or 4 digits both save.
+    val ok = name.isNotBlank() && (last4.isEmpty() || last4.length in 3..4)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (canRemove) "Edit account" else "Add account") },
@@ -278,7 +279,7 @@ private fun AccountEditor(
                 if (kind != AccountKind.CASH) {
                     OutlinedTextField(bank, { bank = it.take(30) }, label = { Text("Bank or company") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(
-                        last4, { last4 = it.filter(Char::isDigit).take(4) }, label = { Text("Last 4 digits (optional)") }, singleLine = true,
+                        last4, { last4 = it.filter(Char::isDigit).take(4) }, label = { Text("Last 3 or 4 digits (optional)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
                     )
                 }

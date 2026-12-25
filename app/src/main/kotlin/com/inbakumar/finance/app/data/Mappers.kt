@@ -58,6 +58,10 @@ private val SPEND_KINDS_WITH_CASH: List<String> = BASE_SPEND_KINDS + TxnKind.ATM
 val SPEND_KINDS: List<String> get() = if (Period.cashIsSpend) SPEND_KINDS_WITH_CASH else BASE_SPEND_KINDS
 
 /** Money in for the Aagaaru meter: salary and other credits, refunds and cashback. Card bill payments and transfers are not. */
+/** 1.1 (P8): loan repayments, money out that is never a spend. */
+val LOAN_KINDS: List<String> = listOf(TxnKind.LOAN_EMI.name)
+/** 1.1 (P16a): money invested (SIPs, funds, PPF, NPS), money out that is kept. */
+val INVESTED_KINDS: List<String> = listOf(TxnKind.INVESTED.name)
 val MONEY_IN_KINDS: List<String> = listOf(TxnKind.INCOME, TxnKind.REFUND, TxnKind.CASHBACK).map { it.name }
 
 fun Transaction.toEntity(origin: String): TransactionEntity = TransactionEntity(
@@ -207,3 +211,35 @@ val ENTRY_TYPES: List<EntryType> = listOf(
     EntryType("Cashback", "CASHBACK"),
     EntryType("Refund", "REFUND"),
 )
+
+/**
+ * P12 (1.1): one bill can come from the backup, a statement SMS and an email under three names. Active
+ * copies of one bill (same bank and due date, and the same card digits or amount; see BillGroups) are
+ * shown, reminded and counted once. The copy kept is the one Don set or edited, else the one with card
+ * digits, else the SMS copy. Nothing is deleted, and turned-off bills pass through as they are.
+ */
+fun List<BillEntity>.oneEach(): List<BillEntity> {
+    val active = filter { it.active }
+    if (active.size < 2) return this
+    val groups = com.inbakumar.finance.core.bills.BillGroups.group(active.map { it.face() })
+    val dropped = HashSet<Long>()
+    for (g in groups) {
+        if (g.size < 2) continue
+        val members = g.mapNotNull { f -> active.firstOrNull { it.id == f.id } }
+        val keep = members.maxByOrNull { billRank(it) } ?: continue
+        members.filter { it.id != keep.id }.forEach { dropped += it.id }
+    }
+    return if (dropped.isEmpty()) this else filterNot { it.id in dropped }
+}
+
+/** The other active copies of [bill] in [all] (P12), so marking one paid marks them all. */
+fun billCopies(all: List<BillEntity>, bill: BillEntity): List<BillEntity> {
+    val f = bill.face()
+    return all.filter { it.active && it.id != bill.id && com.inbakumar.finance.core.bills.BillGroups.same(f, it.face()) }
+}
+
+private fun BillEntity.face() = com.inbakumar.finance.core.bills.BillGroups.Face(id, name, accountLast4, nextDueEpochDay, amountPaise)
+
+private fun billRank(b: BillEntity): Int =
+    (if (b.edited) 8 else 0) + (if (b.source == BILL_MANUAL) 4 else 0) +
+        (if (!b.accountLast4.isNullOrBlank()) 2 else 0) + (if (b.source == BILL_SMS) 1 else 0)

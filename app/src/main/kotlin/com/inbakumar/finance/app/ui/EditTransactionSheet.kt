@@ -59,6 +59,8 @@ val EDIT_KINDS: List<Pair<String, String>> = listOf(
     "TRANSFER" to "Transfer",
     "ATM" to "ATM withdrawal",
     "CARD_PAYMENT" to "Card bill payment",
+    "LOAN_EMI" to "Loan EMI",
+    "INVESTED" to "Invested (SIP, fund, PPF)",
     "CASHBACK" to "Cashback",
     "REFUND" to "Refund",
     "OTHER" to "Other",
