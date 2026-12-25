@@ -132,11 +132,12 @@ class BigImportTest {
         // Home's Expenses card opens the charts, in all three views.
         menu("Home")
         // The health banner and setup card sit above the Expenses card, so scroll down to it first.
+        // 1.1.0: Home's month-by-month card moved to Insights; the expense overview stays on Home.
         compose.waitUntil(30_000) {
-            runCatching { compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("View charts")) }.isSuccess
+            runCatching { compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Expense overview")) }.isSuccess
         }
-        waitFor("View charts")
-        compose.onNodeWithText("View charts").performClick()
+        waitFor("Expense overview")
+        compose.onNodeWithText("Expense overview").performClick()
         waitFor(" spends", millis = 30_000)
         compose.onNodeWithText("Bars").performClick(); compose.waitForIdle()
         compose.onNodeWithText("List").performClick(); compose.waitForIdle(); scrollAll()
@@ -199,10 +200,11 @@ class BigImportTest {
         waitFor("Every bank SMS with an amount was read.")
 
         menu("Home")
+        // 1.1.0: Home's month-by-month card moved to Insights; the expense overview stays on Home.
         compose.waitUntil(30_000) {
-            runCatching { compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("View charts")) }.isSuccess
+            runCatching { compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Expense overview")) }.isSuccess
         }
-        waitFor("View charts")
+        waitFor("Expense overview")
         // Budgets were set above, so Home's expense overview shows how much of the budget is used (0.18.0).
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Expense overview"))
         compose.waitUntil(10_000) { has("of the budget used") }
