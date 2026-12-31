@@ -2205,7 +2205,7 @@ class FinanceRepository(
         val taught = com.inbakumar.finance.core.sms.TaughtSms
         val bank = t.bank ?: "Bank"
         val rule = notMoneyBody?.let { taught.teach(bank, it, 0, false, null, taught.NOT_MONEY) }
-        val entry = lib.Entry(
+        val entry = com.inbakumar.finance.core.entries.RemovedEntries.Entry(
             key = spendKey(t), timeMillis = t.timeMillis, amountPaise = t.amountPaise, currency = t.currency, kind = t.kind,
             rawType = t.rawType, bank = t.bank, accountLast4 = t.accountLast4, merchant = t.merchant, note = t.note,
             category = t.category, referenceNo = t.referenceNo, fromSms = t.fromSms, origin = t.origin, regularityOwn = t.regularityOwn,
