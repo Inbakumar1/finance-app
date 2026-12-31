@@ -913,10 +913,11 @@ class FinanceRepository(
                         when (r) {
                             is SmsResult.Money -> {
                                 // R1: a spend in another currency waits, out of totals, for its rupee value.
-                                if (r.foreignCurrency != null) {
+                                val foreignCode = r.foreignCurrency
+                                if (foreignCode != null) {
                                     val id = database.transactions().insert(
                                         TransactionEntity(
-                                            sourceRow = 0, timeMillis = sms.timeMillis, amountPaise = r.amountPaise, currency = r.foreignCurrency,
+                                            sourceRow = 0, timeMillis = sms.timeMillis, amountPaise = r.amountPaise, currency = foreignCode,
                                             kind = TxnKind.OTHER.name, rawType = "SMS", bank = r.bank, accountLast4 = r.last4,
                                             merchant = r.merchant, note = null, category = null,
                                             referenceNo = r.referenceNo, fromSms = true, origin = ORIGIN_SMS,
