@@ -97,6 +97,17 @@ android {
     // Poka-yoke: any compiler warning stops the build.
     kotlinOptions { jvmTarget = "17"; allWarningsAsErrors = true }
     buildFeatures { compose = true }
+    // E1 (1.1.1): the installed app carries no sample card rules (test data) and no build or debug files.
+    packaging {
+        resources {
+            excludes += listOf(
+                "rewards/sample-card-rules.json",
+                "DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json",
+                "META-INF/version-control-info.textproto",
+            )
+        }
+    }
 }
 
 ksp {
@@ -112,7 +123,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
     // One rounded icon family for the whole app, category icons included (Apache 2.0).
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.compose.ui:ui-tooling-preview")
+    // E1 (1.1.1): the preview library is for the editor only, so the installed app doesn't carry it.
+    debugImplementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")

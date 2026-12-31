@@ -412,6 +412,8 @@ data class SettingsState(
     val fadeNonSpend: Boolean = false,
     /** T16: month totals after refunds (off while the old app still runs). */
     val netOfRefunds: Boolean = false,
+    /** S2 (1.1.1): whether Don answered the one question about another expense app. */
+    val oldAppAnswered: Boolean = false,
     val appLockOn: Boolean = true,
     val widgetShowsAmounts: Boolean = false,
     /** The on-phone welcome (#101) still waits to be shown. */
@@ -1693,6 +1695,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             folderName = appSettings.ilakyaFolder?.let { SharedFolder.name(app, it) ?: "Picked folder" },
             lastSharedMillis = appSettings.lastSharedMillis,
             emailImport = appSettings.emailImport,
+            oldAppAnswered = appSettings.oldAppAnswered,
             monthStartDay = appSettings.monthStartDay,
             salaryEarlyDays = appSettings.salaryEarlyDays,
             averageMonths = appSettings.averageMonths,
@@ -1765,6 +1768,8 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
 
     /** T16: turned on once Don retires the old app; Home's spend and meter then count refunds off. */
     fun setNetOfRefunds(on: Boolean) {
+        appSettings.oldAppAnswered = true
+        _settings.value = _settings.value.copy(oldAppAnswered = true)
         appSettings.netOfRefunds = on
         netOfRefunds.value = on
         _settings.value = _settings.value.copy(netOfRefunds = on)
@@ -2145,6 +2150,11 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             appSettings.savingsWarnPercent = warn
             _notice.value = "Savings target saved"
             loadWealth()
+        },
+        onGoldRate = { paise ->
+            runCatching { repository.typeGoldRate(paise, LocalDate.now(repository.zone).toEpochDay()) }
+                .onSuccess { _notice.value = "Gold rate saved for today"; loadWealth() }
+                .onFailure { _notice.value = it.message ?: "That didn't save." }
         },
     )
 

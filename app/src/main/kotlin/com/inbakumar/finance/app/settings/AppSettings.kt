@@ -142,6 +142,11 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("net_of_refunds", false)
         set(value) { prefs.edit().putBoolean("net_of_refunds", value).apply() }
 
+    /** S2 (1.1.1): Don answered, once, whether another expense app still runs beside Aagaaru. */
+    var oldAppAnswered: Boolean
+        get() = prefs.getBoolean("old_app_answered", false) || prefs.contains("net_of_refunds")
+        set(value) { prefs.edit().putBoolean("old_app_answered", value).apply() }
+
     /** G14: below this savings rate the dashboard warns. */
     var savingsWarnPercent: Int
         get() = prefs.getInt("savings_warn", 10)

@@ -28,6 +28,17 @@ object SharedFolder {
     fun find(context: Context, tree: Uri, fileName: String): Found? {
         val parentId = DocumentsContract.getTreeDocumentId(tree)
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
+        // D4 (1.1.1): Drive's app can answer from an old list, missing today's file. Ask it to look again
+        // first, and when it says it is still loading, wait a moment (at most about 4 seconds) and ask again.
+        runCatching { context.contentResolver.refresh(children, null, null) }
+        repeat(4) {
+            val loading = runCatching {
+                context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)
+                    ?.use { it.extras?.getBoolean(DocumentsContract.EXTRA_LOADING, false) == true } == true
+            }.getOrDefault(false)
+            if (!loading) return@repeat
+            Thread.sleep(1_000)
+        }
         var best: Found? = null
         context.contentResolver.query(
             children,

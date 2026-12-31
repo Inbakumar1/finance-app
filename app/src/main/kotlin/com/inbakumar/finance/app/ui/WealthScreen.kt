@@ -57,6 +57,8 @@ data class WealthActions(
     val onSavePolicy: (Policy) -> Unit = {},
     val onRemovePolicy: (String) -> Unit = {},
     val onSavingsTarget: (target: Int, warn: Int) -> Unit = { _, _ -> },
+    /** S4 (1.1.1): today's 22K gold rate per gram, typed by Don. */
+    val onGoldRate: (rate22Paise: Long) -> Unit = {},
 )
 
 private val dayFormat = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
@@ -70,6 +72,7 @@ private fun newId() = java.util.UUID.randomUUID().toString()
 @Composable
 fun WealthScreen(state: WealthState, actions: WealthActions, modifier: Modifier = Modifier) {
     var asset by remember { mutableStateOf<Asset?>(null) }
+    var typingRate by remember { mutableStateOf(false) }
     var loan by remember { mutableStateOf<Loan?>(null) }
     var policy by remember { mutableStateOf<Policy?>(null) }
     var target by remember { mutableStateOf(false) }
@@ -141,6 +144,10 @@ fun WealthScreen(state: WealthState, actions: WealthActions, modifier: Modifier 
                 } else a.kind.label + " · as of " + dayFormat.format(LocalDate.ofEpochDay(a.asOfEpochDay))
                 GroupRow(a.name, rupeesWhole(value), subtitle = sub + (if (a.emergency) " · emergency fund" else ""), onClick = { asset = a })
             }
+            // S4 (1.1.1): with gold by weight and no fresh rate from the morning file, Don can type one.
+            if (state.wealth.assets.any { it.byWeight } && (rates == null || rates.isStale(today.toEpochDay()))) {
+                GroupRow("Type today's gold rate", "Type", subtitle = "22K, for one gram, from your jeweller", onClick = { typingRate = true })
+            }
             GroupRow("Add gold, deposit, PF or other", "+", divider = false, onClick = { asset = Asset(newId(), "", AssetKind.GOLD, 0, today.toEpochDay()) })
         }
 
@@ -173,6 +180,13 @@ fun WealthScreen(state: WealthState, actions: WealthActions, modifier: Modifier 
         Spacer(Modifier.height(24.dp))
     }
 
+    if (typingRate) {
+        var text by remember { mutableStateOf("") }
+        val paise = paiseOf(text)
+        EditDialog("Today's 22K gold rate", paise in 100_000..10_000_000_00L, isNew = true, onSave = { actions.onGoldRate(paise); typingRate = false }, onRemove = {}, onDismiss = { typingRate = false }) {
+            Field("Rupees for one gram of 22K", text, { v -> text = v.filter { it.isDigit() || it == '.' }.take(9) }, number = true)
+        }
+    }
     asset?.let { a -> AssetDialog(a, state.dashboard?.goldRates, isNew = state.wealth.assets.none { it.id == a.id }, onSave = { actions.onSaveAsset(it); asset = null }, onRemove = { actions.onRemoveAsset(a.id); asset = null }, onDismiss = { asset = null }) }
     loan?.let { l -> LoanDialog(l, isNew = state.wealth.loans.none { it.id == l.id }, onSave = { actions.onSaveLoan(it); loan = null }, onRemove = { actions.onRemoveLoan(l.id); loan = null }, onDismiss = { loan = null }) }
     policy?.let { p -> PolicyDialog(p, isNew = state.wealth.policies.none { it.id == p.id }, onSave = { actions.onSavePolicy(it); policy = null }, onRemove = { actions.onRemovePolicy(p.id); policy = null }, onDismiss = { policy = null }) }

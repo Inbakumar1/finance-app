@@ -1627,6 +1627,20 @@ class FinanceRepository(
     fun goldRates(): com.inbakumar.finance.core.wealth.GoldRates? =
         SealedText.read(goldRatesFile)?.let { com.inbakumar.finance.core.wealth.GoldRates.fromJson(it) }
 
+    /**
+     * S4 (1.1.1): Don types today's 22K rate per gram from his jeweller or a site he trusts, when the
+     * morning file brings none. A later rate from the file replaces it.
+     */
+    fun typeGoldRate(rate22Paise: Long, todayEpochDay: Long) {
+        require(rate22Paise in 100_000..10_000_000_00L) { "Type the rate for one gram, like 7,200." }
+        SealedText.write(
+            goldRatesFile,
+            com.inbakumar.finance.core.wealth.GoldRates.toJson(
+                com.inbakumar.finance.core.wealth.GoldRates(todayEpochDay, rate22Paise * 24 / 22, rate22Paise, null, "typed"),
+            ),
+        )
+    }
+
     private fun keepGoldRates(r: com.inbakumar.finance.core.wealth.GoldRates) {
         val old = goldRates()
         if (old != null && old.epochDay >= r.epochDay) return

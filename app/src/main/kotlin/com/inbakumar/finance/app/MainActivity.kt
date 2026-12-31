@@ -175,7 +175,8 @@ class MainActivity : FragmentActivity() {
             Toast.makeText(this, "Turn on Let other apps start a spend in My AI first.", Toast.LENGTH_LONG).show()
             return
         }
-        val draft = com.inbakumar.finance.core.input.QuickEntry.parse(text)
+        // E2 (1.1.1): a spend is one short line; a long paste (a whole chat or page) is cut, never read whole.
+        val draft = com.inbakumar.finance.core.input.QuickEntry.parse(text.take(SHARED_TEXT_MAX))
         if (draft == null) Toast.makeText(this, "No amount found in that text.", Toast.LENGTH_LONG).show() else incoming.value = draft
     }
 
@@ -668,7 +669,7 @@ private fun MainContent(
     val setupSteps = remember(resumed, settings, sms.canRead) {
         listOf(
             SetupStep("App lock", "Fingerprint or phone PIN when Aagaaru opens", settings.appLockOn, "Turn on") { vm.setAppLock(true) },
-            SetupStep("Bank SMS", "Spends are added from bank SMS on this phone", sms.canRead, "Allow", askSms),
+            SetupStep("Bank SMS", "Spends are added from bank SMS on this phone", sms.canRead, "Allow", onAction = askSms),
             SetupStep("Notifications", "Budget alerts and bill reminders", DeviceSetup.notificationsAllowed(context), "Allow") {
                 if (android.os.Build.VERSION.SDK_INT >= 33) {
                     beforeLeaving()
@@ -683,7 +684,13 @@ private fun MainContent(
                 "Backup", "A password and a folder for the weekly backup",
                 settings.backupFolderName != null && settings.backupPasswordSet, "Set up",
             ) { stackText = "HOME," + Route.SETTINGS.name },
-            SetupStep("Daily summary for your AI", "A folder where the morning summary file is written", settings.folderName != null, "Choose", onPickFolder),
+            // S3 (1.1.1): only for someone with an AI assistant and a shared folder, so it never holds setup open.
+            SetupStep("Daily summary for your AI", "A folder where the morning summary file is written", settings.folderName != null, "Choose", optional = true, onAction = onPickFolder),
+            // S2 (1.1.1): asked once. With no other expense app, totals come after refunds and the comparison is hidden.
+            SetupStep(
+                "Another expense app", "Do you still use another expense app beside Aagaaru?", settings.oldAppAnswered,
+                "No, only Aagaaru", second = "Yes, still using it" to { vm.setNetOfRefunds(false) },
+            ) { vm.setNetOfRefunds(true) },
         )
     }
 
@@ -887,6 +894,8 @@ private fun MainContent(
             val m = Modifier.padding(padding)
             when (route) {
                 Route.HOME -> HomeScreen(
+                    emailFileMillis = settings.emailImport?.fileMillis?.takeIf { settings.folderName != null && it > 0 },
+                    onEmailFile = { go(Route.SETTINGS) },
                     state = home,
                     ownerName = settings.ownerName,
                     dashboard = wealth.dashboard,
@@ -918,8 +927,8 @@ private fun MainContent(
                     },
                     onRetryOpen = vm::retryOpen,
                     onStartEmpty = { dataAsk = "empty" },
-                    setupDone = setupSteps.count { it.done },
-                    setupTotal = setupSteps.size,
+                    setupDone = setupSteps.count { it.done && !it.optional },
+                    setupTotal = setupSteps.count { !it.optional },
                     showSetup = !settings.setupDismissed,
                     onSetup = { go(Route.SETUP) },
                     onClassify = { go(Route.CATEGORIES) },
@@ -1390,3 +1399,6 @@ private fun tabIcon(r: Route): ImageVector = when (r) {
     Route.CARDS -> Icons.Rounded.CreditCard
     else -> Icons.Rounded.AccountCircle
 }
+
+/** E2 (1.1.1): the most of a shared text that is read for a spend. */
+private const val SHARED_TEXT_MAX = 500

@@ -258,7 +258,17 @@ fun RegularityPicker(
 // ---- Setup checklist (sheet rows 16, 18 and 19) ----
 
 /** One step of the setup checklist: whether it's done and the button that does it. */
-data class SetupStep(val title: String, val detail: String, val done: Boolean, val action: String, val onAction: () -> Unit)
+data class SetupStep(
+    val title: String,
+    val detail: String,
+    val done: Boolean,
+    val action: String,
+    /** S3 (1.1.1): an optional step doesn't count toward "x of y done" and never keeps the Home card up. */
+    val optional: Boolean = false,
+    /** S2 (1.1.1): a second answer, for a step that is a question. */
+    val second: Pair<String, () -> Unit>? = null,
+    val onAction: () -> Unit,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -276,7 +286,7 @@ fun SetupScreen(
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).testTag("setup")) {
         LargeTitle(stringResource(R.string.nav_setup))
         Text(
-            "${steps.count { it.done }} of ${steps.size} done. Each step keeps Aagaaru working without you opening it.",
+            "${steps.count { it.done && !it.optional }} of ${steps.count { !it.optional }} done. Each step keeps Aagaaru working without you opening it.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
@@ -291,10 +301,13 @@ fun SetupScreen(
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(s.title, style = MaterialTheme.typography.titleSmall)
+                        Text(s.title + if (s.optional) " (optional)" else "", style = MaterialTheme.typography.titleSmall)
                         Text(s.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (!s.done) TextButton(onClick = s.onAction) { Text(s.action) }
+                    if (!s.done) Column(horizontalAlignment = Alignment.End) {
+                        TextButton(onClick = s.onAction) { Text(s.action) }
+                        s.second?.let { (label, act) -> TextButton(onClick = act) { Text(label) } }
+                    }
                 }
                 if (i < steps.lastIndex) HorizontalDivider(Modifier.padding(start = 52.dp), color = MaterialTheme.colorScheme.outlineVariant)
             }

@@ -103,6 +103,9 @@ fun HomeScreen(
     onQuestions: () -> Unit = onReview,
     /** 1.1.1 (R13): opens Data health, where a balance that doesn't match is explained. */
     onDataHealth: () -> Unit = {},
+    /** D4 (1.1.1): when the email file Aagaaru last read was made, while a shared folder is set; else null. */
+    emailFileMillis: Long? = null,
+    onEmailFile: () -> Unit = {},
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
@@ -147,6 +150,10 @@ fun HomeScreen(
                     if (waiting > 0) add(NeedItem(parts.joinToString(" · ").replaceFirstChar { it.uppercase() }, false, onQuestions, waiting))
                     state.health.forEach { h -> add(NeedItem(h.text, false, { onFixHealth(h.fixRoute) })) }
                     if (setupOpen) add(NeedItem("Finish setting up: $setupDone of $setupTotal done", false, onSetup))
+                    // D4: the daily email file stopped coming, so email-only spends are being missed.
+                    emailFileMillis?.takeIf { System.currentTimeMillis() - it > 2 * 86_400_000L }?.let { at ->
+                        add(NeedItem("No new email file since ${shortDate(at, zone)}", false, onEmailFile))
+                    }
                 }
                 if (needs.isNotEmpty()) item { NeedsYouLine(needs) }
                 // V1 (1.1): Home answers three things, in this order: where you stand (above), what to act on
