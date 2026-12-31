@@ -71,6 +71,8 @@ fun BillsScreen(
     onStop: (Long) -> Unit,
     onResume: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    /** Owed from 1.1: what is in the bank by the latest balance SMS, for dues against savings; null when unknown. */
+    savingsPaise: Long? = null,
 ) {
     val context = LocalContext.current
     var canNotify by remember { mutableStateOf(BudgetNotifier.canNotify(context)) }
@@ -141,6 +143,17 @@ fun BillsScreen(
                                     TimelineMark(d, it.name, urgent = d <= 3)
                                 },
                             )
+                            // Owed from 1.1: can the money in the bank cover what is due? The tick is the savings.
+                            val unpaid = next30.sumOf { ((it.amountPaise ?: 0) - (state.paidSoFar[it.id] ?: 0)).coerceAtLeast(0) }
+                            if (savingsPaise != null && savingsPaise > 0 && unpaid > 0) {
+                                Text(
+                                    if (unpaid <= savingsPaise) "Dues ${rupeesWhole(unpaid)} against ${rupeesWhole(savingsPaise)} in the bank: covered"
+                                    else "Dues ${rupeesWhole(unpaid)} are ${rupeesWhole(unpaid - savingsPaise)} more than the ${rupeesWhole(savingsPaise)} in the bank",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (unpaid > savingsPaise) BillRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                BulletBar(unpaid, savingsPaise, over = unpaid > savingsPaise, description = "Dues ${rupeesWhole(unpaid)} against savings ${rupeesWhole(savingsPaise)}")
+                            }
                         }
                     }
                 }

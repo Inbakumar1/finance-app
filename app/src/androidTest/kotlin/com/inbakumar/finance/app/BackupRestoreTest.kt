@@ -49,6 +49,30 @@ class BackupRestoreTest {
         fresh.close()
     }
 
+    /**
+     * E5 (1.1.1): a damaged, cut or wrong backup leaves every entry as it was. A row that breaks the
+     * insert half way must roll back the tables already cleared, so nothing is lost.
+     */
+    @Test
+    fun aBadBackupChangesNothing() = runBlocking {
+        val db = open()
+        db.transactions().insertAll((1..12).map(::sample))
+        val good = BackupFile.dump(db).toString(Charsets.UTF_8)
+        val bad = listOf(
+            "not a backup at all",
+            good.take(good.length / 2),
+            good.replace("\"Aagaaru\"", "\"Another app\""),
+            good.replace(Regex("\"dbVersion\"\\s*:\\s*\\d+"), "\"dbVersion\":999"),
+            // A transactions row with a missing cell fails part way, after the tables were cleared.
+            good.replaceFirst(Regex("\"rows\"\\s*:\\s*\\[\\s*\\["), "\"rows\":[[]],\"x\":[["),
+        )
+        bad.forEach { text ->
+            runCatching { BackupFile.restore(db, text.toByteArray(Charsets.UTF_8)) }
+            assertEquals("after a bad backup", 12, db.transactions().count().first())
+        }
+        db.close()
+    }
+
     @Test
     fun wrongPasswordChangesNothing() = runBlocking {
         val db = open()

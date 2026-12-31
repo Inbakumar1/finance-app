@@ -277,8 +277,11 @@ fun TransactionsScreen(
     val byDay = remember(state.rows) {
         state.rows.groupBy { Instant.ofEpochMilli(it.timeMillis).atZone(zone).toLocalDate() }.toList()
     }
+    // R25 (1.1.1): on a short screen (a phone turned sideways) the title and the three tiles step aside,
+    // so the first rows show without scrolling.
+    val short = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("transactions")) {
-        item { LargeTitle(stringResource(R.string.nav_spends)) }
+        if (!short) item { LargeTitle(stringResource(R.string.nav_spends)) }
         item {
             OutlinedTextField(
                 value = queryText,
@@ -363,7 +366,7 @@ fun TransactionsScreen(
             }
         }
         // UI2: Spent, Money in and Count for what is listed; transfers and card bill payments are in neither total.
-        if (state.rows.isNotEmpty()) item {
+        if (state.rows.isNotEmpty() && !short) item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SummaryTile("Spent", rupeesWhole(state.spendPaise), aagaaru.outflow, Modifier.weight(1f))
                 SummaryTile("Money in", rupeesWhole(state.moneyInPaise), aagaaru.good, Modifier.weight(1f))

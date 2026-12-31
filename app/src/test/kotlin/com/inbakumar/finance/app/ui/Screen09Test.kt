@@ -129,6 +129,23 @@ class Screen09Test {
         assertClickablesLabelled()
     }
 
+    // E11 (1.1.1): Tamil at twice the font size, the hardest case for long words; every tap still has a name.
+    @Config(fontScale = 2.0f, qualifiers = "ta-w393dp-h852dp-hdpi")
+    @Test fun homeTamilLargeText() {
+        shot("58-home-tamil-large-text") {
+            HomeScreen(
+                SampleData.homeState, zone, onViewCharts = {}, onManageBudgets = {}, onViewTransactions = {}, onOpenTransaction = {},
+                onCash = {}, onAccounts = {}, onViewBills = {}, onBillPaid = {}, onImport = {}, onReview = {},
+            )
+        }
+        assertClickablesLabelled()
+    }
+
+    @Config(fontScale = 2.0f, qualifiers = "ta-w393dp-h852dp-hdpi")
+    @Test fun summaryTamilLargeText() = shot("59-summary-tamil-large-text") {
+        SummaryScreen(summaries, aiOn = true, onAskAi = {}, onTurnOnAi = {}, onPdf = {})
+    }
+
     @Config(fontScale = 2.0f)
     @Test fun summaryLargeText() = shot("57-summary-large-text") {
         SummaryScreen(summaries, aiOn = true, onAskAi = {}, onTurnOnAi = {}, onPdf = {})

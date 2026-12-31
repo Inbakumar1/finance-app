@@ -1005,6 +1005,7 @@ private fun MainContent(
                     },
                 )
                 Route.BILLS -> BillsScreen(
+                    savingsPaise = wealth.dashboard?.netWorth?.bankPaise,
                     state = bills,
                     zone = zone,
                     hasTransactions = today.transactionCount > 0,

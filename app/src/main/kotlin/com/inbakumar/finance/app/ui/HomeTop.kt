@@ -321,6 +321,18 @@ fun ExpenseOverviewCard(state: HomeState, onOpen: () -> Unit) {
                 )
                 Text("${used / 10}.${used % 10}% of the budget used", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            // Owed from 1.1: the ribbon's line on Home: this month's Regular against one-off spending.
+            val split = state.split
+            if (split != null && split.regularPaise + split.exceptionalPaise > 0) {
+                SegmentBar(
+                    listOf(
+                        Segment("Regular", split.regularPaise, MaterialTheme.colorScheme.primary),
+                        Segment("Exceptional", split.exceptionalPaise, aagaaru.warn),
+                        Segment("Not sorted", split.unclassifiedPaise, MaterialTheme.colorScheme.outline),
+                    ),
+                    description = "Regular ${rupeesWhole(split.regularPaise)}, exceptional ${rupeesWhole(split.exceptionalPaise)}",
+                )
+            }
             if (state.netOfRefunds) Text("After refunds", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
