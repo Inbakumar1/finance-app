@@ -37,7 +37,8 @@ fun LargeTitle(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.titleLarge,
-        modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
+        // R21 (1.1.1): the title sits close under the top bar, not a big gap below it.
+        modifier = Modifier.padding(start = 20.dp, top = 2.dp, bottom = 4.dp),
     )
     if (LocalDecoration.current == DECORATION_SUBTLE) KolamLine(Modifier.padding(start = 20.dp, bottom = 6.dp))
 }

@@ -163,6 +163,8 @@ data class HomeState(
     val unpaidBills: Int = 0,
     /** Unpaid bills overdue or due within 5 days: the number on the bell. */
     val billsDueSoon: Int = 0,
+    /** R11 (1.1.1): part payments toward bills' current due dates, so Dues shows what is still unpaid. */
+    val paidSoFar: Map<Long, Long> = emptyMap(),
     val pendingDuplicates: Int = 0,
     val lastImport: ImportEntity? = null,
     /** Salary, refunds and cashback this month, for the Aagaaru meter. */
@@ -825,6 +827,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                             .sortedBy { it.nextDueEpochDay }
                         base.copy(
                             monthBills = monthBills,
+                            paidSoFar = repository.billPaidSoFar.value,
                             safe = com.inbakumar.finance.core.insights.SafeToSpend.of(
                                 moneyInPaise = base.moneyInPaise,
                                 monthlyBudgetPaise = base.monthlyBudgetPaise,
@@ -1481,7 +1484,8 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             else combine(db.sms().counts(), db.sms().notUnderstood()) { counts, list ->
                 SmsState(
                     canRead = allowed, reading = reading, added = counts?.added ?: 0, duplicates = counts?.duplicates ?: 0,
-                    lastReadMillis = counts?.lastReadMillis, notUnderstood = list, ignored = counts?.ignored ?: 0,
+                    // R6a: when Aagaaru last read the inbox, not when the newest bank SMS came.
+                    lastReadMillis = appSettings.lastSmsReadMillis.takeIf { it > 0 } ?: counts?.lastReadMillis, notUnderstood = list, ignored = counts?.ignored ?: 0,
                     reread = appSettings.lastReread,
                 )
             }

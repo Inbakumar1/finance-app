@@ -80,8 +80,10 @@ fun ReportScreen(
 
 private fun reportItems(scope: androidx.compose.foundation.lazy.LazyListScope, r: MonthReport) = with(scope) {
     item { Headline(r) }
-    if (r.historyMonths < 3) {
-        item { Note("Only ${r.historyMonths} earlier month(s) have spends, so \"usual\" is a rough guide here.") }
+    // R24, D2: no line about "usual" with nothing to compare, and the right plural.
+    if (r.historyMonths in 1..2) {
+        val months = if (r.historyMonths == 1) "1 earlier month has" else "${r.historyMonths} earlier months have"
+        item { Note("Only $months spends, so \"usual\" is a rough guide here.") }
     }
     if (r.totalPaise == 0L) return@with
 

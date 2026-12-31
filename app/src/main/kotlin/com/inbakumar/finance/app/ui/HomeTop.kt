@@ -21,6 +21,8 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -29,6 +31,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -96,7 +101,8 @@ fun KpiGrid(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             KpiTile(
                 Icons.Rounded.Event, "Dues this week",
-                if (due7.isEmpty()) "Nothing due" else rupeesWhole(due7.sumOf { it.amountPaise ?: 0L }),
+                // R11: the unpaid part, as Card use shows it.
+                if (due7.isEmpty()) "Nothing due" else rupeesWhole(due7.sumOf { ((it.amountPaise ?: 0L) - (state.paidSoFar[it.id] ?: 0L)).coerceAtLeast(0) }),
                 if (due7.isEmpty()) "Next 7 days" else if (due7.size == 1) "1 bill" else "${due7.size} bills",
                 warn = due7.isNotEmpty(), onClick = onBills, modifier = Modifier.weight(1f),
             )
@@ -134,9 +140,10 @@ private fun KpiTile(
     warn: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
-    val bg = if (strong) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
-    val fg = if (strong) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-    val sub = if (strong) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else if (warn) aagaaru.outflow else MaterialTheme.colorScheme.onSurfaceVariant
+    // R19 (1.1.1): an overspent tile turns the warning colour, even when it is a strong one.
+    val bg = when { strong && warn -> aagaaru.outflow; strong -> MaterialTheme.colorScheme.primary; else -> MaterialTheme.colorScheme.surface }
+    val fg = if (strong) androidx.compose.ui.graphics.Color.White.takeIf { warn } ?: MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val sub = if (strong) fg.copy(alpha = 0.85f) else if (warn) aagaaru.outflow else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         modifier.heightIn(min = 96.dp).background(bg, RoundedCornerShape(Space.cardCorner))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
@@ -148,7 +155,7 @@ private fun KpiTile(
             Spacer(Modifier.width(6.dp))
             Text(label, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(value, style = MaterialTheme.typography.titleMedium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        FitText(value, MaterialTheme.typography.titleMedium, fg)
         Text(note, style = MaterialTheme.typography.bodySmall, color = sub, maxLines = 2)
     }
 }
@@ -199,6 +206,64 @@ fun BalanceWarningLine(g: com.inbakumar.finance.app.data.BalanceGap, onOpen: () 
     }
 }
 
+/** R26 (1.1.1): one thing that waits on Don; [count] is how many it stands for (a question line is many). */
+data class NeedItem(val text: String, val urgent: Boolean, val onOpen: () -> Unit, val count: Int = 1)
+
+/** R13's words for a balance that doesn't match, for the Needs you line. */
+fun balanceGapText(g: com.inbakumar.finance.app.data.BalanceGap): String {
+    val diff = g.gap.unexplainedPaise
+    val what = (if (g.card) "Card" else "Account") + " ••${g.last4}"
+    return if (diff < 0) "$what: ${rupeesWhole(-diff)} more left it than your entries show"
+    else "$what: ${rupeesWhole(diff)} more came in than your entries show"
+}
+
+/**
+ * R26 (1.1.1): the one Needs you line on Home. One item opens its fix at once; more than one opens the
+ * list, each row going to its own fix. Red when a balance doesn't match, amber otherwise.
+ */
+@Composable
+fun NeedsYouLine(items: List<NeedItem>) {
+    var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val count = items.sumOf { it.count }
+    val tint = if (items.any { it.urgent }) aagaaru.outflow else aagaaru.warn
+    Column(
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+            .background(tint.copy(alpha = 0.10f), RoundedCornerShape(Space.cardCorner))
+            .then(if (items.any { it.urgent }) Modifier.testTag("balance-warning") else Modifier),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().clickable { if (items.size == 1) items.first().onOpen() else open = !open }
+                .heightIn(min = Space.minTouch).padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = tint)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(if (count == 1) "1 thing needs you" else "$count things need you", style = MaterialTheme.typography.titleSmall)
+                if (!open) Text(
+                    items.joinToString(" · ") { it.text }, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                if (items.size > 1 && open) Icons.Rounded.ExpandLess else if (items.size > 1) Icons.Rounded.ExpandMore else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = if (items.size > 1) (if (open) "Close the list" else "Show each one") else "Open",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (open) items.forEach { item ->
+            Row(
+                Modifier.fillMaxWidth().clickable(onClick = item.onOpen).heightIn(min = Space.minTouch)
+                    .padding(start = 48.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(item.text, style = MaterialTheme.typography.bodyMedium, color = if (item.urgent) aagaaru.outflow else MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
 /** HD-08: the day's kural from the set of thirty on wealth, Tamil first, then its meaning. */
 @Composable
 fun DailyKuralCard(zone: ZoneId) {
@@ -230,9 +295,12 @@ fun ExpenseOverviewCard(state: HomeState, onOpen: () -> Unit) {
     Group {
         Column(Modifier.clickable(onClick = onOpen).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Expense overview", style = MaterialTheme.typography.titleSmall)
-            Row {
+            // R17 (1.1.1): two by two, so four figures never touch on a narrow phone or with large text.
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Figure("This month", rupeesWhole(state.monthSpendPaise), Modifier.weight(1f))
                 Figure("Average", if (state.averagePaise > 0) rupeesWhole(state.averagePaise) else "Not yet", Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Figure("Budget", budget?.let { rupeesWhole(it) } ?: "None set", Modifier.weight(1f))
                 val left = budget?.let { it - state.monthSpendPaise }
                 Figure(
@@ -262,7 +330,7 @@ fun ExpenseOverviewCard(state: HomeState, onOpen: () -> Unit) {
 private fun Figure(label: String, value: String, modifier: Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
     Column(modifier.semantics(mergeDescendants = true) {}) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        Text(value, style = MaterialTheme.typography.titleSmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        FitText(value, MaterialTheme.typography.titleSmall, color)
     }
 }
 
@@ -317,4 +385,26 @@ fun SplitDonutCard(split: RegularitySplit, onClassify: () -> Unit) {
             }
         }
     }
+}
+
+/**
+ * R16 (1.1.1): one line that gets smaller until it fits, so an amount is never cut to "₹1,23,…".
+ * Stops at 60% of the style's size; past that the end is clipped rather than replaced by dots.
+ */
+@Composable
+fun FitText(text: String, style: androidx.compose.ui.text.TextStyle, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
+    var scale by androidx.compose.runtime.remember(text) { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    var ready by androidx.compose.runtime.remember(text) { androidx.compose.runtime.mutableStateOf(false) }
+    Text(
+        text,
+        style = style.copy(fontSize = style.fontSize * scale),
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Clip,
+        modifier = modifier.drawWithContent { if (ready) drawContent() },
+        onTextLayout = { r ->
+            if (r.hasVisualOverflow && scale > 0.6f) scale = (scale - 0.08f).coerceAtLeast(0.6f) else ready = true
+        },
+    )
 }

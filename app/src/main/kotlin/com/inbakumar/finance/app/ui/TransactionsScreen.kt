@@ -117,16 +117,27 @@ private fun accountText(t: TransactionEntity): String =
     listOfNotNull(t.bank?.trim()?.ifEmpty { null }, t.accountLast4?.let { "••$it" }).joinToString(" ")
 
 /**
+ * R12 (1.1.1): last 4 digits of Don's credit cards, set from Accounts. Null until they load, when the old
+ * guess stands; once known, digits that aren't a card's are a bank account, so a UPI or account debit
+ * is never called a card spend.
+ */
+@Volatile var knownCardDigits: Set<String>? = null
+
+/**
  * How it was paid, from what the row already says: Cash, UPI (a UPI id or "UPI" in its text),
- * ATM, Card when a card's last 4 digits are known, or nothing when it can't be told.
+ * ATM, Card when a card's last 4 digits are known, Account for a bank account's digits, or nothing.
  */
 fun paymentMethod(t: TransactionEntity): String? {
+    val cards = knownCardDigits
     val text = listOfNotNull(t.merchant, t.note, t.rawType, t.bank).joinToString(" ").lowercase()
     return when {
         t.bank.equals("Cash", ignoreCase = true) -> "Cash"
         t.kind == "ATM" -> "ATM"
         t.bank.equals("UPI", ignoreCase = true) || "upi" in text || Regex("""\S@[a-z]""").containsMatchIn(text) -> "UPI"
-        t.bank.equals("Card", ignoreCase = true) || t.accountLast4 != null && t.kind in SPEND_KINDS -> "Card"
+        t.bank.equals("Card", ignoreCase = true) -> "Card"
+        t.accountLast4 != null && t.kind in SPEND_KINDS && cards == null -> "Card"
+        t.accountLast4 != null && t.kind in SPEND_KINDS && (t.accountLast4.takeLast(4) in cards.orEmpty() || "card" in text) -> "Card"
+        t.accountLast4 != null && t.kind in SPEND_KINDS -> "Account"
         else -> null
     }
 }
@@ -150,6 +161,7 @@ fun shopTitle(t: TransactionEntity): String {
         else -> when (paymentMethod(t)) {
             "UPI" -> "UPI payment"
             "Card" -> "Card spend"
+            "Account" -> "Bank account spend"
             "Cash" -> "Cash spend"
             else -> "Spend"
         }

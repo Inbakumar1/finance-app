@@ -111,9 +111,12 @@ fun HomeScreen(
         item { Spacer(Modifier.height(4.dp)) }
         // HD-01: greeting by the time of day, and the money month's dates.
         if (ownerName.isNotEmpty()) item { HomeGreeting(ownerName, state.periodLabel ?: monthTitle(state.month), zone) }
-        if (state.health.isNotEmpty() && !state.loading) item { HealthBanner(state.health, onFixHealth) }
+        // R26 (1.1.1): with spends in, data checks and setup join the one Needs you line under the figures.
+        val quietTop = state.transactionCount > 0 && state.error == null
+        if (state.health.isNotEmpty() && !state.loading && !quietTop) item { HealthBanner(state.health, onFixHealth) }
         if (!smsCanRead && !state.loading && state.error == null) item { SmsTurnOnCard(onTurnOnSms, onSmsSettings) }
-        if (showSetup && setupTotal > 0 && setupDone < setupTotal && !state.loading) item { SetupCard(setupDone, setupTotal, onSetup) }
+        val setupOpen = showSetup && setupTotal > 0 && setupDone < setupTotal
+        if (setupOpen && !state.loading && !quietTop) item { SetupCard(setupDone, setupTotal, onSetup) }
         when {
             state.error != null -> item {
                 Group {
@@ -137,9 +140,15 @@ fun HomeScreen(
                     "bank SMS not read for over a day".takeIf { stale },
                 )
                 val waiting = questions.size + state.pendingDuplicates + smsNotUnderstood + state.billsDueSoon + (if (stale) 1 else 0)
-                if (waiting > 0) item { AttentionLine(waiting, parts.joinToString(" · ").replaceFirstChar { it.uppercase() }, onQuestions) }
-                // 1.1.1 (R13): a bank balance Aagaaru's entries don't explain, so a wrong total is seen the day it happens.
-                dashboard?.balanceWarning?.let { g -> item { BalanceWarningLine(g, onDataHealth) } }
+                // R26: everything that waits on Don is one line; with more than one kind, a tap opens each with its own fix.
+                // 1.1.1 (R13): a bank balance Aagaaru's entries don't explain is in it, so a wrong total is seen the day it happens.
+                val needs = buildList {
+                    dashboard?.balanceWarning?.let { g -> add(NeedItem(balanceGapText(g), true, onDataHealth)) }
+                    if (waiting > 0) add(NeedItem(parts.joinToString(" · ").replaceFirstChar { it.uppercase() }, false, onQuestions, waiting))
+                    state.health.forEach { h -> add(NeedItem(h.text, false, { onFixHealth(h.fixRoute) })) }
+                    if (setupOpen) add(NeedItem("Finish setting up: $setupDone of $setupTotal done", false, onSetup))
+                }
+                if (needs.isNotEmpty()) item { NeedsYouLine(needs) }
                 // V1 (1.1): Home answers three things, in this order: where you stand (above), what to act on
                 // (the line above and the top 3 insights, each opening its fix), and how the month is going.
                 // Charts by month, the class split and the bill calendar live on Insights and Bills.

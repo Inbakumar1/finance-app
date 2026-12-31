@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.layout.size
@@ -124,7 +126,7 @@ private fun CountingSection(
                     else "A salary up to ${state.salaryEarlyDays} day${if (state.salaryEarlyDays > 1) "s" else ""} before your month starts counts in that month. Other money in doesn't move.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { // R15: wraps instead of squashing
                     com.inbakumar.finance.core.period.FinMonth.EARLY_CHOICES.forEach { n ->
                         FilterChip(
                             selected = state.salaryEarlyDays == n, onClick = { onSalaryEarly(n) },
@@ -139,7 +141,7 @@ private fun CountingSection(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Average over")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { // R15: wraps instead of squashing
                     com.inbakumar.finance.app.settings.AppSettings.AVERAGE_CHOICES.forEach { n ->
                         FilterChip(selected = state.averageMonths == n, onClick = { onAverage(n) }, label = { Text("$n months") })
                     }
@@ -299,7 +301,7 @@ fun SettingsScreen(
                             }
                         }
                         Text("Tamil decoration")
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { // R15: wraps instead of squashing
                             listOf(DECORATION_SUBTLE to "Subtle", DECORATION_MINIMAL to "Minimal").forEach { (key, label) ->
                                 FilterChip(selected = state.decoration == key, onClick = { onDecoration(key) }, label = { Text(label) })
                             }
@@ -355,7 +357,7 @@ fun SettingsScreen(
                             if (e.added > 0 || e.matched > 0) TextButton(onClick = onUndoEmailImport) { Text("Undo everything the last email read changed") }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { // R15: wraps instead of squashing
                         if (state.folderName == null) {
                             Button(onClick = onPickFolder) { Text("Choose folder") }
                         } else {

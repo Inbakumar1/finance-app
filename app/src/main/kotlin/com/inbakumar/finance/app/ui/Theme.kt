@@ -116,6 +116,8 @@ internal fun schemeFor(p: Palette, dark: Boolean) = if (dark) {
         surface = Color(p.card), onSurface = Color(p.text),
         surfaceVariant = Color(p.subtle), onSurfaceVariant = Color(p.text2),
         surfaceContainer = Color(p.card), surfaceContainerHigh = Color(p.card), surfaceContainerLow = Color(p.card),
+        // R20 (1.1.1): an off switch, a slider track and a chip use these; unset they are the default lavender.
+        surfaceContainerHighest = Color(p.subtle), surfaceContainerLowest = Color(p.card),
         outline = Color(p.outline), outlineVariant = Color(p.border),
     )
 } else {
@@ -129,6 +131,8 @@ internal fun schemeFor(p: Palette, dark: Boolean) = if (dark) {
         surface = Color(p.card), onSurface = Color(p.text),
         surfaceVariant = Color(p.subtle), onSurfaceVariant = Color(p.text2),
         surfaceContainer = Color(p.card), surfaceContainerHigh = Color(p.card), surfaceContainerLow = Color(p.card),
+        // R20 (1.1.1): an off switch, a slider track and a chip use these; unset they are the default lavender.
+        surfaceContainerHighest = Color(p.subtle), surfaceContainerLowest = Color(p.card),
         outline = Color(p.outline), outlineVariant = Color(p.border),
     )
 }

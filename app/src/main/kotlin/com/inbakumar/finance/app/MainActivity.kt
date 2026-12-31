@@ -521,6 +521,8 @@ private fun MainContent(
     val queryText by vm.queryText.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val accounts by vm.accounts.collectAsStateWithLifecycle()
+    // R12: rows call a spend a card spend only for Don's credit cards.
+    com.inbakumar.finance.app.ui.knownCardDigits = accounts.cards.takeIf { accounts.rows.isNotEmpty() || it.isNotEmpty() }
     val notice by vm.notice.collectAsStateWithLifecycle()
     val sms by vm.sms.collectAsStateWithLifecycle()
     val bestCard by vm.bestCard.collectAsStateWithLifecycle()
@@ -707,7 +709,8 @@ private fun MainContent(
     // The category picker lists the most used first (#72), then A to Z.
     val categoryNames = categories.rows.map { it.name }
         .sortedWith(compareByDescending<String> { categoryUses[it] ?: 0 }.thenBy { it.lowercase() })
-        .ifEmpty { defaultCategories }
+        // R8: the 8 starter categories stay offered after the first one is used.
+        .let { used -> used + defaultCategories.filter { d -> used.none { it.equals(d, ignoreCase = true) } } }
 
     LaunchedEffect(notice) {
         notice?.let { snackbar.showSnackbar(it); vm.noticeShown() }
@@ -834,7 +837,8 @@ private fun MainContent(
                         }
                         // E7: the + sits up here on every screen that adds a spend, so it never covers a
                         // row's amount or a question's buttons, as in iPhone apps.
-                        if (route in setOf(Route.EXPENSES, Route.CATEGORY) && home.transactionCount > 0) {
+                        // R18 (1.1.1): Transactions too, where the round + covered the last row.
+                        if (route in setOf(Route.EXPENSES, Route.CATEGORY, Route.TRANSACTIONS) && home.transactionCount > 0) {
                             IconButton(onClick = { go(Route.ADD) }) { Icon(Icons.Rounded.Add, contentDescription = "Add a spend") }
                         }
                         if (TABS.none { it.first == route }) {
@@ -849,7 +853,7 @@ private fun MainContent(
             // UI1 question 4 (0.18.0): a round + on Home and Transactions; each list ends with space below its
             // last card, so the button never covers an amount. It hides while scrolling down.
             floatingActionButton = {
-                if (route in setOf(Route.HOME, Route.TRANSACTIONS) && home.transactionCount > 0 && fabVisible.value) {
+                if (route == Route.HOME && home.transactionCount > 0 && fabVisible.value) {
                     FloatingActionButton(
                         onClick = { go(Route.ADD) },
                         shape = androidx.compose.foundation.shape.CircleShape,

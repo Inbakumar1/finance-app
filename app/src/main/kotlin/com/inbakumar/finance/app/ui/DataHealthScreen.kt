@@ -145,7 +145,8 @@ private fun MoneyFixesGroup(log: com.inbakumar.finance.core.sms.MoneyFixes.Log, 
 @Composable
 private fun JobRow(label: String, atMillis: Long?, zone: ZoneId, now: Long, staleHours: Long) {
     val late = atMillis == null || now - atMillis > staleHours * 3_600_000L
-    GroupRow(label, (atMillis?.let { longDate(it, zone) } ?: "Never") + if (late) " · late" else "")
+    // R14: a job that never ran isn't late, it isn't set up yet.
+    GroupRow(label, atMillis?.let { longDate(it, zone) + if (late) " · late" else "" } ?: "Not set up yet")
 }
 
 private fun minutes(seconds: Long): String = when {
