@@ -135,7 +135,13 @@ class FinanceRepository(
                 database.reference().deleteRules(ORIGIN_IMPORT)
                 database.reference().deleteBills(ORIGIN_IMPORT)
                 val idsBySourceRow = HashMap<Int, Long>(parsed.transactions.size * 2)
-                parsed.transactions.chunked(CHUNK).forEach { batch ->
+                // 1.1.1 (T5): an entry Don removed stays removed when the backup brings it again.
+                val removed = removedEntries()
+                val toImport = if (removed.isEmpty()) parsed.transactions else parsed.transactions.filterNot { t ->
+                    val e = t.toEntity(ORIGIN_IMPORT)
+                    com.inbakumar.finance.core.entries.RemovedEntries.covers(removed, spendKey(e), e.amountPaise, e.timeMillis, e.accountLast4)
+                }
+                toImport.chunked(CHUNK).forEach { batch ->
                     val ids = database.transactions().insertAll(batch.map { it.toEntity(ORIGIN_IMPORT).withEdit(edits) })
                     batch.forEachIndexed { i, t -> idsBySourceRow[t.sourceRow] = ids[i] }
                 }
@@ -888,6 +894,8 @@ class FinanceRepository(
                 val ownLast4 = database.transactions().ownLast4().map { it.takeLast(4) }.toSet()
                 val payeeKeys = database.rules().payeeRulesNow().map { it.payeeKey }.toSet()
                 val taught = taughtRules()
+                val removed = removedEntries()
+                val utilityBills = ArrayList<SmsResult.Statement>()
                 var added = 0
                 var duplicates = 0
                 var notUnderstood = 0
@@ -904,7 +912,12 @@ class FinanceRepository(
                     val statements = ArrayList<SmsResult.Statement>()
                     val reread = ArrayList<Long>()
                     for (sms in fresh) {
-                        val r = SmsParser.parse(sms)
+                        // R7: a sender not on the bank list whose SMS reads like a bank's money message is kept
+                        // in Not understood under its own header, where Teach me can show how to read it.
+                        val r = SmsParser.parse(sms).let { first ->
+                            if (first != SmsResult.NotBank) first
+                            else SmsParser.unknownBankSender(sms)?.let { SmsResult.NotUnderstood(it, "sender not on the bank list") } ?: first
+                        }
                         if (sms.id in skipped) {
                             // Still not money: keep the row it already has.
                             if (r is SmsResult.Ignored || r is SmsResult.Statement || r == SmsResult.NotBank) continue
@@ -956,6 +969,16 @@ class FinanceRepository(
                                     (r.payeeLast4 in ownLast4 || "acct:" + r.payeeLast4 in payeeKeys)
                                 ) TxnKind.TRANSFER else r.kind
                                 val kinds = sameDirection(kind)
+                                // T4: Don said messages worded like this are not transactions; T5: he removed this money.
+                                if (com.inbakumar.finance.core.sms.TaughtSms.skips(r.bank, sms.body, taught)) {
+                                    rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_IGNORED, null, SKIPPED_BY_YOU)
+                                    continue
+                                }
+                                if (com.inbakumar.finance.core.entries.RemovedEntries.covers(removed, null, r.amountPaise, sms.timeMillis, r.last4)) {
+                                    duplicates++
+                                    rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_DUPLICATE, null, null)
+                                    continue
+                                }
                                 val ref = r.referenceNo
                                 // R3: an entry from an import, the email file or typed by Don is the same money; another
                                 // bank SMS is a second payment unless it is the same text sent twice ("Charged twice?" asks).
@@ -1032,7 +1055,8 @@ class FinanceRepository(
                                 )
                             }
                             is SmsResult.Ignored -> {
-                                rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_IGNORED, null, null)
+                                // E3: the reason is kept (never the text), for the Skipped list on Bank SMS.
+                                rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_IGNORED, null, r.reason)
                                 if (r.reason in SmsParser.LEFTOVER_REASONS) leftovers += SmsLeftoverEntity(sms.id, sms.timeMillis, r.bank, r.reason)
                             }
                             // A card statement becomes a card bill reminder (sheet row 22), and Ilakya still hears of it.
@@ -1041,8 +1065,12 @@ class FinanceRepository(
                                 leftovers += SmsLeftoverEntity(sms.id, sms.timeMillis, r.bank, "statement")
                                 statements += r
                             }
-                            // Personal and shop messages are not recorded at all.
-                            SmsResult.NotBank -> {}
+                            // Personal and shop messages are not recorded at all. R10: an electricity, gas or water
+                            // bill from the company's own sender becomes a bill with a reminder.
+                            SmsResult.NotBank -> SmsParser.utilityBill(sms)?.let { st ->
+                                rows += SmsSeenEntity(sms.id, sms.timeMillis, st.bank, SMS_IGNORED, null, "bill")
+                                utilityBills += st
+                            }
                         }
                     }
                     reread.chunked(500).forEach { database.sms().forget(it) }
@@ -1057,6 +1085,7 @@ class FinanceRepository(
                     database.sms().insert(rows)
                     database.sms().insertLeftovers(leftovers)
                     statements.forEach { keepCardBill(database, it, nowMillis) }
+                    utilityBills.forEach { keepUtilityBill(database, it, nowMillis) }
                     database.categories().fillFromTransactions()
                     database.transactions().applyPayeeRules(SPEND_KINDS)
                     applyAutoKinds(database)
@@ -2113,7 +2142,8 @@ class FinanceRepository(
     private suspend fun keepCardBill(database: FinanceDatabase, st: SmsResult.Statement, nowMillis: Long) {
         val due = st.dueDate ?: return
         val key = "sms-card-" + (st.last4 ?: st.bank.lowercase().replace(' ', '-'))
-        val name = st.bank + " card" + (st.last4?.let { " ••$it" } ?: "")
+        // R24: "SBI Card" is not "SBI Card card".
+        val name = (if (st.bank.trim().endsWith("card", ignoreCase = true)) st.bank.trim() else st.bank.trim() + " card") + (st.last4?.let { " ••$it" } ?: "")
         val old = database.bills().allNow().firstOrNull { it.autoKey == key }
         if (old == null) {
             database.bills().insert(
@@ -2129,6 +2159,100 @@ class FinanceRepository(
             )
         }
     }
+
+    /**
+     * R10: an electricity, gas or water bill SMS becomes that bill's reminder, like a card statement. One bill
+     * per sender and consumer number; a bill Don edited, or already marked paid for that date, is left alone.
+     */
+    private suspend fun keepUtilityBill(database: FinanceDatabase, st: SmsResult.Statement, nowMillis: Long) {
+        val due = st.dueDate ?: return
+        val key = "sms-bill-" + st.bank.lowercase() + (st.last4?.let { "-$it" } ?: "")
+        val name = "Bill from " + st.bank + (st.last4?.let { " ••$it" } ?: "")
+        val old = database.bills().allNow().firstOrNull { it.autoKey == key }
+        if (old == null) {
+            database.bills().insert(
+                BillEntity(
+                    autoKey = key, name = name, billType = "UTILITY", accountLast4 = st.last4, amountPaise = st.totalDuePaise,
+                    intervalMonths = 1, dueDay = due.dayOfMonth, nextDueEpochDay = due.toEpochDay(), lastPaidDueEpochDay = null,
+                    lastPaidAtMillis = null, source = BILL_SMS, edited = false, active = true, updatedAtMillis = nowMillis,
+                ),
+            )
+        } else if (!old.edited && (old.lastPaidDueEpochDay == null || old.lastPaidDueEpochDay < due.toEpochDay())) {
+            database.bills().update(
+                old.copy(amountPaise = st.totalDuePaise, dueDay = due.dayOfMonth, nextDueEpochDay = due.toEpochDay(), updatedAtMillis = nowMillis),
+            )
+        }
+    }
+
+    // ---- 1.1.1 (T4, T5): Don removes any entry, with Undo ----
+
+    private val removedFile get() = java.io.File(context.filesDir, REMOVED_ENTRIES_FILE)
+
+    /** Entries Don removed, oldest first. Empty when none or when the file can't be opened. */
+    fun removedEntries(): List<com.inbakumar.finance.core.entries.RemovedEntries.Entry> =
+        runCatching { com.inbakumar.finance.core.entries.RemovedEntries.fromJson(SealedText.read(removedFile)) }.getOrDefault(emptyList())
+
+    /**
+     * T5: removes any entry, whatever added it, keeping all of it for Undo and remembering it, so the same
+     * money never comes back from an SMS, the email file or a backup import. T4: with [notMoneyBody], the SMS
+     * text behind the entry, messages worded like it from that bank are skipped from now on too.
+     * Returns the removed entry's key, for Undo, or null when there was nothing to remove.
+     */
+    suspend fun removeEntry(id: Long, notMoneyBody: String? = null, nowMillis: Long = System.currentTimeMillis()): String? = withContext(Dispatchers.IO) {
+        val db = database()
+        val t = db.transactions().get(id) ?: return@withContext null
+        val lib = com.inbakumar.finance.core.entries.RemovedEntries
+        val taught = com.inbakumar.finance.core.sms.TaughtSms
+        val bank = t.bank ?: "Bank"
+        val rule = notMoneyBody?.let { taught.teach(bank, it, 0, false, null, taught.NOT_MONEY) }
+        val entry = lib.Entry(
+            key = spendKey(t), timeMillis = t.timeMillis, amountPaise = t.amountPaise, currency = t.currency, kind = t.kind,
+            rawType = t.rawType, bank = t.bank, accountLast4 = t.accountLast4, merchant = t.merchant, note = t.note,
+            category = t.category, referenceNo = t.referenceNo, fromSms = t.fromSms, origin = t.origin, regularityOwn = t.regularityOwn,
+            removedAtMillis = nowMillis, skipWords = rule?.words, skipBank = rule?.bank,
+        )
+        SealedText.write(removedFile, lib.toJson(lib.with(removedEntries(), entry)))
+        if (rule != null) {
+            val rules = taughtRules().filterNot { it.bank == rule.bank && taught.likeness(it.words, rule.words) >= 0.95 } + rule
+            SealedText.write(taughtFile, taught.toJson(rules))
+        }
+        db.withTransaction {
+            db.transactions().deleteAny(id)
+            db.sms().smsFor(id)?.let { db.sms().setOutcome(it, if (rule != null) SMS_IGNORED else SMS_DUPLICATE, null, if (rule != null) SKIPPED_BY_YOU else null) }
+        }
+        logChange(com.inbakumar.finance.core.health.ChangeLog.YOU, if (rule != null) "Marked not a transaction" else "Removed an entry", 1, nowMillis)
+        entry.key
+    }
+
+    /** Undo for [removeEntry]: the entry comes back as it was, and a "not a transaction" rule it made is dropped. */
+    suspend fun restoreEntry(key: String, nowMillis: Long = System.currentTimeMillis()): Boolean = withContext(Dispatchers.IO) {
+        val lib = com.inbakumar.finance.core.entries.RemovedEntries
+        val list = removedEntries()
+        val e = list.lastOrNull { it.key == key } ?: return@withContext false
+        val db = database()
+        db.transactions().insert(
+            TransactionEntity(
+                sourceRow = 0, timeMillis = e.timeMillis, amountPaise = e.amountPaise, currency = e.currency, kind = e.kind,
+                rawType = e.rawType, bank = e.bank, accountLast4 = e.accountLast4, merchant = e.merchant, note = e.note,
+                category = e.category, referenceNo = e.referenceNo, fromSms = e.fromSms, origin = e.origin, regularityOwn = e.regularityOwn,
+            ),
+        )
+        SealedText.write(removedFile, lib.toJson(lib.without(list, key)))
+        val words = e.skipWords
+        if (words != null) {
+            val taught = com.inbakumar.finance.core.sms.TaughtSms
+            val rules = taughtRules().filterNot { it.kind == taught.NOT_MONEY && it.bank == e.skipBank && taught.likeness(it.words, words) >= 0.95 }
+            SealedText.write(taughtFile, taught.toJson(rules))
+        }
+        logChange(com.inbakumar.finance.core.health.ChangeLog.YOU, "Brought back a removed entry", 1, nowMillis)
+        true
+    }
+
+    /** The SMS inbox id behind an entry an SMS added, for "Not a transaction" to read its wording. */
+    suspend fun smsIdFor(id: Long): Long? = withContext(Dispatchers.IO) { database().sms().smsFor(id) }
+
+    /** E3: bank SMS skipped on purpose lately, with the reason only (never the text). */
+    suspend fun skippedSms(): List<SmsSeenEntity> = withContext(Dispatchers.IO) { database().sms().skippedRecent() }
 
     /** Subscriptions in the last 7 months of spends, soonest next charge first. */
     suspend fun subscriptions(nowMillis: Long = System.currentTimeMillis()): List<Subscription> = withContext(Dispatchers.IO) {
@@ -2450,8 +2574,15 @@ class FinanceRepository(
         var already = 0
         smsLock.withLock {
             database.withTransaction {
+                val removed = removedEntries()
                 for (e in file.emails.sortedBy { it.timeMillis }) {
                     if (e.id in seen) { already++; continue }
+                    // 1.1.1 (T5): the email copy of an entry Don removed stays out.
+                    if (com.inbakumar.finance.core.entries.RemovedEntries.covers(removed, null, e.amountPaise, e.timeMillis, e.last4)) {
+                        database.emails().insert(EmailSeenEntity(e.id, nowMillis, null, EMAIL_REMOVED))
+                        already++
+                        continue
+                    }
                     val window = 3 * 3_600_000L
                     val candidates = database.transactions()
                         .emailCandidates(e.amountPaise, SPEND_KINDS, e.timeMillis - window, e.timeMillis + window)
@@ -2746,6 +2877,12 @@ internal const val BALANCE_WARNING_PAISE = 1_000L * 100
 /** 1.1.1 (R5): the start of a debit card question's answer code: "DEBIT:<card>:<account or own>". */
 internal const val DEBIT_PREFIX = "DEBIT:"
 
+/** 1.1.1 (T4, T5): entries Don removed, kept whole for Undo and so the same money never comes back. */
+internal const val REMOVED_ENTRIES_FILE = "removed-entries.json"
+
+/** E3: the reason kept for an SMS skipped because Don said messages worded like it are not transactions. */
+internal const val SKIPPED_BY_YOU = "you said not a transaction"
+
 /** 1.1.1: the fixes made to entries saved before the money fixes, with what each was, for undo. */
 internal const val MONEY_FIXES_FILE = "money-fixes.json"
 /** 1.1: the day's gold rates from the morning file. */
@@ -2759,5 +2896,5 @@ private const val SHOP_PICTURE_PX = 128
 internal val SIDE_FILES = setOf(
     "shop-names.json", SHOP_PICTURES_FILE, "taught-sms.json", "wealth.json", "balance-history.json",
     "change-log.json", "card-rules.json", "my-accounts.json", "my-cards.json", NET_WORTH_MONTHS_FILE,
-    AUTO_KINDS_FILE, GOLD_RATES_FILE, NET_WORTH_DAYS_FILE, MONEY_FIXES_FILE,
+    AUTO_KINDS_FILE, GOLD_RATES_FILE, NET_WORTH_DAYS_FILE, MONEY_FIXES_FILE, REMOVED_ENTRIES_FILE,
 )

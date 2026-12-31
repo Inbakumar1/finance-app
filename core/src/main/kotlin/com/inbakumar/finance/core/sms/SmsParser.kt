@@ -340,6 +340,56 @@ object SmsParser {
     private val refundWordsRe = Regex("""\b(?:refund|refunded|cashback)\b""")
     private val debitCardRe = Regex("""\bdebit\s*card\b""")
 
+    /** R7: a business sender's header ("AD-XYZBNK-S"): two letters, a dash, six letters or digits, maybe a type. */
+    private val dltSenderRe = Regex("""^[A-Z]{2}-([A-Z0-9]{6})(?:-[STGP])?$""")
+    private val unknownMoneyRe = Regex("""\b(debited|credited|withdrawn|spent on)\b""")
+    private val unknownAccountRe = Regex("""\b(a/c|acct|account|card|upi)\b""")
+
+    /**
+     * 1.1.1 (R7): the header of a business sender that is not on the bank list but whose SMS reads like a
+     * bank's money message (an amount and account or payment words, and no one-time code). Such an SMS is
+     * kept in Not understood with this header, so a missed bank is never invisible. Null otherwise.
+     */
+    fun unknownBankSender(sms: SmsMessage): String? {
+        if (bankOf(sms.sender) != null) return null
+        val code = dltSenderRe.matchEntire(sms.sender.uppercase().trim())?.groupValues?.get(1) ?: return null
+        if (sms.sender.uppercase().trim().endsWith("-P")) return null
+        val lower = sms.body.replace(Regex("""\s+"""), " ").lowercase()
+        if (otpCodeRes.any { it.containsMatchIn(lower) }) return null
+        // A shop's order message says "paid"; a bank says "debited from your a/c" or "credited to your account".
+        if (!amountRe.containsMatchIn(sms.body) || !unknownMoneyRe.containsMatchIn(lower) || !unknownAccountRe.containsMatchIn(lower)) return null
+        if (utilityBill(sms) != null) return null
+        return code
+    }
+
+    private val billWordsRe = Regex("""\b(bill|electricity|power|energy|gas|water)\b""")
+    private val billAmountRe = Regex(
+        """\b(?:bill\s*(?:amount|amt\.?|of)|amount\s*(?:due|payable)|amt\s*due|net\s*payable|total\s*payable|payable\s*amount)\s*(?:is|of|:|-)?\s*(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val consumerRe = Regex("""\b(?:consumer|ca|k|account|acct|a/c|bp|customer|service)\s*(?:no\.?|number|id)?\s*[:.-]?\s*[xX*]*(\d{4,})""", RegexOption.IGNORE_CASE)
+    private val paidBillRe = Regex("""\b(received|paid|payment of|thank you|successful)\b""")
+
+    /**
+     * 1.1.1 (R10): an electricity, gas or water bill from the company's own sender (not a bank): the
+     * amount due and the due date become a bill with a reminder. [SmsResult.Statement.bank] is the
+     * sender's header, [SmsResult.Statement.last4] the last 4 digits of the consumer number when given.
+     * A payment receipt is not a bill. Null when the SMS isn't one.
+     */
+    fun utilityBill(sms: SmsMessage): SmsResult.Statement? {
+        if (bankOf(sms.sender) != null) return null
+        val header = sms.sender.uppercase().trim()
+        val code = dltSenderRe.matchEntire(header)?.groupValues?.get(1) ?: return null
+        if (header.endsWith("-P")) return null
+        val text = sms.body.replace(Regex("""\s+"""), " ").trim()
+        val lower = text.lowercase()
+        if (!billWordsRe.containsMatchIn(lower) || paidBillRe.containsMatchIn(lower)) return null
+        val total = billAmountRe.find(text)?.let { toPaise(it.groupValues[1]) }?.takeIf { it > 0 } ?: return null
+        val due = (dueDateRe.find(text) ?: byDateRe.find(text))?.let { m -> dateOf(m.groupValues[1], m.groupValues[2], m.groupValues[3]) } ?: return null
+        val consumer = consumerRe.find(text)?.groupValues?.get(1)?.takeLast(4)
+        return SmsResult.Statement(code, consumer, total, null, due)
+    }
+
     /** [re] found in [part], leaving out a failure word that only says what would happen ("if it failed"). */
     private fun found(re: Regex, kind: String, part: String): Boolean =
         re.findAll(part).any { m -> kind !in failureKinds || !conditionalBefore.containsMatchIn(part.substring(0, m.range.first)) }

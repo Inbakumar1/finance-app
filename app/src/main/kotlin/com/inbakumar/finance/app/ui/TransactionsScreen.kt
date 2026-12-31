@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -439,6 +440,11 @@ fun TransactionSheet(
     onRemoveShopPicture: (() -> Unit)? = null,
     /** UI2 question 4 (0.18.0): the one earlier purchase this refund most likely belongs to; shown only, never linked. */
     likelyPurchase: TransactionEntity? = null,
+    /** T4 (1.1.1): for an entry an SMS added: remove it and skip messages worded like it from now on. */
+    onNotTransaction: (() -> Unit)? = null,
+    /** T3 (1.1.1): the category's own Regular or Exceptional class, and setting it right here. */
+    categoryClass: com.inbakumar.finance.core.classify.Regularity? = null,
+    onCategoryClass: ((com.inbakumar.finance.core.classify.Regularity?) -> Unit)? = null,
 ) {
     val current = categoryName(t.category)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -446,7 +452,15 @@ fun TransactionSheet(
             Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(shopTitle(t), style = MaterialTheme.typography.titleMedium)
+            // T1 (1.1.1): the shop, amount, date and account are where the eye goes to fix something,
+            // so a tap there opens the edit form.
+            Row(
+                Modifier.fillMaxWidth().clickable(onClickLabel = "Edit this entry", onClick = onEdit).heightIn(min = Space.minTouch),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(shopTitle(t), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Icon(Icons.Rounded.Edit, contentDescription = "Edit", tint = MaterialTheme.colorScheme.primary)
+            }
             if (namedByYou) {
                 Text(
                     "Named by you · later SMS from this shop get this name too",
@@ -458,8 +472,10 @@ fun TransactionSheet(
                 Text("UPI id $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(
-                listOf(rupees(t.amountPaise), longDate(t.timeMillis, zone), accountText(t)).filter { it.isNotEmpty() }.joinToString(" · "),
+                listOf(if (t.currency != "INR") foreignAmount(t) else rupees(t.amountPaise), longDate(t.timeMillis, zone), accountText(t))
+                    .filter { it.isNotEmpty() }.joinToString(" · "),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clickable(onClickLabel = "Edit this entry", onClick = onEdit),
             )
             likelyPurchase?.let { p ->
                 Text(
@@ -532,7 +548,11 @@ fun TransactionSheet(
                 }
             }
             if (onRegularity != null && t.kind in SPEND_KINDS) {
-                RegularityPicker(regularity, hasShop = !t.merchant.isNullOrBlank(), onPick = onRegularity)
+                RegularityPicker(
+                    regularity, hasShop = !t.merchant.isNullOrBlank(), onPick = onRegularity,
+                    own = regularity, category = current,
+                    categoryClass = categoryClass, onCategoryClass = onCategoryClass,
+                )
             }
             TextButton(onClick = onEdit, modifier = Modifier.padding(top = 4.dp)) { Text("Edit amount, shop, date or type") }
             if (onShopPicture != null && shopPictureKey(t) != null) {
@@ -555,9 +575,12 @@ fun TransactionSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            } else {
-                TextButton(onClick = onDelete) { Text("Delete this spend", color = aagaaru.outflow) }
             }
+            // T4, T5 (1.1.1): any entry can be removed, with Undo, and it never comes back.
+            if (onNotTransaction != null) {
+                TextButton(onClick = onNotTransaction) { Text("Not a transaction: skip messages like this", color = aagaaru.outflow) }
+            }
+            TextButton(onClick = onDelete) { Text(if (t.origin == ORIGIN_MANUAL) "Delete this spend" else "Delete this entry", color = aagaaru.outflow) }
         }
     }
 }

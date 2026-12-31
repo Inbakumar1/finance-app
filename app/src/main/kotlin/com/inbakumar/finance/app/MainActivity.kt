@@ -712,6 +712,15 @@ private fun MainContent(
     LaunchedEffect(notice) {
         notice?.let { snackbar.showSnackbar(it); vm.noticeShown() }
     }
+    // 1.1.1: a removal the snackbar offers to undo.
+    val undoable by vm.undoable.collectAsStateWithLifecycle()
+    LaunchedEffect(undoable) {
+        undoable?.let { u ->
+            val result = snackbar.showSnackbar(u.message, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Long)
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) u.undo()
+            vm.undoableShown()
+        }
+    }
     // F23: the dashboard's figures, once Home's data is open (after the lock), and again when it changes.
     LaunchedEffect(home.loading, home.error, home.transactionCount, home.monthSpendPaise) {
         if (!home.loading && home.error == null) vm.loadWealth()
@@ -1230,8 +1239,13 @@ private fun MainContent(
             suggestions = suggestions,
             namedByYou = t.merchant?.trim()?.lowercase()?.let { it in namesGiven } == true,
             onMoreCategories = { pickingCategoryFor = t; openTransaction = null },
-            onCategory = { c -> vm.setCategory(t.id, c); openTransaction = null },
-            onDelete = { vm.deleteSpend(t.id); openTransaction = null },
+            // T2: the sheet stays open after a category pick and ticks the new one; Done or a swipe closes it.
+            onCategory = { c -> vm.setCategory(t.id, c); openTransaction = t.copy(category = c) },
+            // T5: any entry can be removed, with Undo; T4: one an SMS added can also skip messages like it.
+            onDelete = { vm.removeEntry(t); openTransaction = null },
+            onNotTransaction = if (t.origin == "sms") ({ vm.removeEntry(t, notTransaction = true); openTransaction = null }) else null,
+            categoryClass = transactions.categoryClass[com.inbakumar.finance.app.ui.categoryName(t.category)],
+            onCategoryClass = { r -> vm.setCategoryRegularity(com.inbakumar.finance.app.ui.categoryName(t.category), r) },
             onDismiss = { openTransaction = null },
             onEdit = { editingTransaction = t; openTransaction = null },
             // 1.1 (P10): the sheet stays open after a pick and shows it at once; Don closes it himself.
@@ -1260,7 +1274,7 @@ private fun MainContent(
         com.inbakumar.finance.app.ui.CategoryPickerSheet(
             categories = categoryNames,
             current = com.inbakumar.finance.app.ui.categoryName(t.category),
-            onPick = { c -> vm.setCategory(t.id, c); pickingCategoryFor = null },
+            onPick = { c -> vm.setCategory(t.id, c); pickingCategoryFor = null; openTransaction = t.copy(category = c) },
             onManage = { pickingCategoryFor = null; go(Route.CATEGORIES) },
             onNew = { edit ->
                 vm.addCategoryWithLook(edit)

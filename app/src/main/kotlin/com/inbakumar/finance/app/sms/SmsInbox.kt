@@ -15,6 +15,24 @@ object SmsInbox {
     fun canRead(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
 
+    /** 1.1.1 (T4): one SMS by its inbox id, or null when it's gone or SMS can't be read. */
+    fun byId(context: Context, id: Long): SmsMessage? {
+        if (!canRead(context)) return null
+        return context.contentResolver.query(
+            Telephony.Sms.Inbox.CONTENT_URI,
+            arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+            "${Telephony.Sms._ID} = ?",
+            arrayOf(id.toString()),
+            null,
+        )?.use { c ->
+            if (!c.moveToFirst()) return@use null
+            SmsMessage(
+                c.getLong(c.getColumnIndexOrThrow(Telephony.Sms._ID)), c.getString(c.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)).orEmpty(),
+                c.getString(c.getColumnIndexOrThrow(Telephony.Sms.BODY)).orEmpty(), c.getLong(c.getColumnIndexOrThrow(Telephony.Sms.DATE)),
+            )
+        }
+    }
+
     fun read(context: Context, fromMillis: Long, limit: Int = 5_000): List<SmsMessage> {
         if (!canRead(context)) return emptyList()
         val out = ArrayList<SmsMessage>()

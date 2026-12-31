@@ -265,6 +265,8 @@ data class TransactionsState(
     val moneyInPaise: Long = 0,
     /** V9 (1.1): last month's spends up to the same day; null when searching or for a quick range. */
     val lastMonthSpendPaise: Long? = null,
+    /** T3 (1.1.1): each category's Regular or Exceptional class, for the sheet to say where a spend's class comes from. */
+    val categoryClass: Map<String, Regularity> = emptyMap(),
 )
 
 /**
@@ -672,6 +674,43 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     /** A short line for the snackbar. */
     fun notice(text: String) { _notice.value = text }
 
+    /** 1.1.1: a change the snackbar offers to undo. */
+    data class Undoable(val message: String, val undo: () -> Unit)
+    private val _undoable = MutableStateFlow<Undoable?>(null)
+    val undoable: StateFlow<Undoable?> = _undoable.asStateFlow()
+    fun undoableShown() { _undoable.value = null }
+
+    /**
+     * T5: removes any entry, whatever added it, with Undo; it never comes back from an SMS, the email file or a
+     * backup import. T4 ([notTransaction]): also skips messages worded like its SMS from now on.
+     */
+    fun removeEntry(t: TransactionEntity, notTransaction: Boolean = false) {
+        viewModelScope.launch {
+            runCatching {
+                val body = if (notTransaction) {
+                    repository.smsIdFor(t.id)?.let { com.inbakumar.finance.app.sms.SmsInbox.byId(getApplication(), it)?.body }
+                        ?: error("The bank SMS behind this entry is no longer on the phone, so only this entry can be removed.")
+                } else null
+                repository.removeEntry(t.id, body)
+            }.onSuccess { key ->
+                if (key != null) {
+                    _undoable.value = Undoable(if (notTransaction) "Removed. Messages like it are skipped from now on." else "Entry removed") {
+                        viewModelScope.launch { runCatching { repository.restoreEntry(key) }.onSuccess { _notice.value = "Brought back" } }
+                    }
+                }
+            }.onFailure {
+                if (it is CancellationException) throw it
+                crashLog.record("Remove failed", it)
+                _notice.value = it.message?.takeIf { m -> m.length < 160 } ?: "That didn't save."
+            }
+        }
+    }
+
+    /** Data health's list of removed entries, newest first. */
+    fun removedEntries(): List<com.inbakumar.finance.core.entries.RemovedEntries.Entry> = repository.removedEntries().asReversed()
+
+    fun restoreEntry(key: String) = dataWork("Brought back") { repository.restoreEntry(key) }
+
     /** X6: removes the spends the last email file added. */
     fun undoLastEmailImport() {
         viewModelScope.launch {
@@ -1061,6 +1100,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                         },
                         hitLimit = searching && all.size >= SEARCH_LIMIT,
                         lastMonthSpendPaise = lastMonth,
+                        categoryClass = categoryClass,
                     )
                 }
             }

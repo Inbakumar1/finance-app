@@ -198,9 +198,44 @@ fun RegularityTag(r: Regularity?) {
 
 /** In the transaction sheet: Regular or Exceptional for this spend, or for every spend at the shop. */
 @Composable
-fun RegularityPicker(current: Regularity?, hasShop: Boolean, onPick: (Regularity?, Boolean) -> Unit) {
+fun RegularityPicker(
+    current: Regularity?,
+    hasShop: Boolean,
+    onPick: (Regularity?, Boolean) -> Unit,
+    /** T3 (1.1.1): Don's own choice for this one spend, the category's name and its class. */
+    own: Regularity? = null,
+    category: String? = null,
+    categoryClass: Regularity? = null,
+    onCategoryClass: ((Regularity?) -> Unit)? = null,
+) {
     var wholeShop by remember { mutableStateOf(false) }
     Text("Regular or exceptional", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
+    // T3 (1.1.1): the class comes from the category by default; this spend only overrides it.
+    if (category != null && onCategoryClass != null) {
+        if (categoryClass != null && categoryClass != Regularity.UNCLASSIFIED) {
+            Text(
+                "${categoryClass.label}, from $category" + if (own != null && own != Regularity.UNCLASSIFIED && own != categoryClass) ". This spend: ${own.label}" else "",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val other = if (categoryClass == Regularity.REGULAR) Regularity.EXCEPTIONAL else Regularity.REGULAR
+            val thisTime = own == other
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.heightIn(min = Space.minTouch).clickable { onPick(if (thisTime) null else other, false) },
+            ) {
+                Switch(checked = thisTime, onCheckedChange = { on -> onPick(if (on) other else null, false) })
+                Spacer(Modifier.width(8.dp))
+                Text("${other.label} this time", style = MaterialTheme.typography.bodyMedium)
+            }
+            return
+        }
+        Text("$category has no class yet. Set it once for all its spends:", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { onCategoryClass(Regularity.REGULAR) }) { Text("Regular") }
+            OutlinedButton(onClick = { onCategoryClass(Regularity.EXCEPTIONAL) }) { Text("Exceptional") }
+        }
+        Text("Or just this spend:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(selected = current == Regularity.REGULAR, onClick = { onPick(Regularity.REGULAR, wholeShop) }, label = { Text("Regular") })
         FilterChip(selected = current == Regularity.EXCEPTIONAL, onClick = { onPick(Regularity.EXCEPTIONAL, wholeShop) }, label = { Text("Exceptional") })

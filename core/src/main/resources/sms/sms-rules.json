@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "note": "Bank sender codes and the phrases that mark a bank SMS as a reminder, not money. Checked in this order. Edit and raise version when adding banks or phrases.",
   "banks": [
     {
@@ -157,6 +157,58 @@
     {
       "code": "SCBANK",
       "bank": "Standard Chartered"
+    },
+    {
+      "code": "INDBNK",
+      "bank": "Indian Bank"
+    },
+    {
+      "code": "IOBCHN",
+      "bank": "Indian Overseas Bank"
+    },
+    {
+      "code": "IOBANK",
+      "bank": "Indian Overseas Bank"
+    },
+    {
+      "code": "BOIIND",
+      "bank": "Bank of India"
+    },
+    {
+      "code": "BOISMS",
+      "bank": "Bank of India"
+    },
+    {
+      "code": "CENTBK",
+      "bank": "Central Bank of India"
+    },
+    {
+      "code": "UCOBNK",
+      "bank": "UCO Bank"
+    },
+    {
+      "code": "IDBIBK",
+      "bank": "IDBI Bank"
+    },
+    {
+      "code": "BOMBNK",
+      "bank": "Bank of Maharashtra"
+    },
+    {
+      "code": "SIBSMS",
+      "bank": "South Indian Bank"
+    },
+    {
+      "code": "KVBANK",
+      "bank": "Karur Vysya Bank"
+    },
+    {
+      "code": "CUBANK",
+      "bank": "City Union Bank"
+    },
+    {
+      "code": "TMBANK",
+      "bank": "Tamilnad Mercantile Bank"
     }
   ],
   "reminders": [

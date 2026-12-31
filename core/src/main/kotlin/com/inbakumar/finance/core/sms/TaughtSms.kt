@@ -53,6 +53,18 @@ object TaughtSms {
             .maxByOrNull { it.second }?.first
     }
 
+    /**
+     * 1.1.1 (T4): true when Don said a message worded like [body] from [bank] is not a transaction. Even an
+     * SMS that reads as money is then skipped, so the match is stricter than for teaching ([STRICT]): a real
+     * spend in the same bank's usual wording is never caught by it.
+     */
+    fun skips(bank: String, body: String, rules: List<Rule>): Boolean {
+        val w = words(body)
+        return rules.any { it.kind == NOT_MONEY && it.bank == bank && likeness(it.words, w) >= STRICT }
+    }
+
+    const val STRICT = 0.9
+
     /** How alike two word lists are, 0 to 1. */
     fun likeness(a: List<String>, b: List<String>): Double {
         if (a.isEmpty() || b.isEmpty()) return 0.0

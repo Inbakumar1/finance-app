@@ -453,6 +453,10 @@ interface TransactionDao {
     )
     suspend fun spendBetweenNow(spendKinds: List<String>, fromMillis: Long, toMillis: Long): SpendTotal
 
+    /** 1.1.1 (T5): any entry; the repository keeps a copy for Undo and so it never comes back. */
+    @Query("DELETE FROM transactions WHERE id = :id")
+    suspend fun deleteAny(id: Long): Int
+
     /** Only Don's own entries can be deleted; imported rows come back with the next import. */
     @Query("DELETE FROM transactions WHERE id = :id AND origin = 'manual'")
     suspend fun deleteManual(id: Long): Int
@@ -744,6 +748,10 @@ interface SmsDao {
     /** 1.1.1: the rows of these SMS, to read the ones that added or matched an entry again. */
     @Query("SELECT * FROM sms_seen WHERE smsId IN (:ids)")
     suspend fun rows(ids: List<Long>): List<SmsSeenEntity>
+
+    /** E3: bank SMS skipped on purpose lately, newest first; their reason is in maskedText, never the text. */
+    @Query("SELECT * FROM sms_seen WHERE outcome = 'IGNORED' AND maskedText IS NOT NULL ORDER BY receivedMillis DESC LIMIT 30")
+    suspend fun skippedRecent(): List<SmsSeenEntity>
 
     /** 1.1.1 (R3): the SMS that added an entry, if one did. */
     @Query("SELECT smsId FROM sms_seen WHERE transactionId = :transactionId AND outcome = 'ADDED' LIMIT 1")
