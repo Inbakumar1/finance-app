@@ -890,6 +890,7 @@ private fun MainContent(
                     onImport = { go(Route.IMPORT) },
                     onReview = { go(Route.REVIEW) },
                     onQuestions = { go(Route.QUESTIONS) },
+                    onDataHealth = { go(Route.DATA_HEALTH) },
                     modifier = m,
                     smsCanRead = sms.canRead,
                     onTurnOnSms = askSms,
@@ -1134,7 +1135,7 @@ private fun MainContent(
                     ),
                     modifier = m,
                 )
-                Route.DATA_HEALTH -> DataHealthScreen(state = dataHealth, zone = zone, modifier = m)
+                Route.DATA_HEALTH -> DataHealthScreen(state = dataHealth, zone = zone, modifier = m, onUndoFixes = vm::undoMoneyFixes)
                 Route.WEALTH -> com.inbakumar.finance.app.ui.WealthScreen(state = wealth, actions = vm.wealthActions, modifier = m)
                 // UI3 (0.18.0): one inbox for everything that waits on Don.
                 Route.QUESTIONS -> com.inbakumar.finance.app.ui.QuestionsInboxScreen(

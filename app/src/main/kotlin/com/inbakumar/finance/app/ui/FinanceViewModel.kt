@@ -2090,6 +2090,19 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     val dataHealth: StateFlow<DataHealthState> = _dataHealth.asStateFlow()
 
     /** Data health (F26): job times, balance check, quiet banks and time on screen. Reads only. */
+    /** 1.1.1: undoes the fixes made to saved entries, then shows Data health again. */
+    fun undoMoneyFixes() {
+        viewModelScope.launch {
+            runCatching { repository.undoMoneyFixes() }
+                .onSuccess { n -> _notice.value = if (n == 0) "Nothing to undo." else "Undid $n fixes."; loadDataHealth(); loadWealth() }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Undo fixes failed", it)
+                    _notice.value = "That didn't undo."
+                }
+        }
+    }
+
     fun loadDataHealth() {
         _dataHealth.value = _dataHealth.value.copy(loading = true, error = null)
         viewModelScope.launch {

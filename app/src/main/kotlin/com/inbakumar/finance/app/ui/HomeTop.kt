@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.semantics
@@ -168,6 +169,33 @@ fun AttentionLine(count: Int, detail: String, onOpen: () -> Unit) {
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Open the questions", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
+ * 1.1.1 (R13): one account's bank balance moved by more than Aagaaru's entries explain. Opens Data health.
+ * "Out" means more left than Aagaaru shows (an entry missing or too small); "in", more came in.
+ */
+@Composable
+fun BalanceWarningLine(g: com.inbakumar.finance.app.data.BalanceGap, onOpen: () -> Unit) {
+    val diff = g.gap.unexplainedPaise
+    val what = (if (g.card) "Card" else "Account") + " ••${g.last4}"
+    val detail = if (diff < 0) "${rupeesWhole(-diff)} more left it than your entries show. An entry may be missing or wrong."
+    else "${rupeesWhole(diff)} more came in than your entries show. An entry may be counted twice or too big."
+    Row(
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+            .background(aagaaru.outflow.copy(alpha = 0.10f), RoundedCornerShape(Space.cardCorner))
+            .clickable(onClick = onOpen).heightIn(min = Space.minTouch).padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("balance-warning"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = aagaaru.outflow)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("$what doesn't match your bank", style = MaterialTheme.typography.titleSmall)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Open Data health", tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

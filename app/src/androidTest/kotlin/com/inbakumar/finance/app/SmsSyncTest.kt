@@ -119,4 +119,84 @@ class SmsSyncTest {
         val later = db.transactions().search("Corner tea stall", fromMillis = null, toMillis = null, last4 = null, category = null, minPaise = null, maxPaise = null, limit = 10).first()
         assertTrue("the second SMS carries the typed name", later.any { it.amountPaise == 8_800L && it.origin == "sms" })
     }
+
+    private fun smsEntry(time: Long, paise: Long, kind: String, merchant: String?) = TransactionEntity(
+        sourceRow = 0, timeMillis = time, amountPaise = paise, currency = "INR", kind = kind, rawType = "SMS",
+        bank = "HDFC Bank", accountLast4 = "7777", merchant = merchant, note = null, category = null, referenceNo = null,
+        fromSms = true, origin = "sms",
+    )
+
+    /**
+     * 1.1.1 (R1, R3): two real spends of the same amount minutes apart are both kept, the same SMS text sent
+     * twice is still one, and a dollar spend waits for its rupee value instead of being saved as the card limit.
+     */
+    @Test
+    fun equalSpendsAreBothKeptAndAForeignSpendWaits() = runBlocking {
+        val repo = (context as FinanceApp).repository
+        val db = repo.database()
+        val base = 1_766_000_000_000L
+        val first = "Rs 480.00 spent on HDFC Bank Card XX7777 at DEMOFOOD on 30-12-26 12:01."
+        val msgs = listOf(
+            SmsMessage(101, "VM-HDFCBK", first, base),
+            SmsMessage(102, "VM-HDFCBK", "Rs 480.00 spent on HDFC Bank Card XX7777 at DEMOFOOD on 30-12-26 12:04.", base + 3 * minute),
+            SmsMessage(103, "VM-HDFCBK", first, base + 4 * minute),
+            SmsMessage(104, "VM-HDFCBK", "USD 20.00 spent on HDFC Bank Card XX7777 at DEMOSHOP on 30-12-26. Avl Lmt: INR 1,45,400.00", base + 10 * minute),
+        )
+        val r = repo.syncSms(msgs)
+        assertEquals(3, r.added)
+        assertEquals(1, r.duplicates)
+        val all = db.transactions().since(base - minute)
+        assertEquals(2, all.count { it.amountPaise == 48_000L && it.kind == "EXPENSE" })
+        val foreign = all.single { it.currency == "USD" }
+        assertEquals("OTHER", foreign.kind)
+        assertEquals(2_000L, foreign.amountPaise)
+        assertTrue("no entry holds the card limit", all.none { it.amountPaise == 14_540_000L })
+        assertTrue(repo.questions().any { it.kind == com.inbakumar.finance.core.questions.QuestionKind.FOREIGN && it.entryId == foreign.id })
+    }
+
+    /**
+     * 1.1.1 (R6): entries an SMS saved wrongly before 1.1.1 are put right from that same SMS, an entry Don
+     * touched is left alone, and one undo puts them all back.
+     */
+    @Test
+    fun savedEntriesAreFixedFromTheirSmsAndCanBeUndone() = runBlocking {
+        val repo = (context as FinanceApp).repository
+        val db = repo.database()
+        val now = System.currentTimeMillis()
+        val day = 86_400_000L
+        val dollar = SmsMessage(201, "VM-HDFCBK", "USD 20.00 spent on HDFC Bank Card XX7777 at DEMOSHOP on 20-12-26. Avl Lmt: INR 1,45,400.00", now - 10 * day)
+        val refund = SmsMessage(202, "VM-SBICRD", "Refund of Rs 1,299.00 has been credited to your SBI Credit Card ending 3333 on 21-12-26.", now - 9 * day)
+        val sip = SmsMessage(203, "VM-HDFCBK", "Rs 5,000.00 debited from A/c XX4444 on 05-12-26 towards SIP.", now - 8 * day)
+        val sip2 = SmsMessage(204, "VM-HDFCBK", "Rs 6,000.00 debited from A/c XX4444 on 06-12-26 towards SIP.", now - 7 * day)
+        val ids = db.transactions().insertAll(
+            listOf(
+                smsEntry(dollar.timeMillis, 14_540_000, "EXPENSE", "Demoshop"),
+                smsEntry(refund.timeMillis, 129_900, "CARD_PAYMENT", null),
+                smsEntry(sip.timeMillis, 500_000, "EXPENSE", null),
+                smsEntry(sip2.timeMillis, 600_000, "EXPENSE", null).copy(excluded = true),
+            ),
+        )
+        db.sms().insert(listOf(dollar, refund, sip, sip2).mapIndexed { i, m -> SmsSeenEntity(m.id, m.timeMillis, "HDFC Bank", "ADDED", ids[i], null) })
+
+        repo.syncSms(listOf(dollar, refund, sip, sip2), now)
+
+        val a = db.transactions().get(ids[0])!!
+        assertEquals("USD", a.currency)
+        assertEquals(2_000L, a.amountPaise)
+        assertEquals("OTHER", a.kind)
+        assertEquals("REFUND", db.transactions().get(ids[1])!!.kind)
+        assertEquals("INVESTED", db.transactions().get(ids[2])!!.kind)
+        assertEquals("one Don touched is left alone", "EXPENSE", db.transactions().get(ids[3])!!.kind)
+        assertEquals(3, repo.moneyFixes()!!.fixes.size)
+
+        assertEquals(3, repo.undoMoneyFixes())
+        val back = db.transactions().get(ids[0])!!
+        assertEquals("INR", back.currency)
+        assertEquals(14_540_000L, back.amountPaise)
+        assertEquals("EXPENSE", back.kind)
+        assertEquals("CARD_PAYMENT", db.transactions().get(ids[1])!!.kind)
+        assertEquals("EXPENSE", db.transactions().get(ids[2])!!.kind)
+        assertTrue(repo.moneyFixes()!!.undone)
+    }
 }
+

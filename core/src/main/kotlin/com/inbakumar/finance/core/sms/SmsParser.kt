@@ -28,6 +28,14 @@ sealed interface SmsResult {
         val balancePaise: Long? = null,
         /** The card's available limit the SMS gives, when it gives one (sheet row 23). */
         val availableLimitPaise: Long? = null,
+        /**
+         * 1.1.1 (R1): a spend in another currency ("USD 20.00") with no rupee value in the SMS. Then
+         * [amountPaise] holds the foreign amount in its own minor units, never rupees, and the app asks
+         * Don for the rupee value before it counts.
+         */
+        val foreignCurrency: String? = null,
+        /** 1.1.1 (R5): the SMS is about a debit card, so its balance belongs to the account behind the card. */
+        val debitCard: Boolean = false,
     ) : SmsResult
 
     /**
@@ -72,8 +80,12 @@ object SmsParser {
      * 8: FASTag: a toll paid from the FASTag wallet is a spend, a top-up into FASTag is not (0.15.0).
      * 7: card bills worded "amount due on your card by date", card bill payment thanks, standing-instruction
      *    charges, and more offers and notices (limit raise, EMI conversion, mandate set-up, warnings) (0.14.0, #127-#131).
+     * 9: 1.1.1 money fixes. A limit or balance is never read as the amount (R1); a spend in another currency
+     *    waits for its rupee value (R1); a refund or cashback to a card is money in, not a card bill payment
+     *    (R2); a card bill paid through CRED is a card bill payment, and a SIP, fixed deposit or loan EMI is
+     *    money saved or repaid, not spending (R4); a debit card's balance is marked as such (R5).
      */
-    const val VERSION = 8
+    const val VERSION = 9
 
     /** How far back a rules update reads again the bank SMS it skipped before (0.13.1, U1). */
     const val REREAD_SKIPPED_DAYS = 60
@@ -183,7 +195,10 @@ object SmsParser {
         // Only an SMS that carries a code is an OTP; it is skipped and its text never kept.
         if (otpCodeRes.any { it.containsMatchIn(lower) }) return SmsResult.Ignored(bank, OTP_KIND)
 
-        val amountMatch = amountRe.find(text)
+        // R1: a limit, balance or outstanding figure is never the amount moved.
+        val notAmount = (limitRe.findAll(text) + balanceRe.findAll(text) + outstandingRe.findAll(text)).map { it.range }.toList()
+        val amountMatch = amountRe.findAll(text).firstOrNull { m -> notAmount.none { r -> m.range.first in r || r.first in m.range } }
+        val foreign = foreignIn(text)
         val outMatch = outWords.find(text) ?: fastagTollRe.find(text)
         val inMatch = inWords.find(text) ?: thanksPayRe.find(text)
         val cardTxn = cardTxnRe.find(text)
@@ -207,9 +222,31 @@ object SmsParser {
         if (tail.isNotEmpty() && ignore.any { (re, kind) -> kind in failureKinds && found(re, kind, tail) }) {
             return SmsResult.NotUnderstood(bank, "payment may have failed")
         }
+        // R1: a spend in another currency. A rupee figure right after it ("USD 20.00 (INR 1,705.32)") is its
+        // rupee value; otherwise the rupee value isn't in the SMS and Don is asked for it.
+        val foreignOnly = foreign != null && outAt != null &&
+            (amountMatch == null || amountMatch.range.first > foreign.range.last + 30)
+        if (foreignOnly) {
+            val code = foreign!!.code
+            val minor = toPaise(foreign.number) ?: return SmsResult.NotUnderstood(bank, "foreign amount unreadable")
+            if (minor <= 0) return SmsResult.NotUnderstood(bank, "foreign amount unreadable")
+            val last4 = (last4Re.find(text)?.groupValues?.get(1) ?: maskedDigitsRe.find(text)?.groupValues?.get(1))?.takeLast(4)
+            val shop = (findMerchant(text) ?: lineMerchant(sms.body))?.let { com.inbakumar.finance.core.names.ShopName.tidy(it) }?.let(::cleanMerchant)
+            return SmsResult.Money(
+                TxnKind.EXPENSE, minor, bank, last4, shop, null, Regex("""\bcard\b""").containsMatchIn(lower), null,
+                foreignCurrency = code,
+            )
+        }
         if (amountMatch == null) {
-            return if (outAt != null || inAt != null) SmsResult.NotUnderstood(bank, "no amount found")
-            else SmsResult.Ignored(bank, "no amount")
+            val onlyLimit = notAmount.isNotEmpty() && amountRe.containsMatchIn(text)
+            return when {
+                // R1: the only figure is a limit or balance: not readable as a payment, kept for Don.
+                outAt != null || inAt != null -> SmsResult.NotUnderstood(bank, if (onlyLimit) MoneyFixes.ONLY_LIMIT else "no amount found")
+                // A balance or limit notice with no direction is judged as before 1.1.1.
+                onlyLimit && moneyWords.containsMatchIn(text) -> SmsResult.NotUnderstood(bank, "can't tell money in from money out")
+                onlyLimit -> SmsResult.Ignored(bank, "no transaction words")
+                else -> SmsResult.Ignored(bank, "no amount")
+            }
         }
         if (outAt == null && inAt == null) {
             return if (moneyWords.containsMatchIn(text)) SmsResult.NotUnderstood(bank, "can't tell money in from money out")
@@ -228,6 +265,14 @@ object SmsParser {
         val kind = when {
             // A standing-instruction charge names the card it went on ("for … Credit Card"): a spend, not a card bill payment.
             out && standingSpendRe.containsMatchIn(lower) -> TxnKind.EXPENSE
+            // R4: money out to CRED pays a card bill; a SIP, fund, fixed deposit or other investment is saved;
+            // a loan EMI is a repayment. None of them is spending. Only the payment's own sentence is read,
+            // so an EMI offer after a spend ("convert to EMI") doesn't change it.
+            out && credRe.containsMatchIn(head) -> TxnKind.CARD_PAYMENT
+            out && (depositRe.containsMatchIn(head) || com.inbakumar.finance.core.classify.InvestmentRule.isInvestment(null, head)) -> TxnKind.INVESTED
+            out && emiRe.containsMatchIn(head) -> TxnKind.LOAN_EMI
+            // R2: a refund or cashback to a card is money back, never a card bill payment, or a bill looks paid.
+            !out && refundWordsRe.containsMatchIn(head) -> if (head.contains("cashback") && !head.contains("refund")) TxnKind.CASHBACK else TxnKind.REFUND
             !out && lower.contains("payment") && viaCard && (lower.contains("towards") || lower.contains("received")) -> TxnKind.CARD_PAYMENT
             // "Payment of Rs … credited to your … Credit Card" (#100): money into a card is a bill payment, never money in.
             !out && cardCreditRe.containsMatchIn(lower) -> TxnKind.CARD_PAYMENT
@@ -262,8 +307,38 @@ object SmsParser {
             ref?.takeLast(20), viaCard, if (fastag) null else payeeLast4,
             balancePaise = balanceRe.find(text)?.let { toPaise(it.groupValues[1]) },
             availableLimitPaise = limitRe.find(text)?.let { toPaise(it.groupValues[1]) },
+            debitCard = debitCardRe.containsMatchIn(lower),
         )
     }
+
+    /** R1: a figure in another currency ("USD 20.00", "AED 45", "$20"): where it is, its currency code and number. */
+    private class Foreign(val range: IntRange, val code: String, val number: String)
+
+    private val foreignCodeRe = Regex(
+        """\b(usd|eur|gbp|aed|sgd|aud|cad|jpy|chf|sar|qar|thb|myr|hkd|nzd|cny|kwd|omr|bhd|lkr|npr|idr|vnd|php|krw|zar|try)\s*\.?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val foreignSymbolRe = Regex("""([${'$'}€£])\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""")
+    private val symbolCurrency = mapOf("${'$'}" to "USD", "€" to "EUR", "£" to "GBP")
+
+    private fun foreignIn(text: String): Foreign? {
+        val code = foreignCodeRe.find(text)?.let { Foreign(it.range, it.groupValues[1].uppercase(), it.groupValues[2]) }
+        val symbol = foreignSymbolRe.find(text)?.let { Foreign(it.range, symbolCurrency.getValue(it.groupValues[1]), it.groupValues[2]) }
+        return listOfNotNull(code, symbol).minByOrNull { it.range.first }
+    }
+
+    /** R1: "Total outstanding Rs …", "O/s Rs …": what is owed on the card, never the amount moved. */
+    private val outstandingRe = Regex(
+        """\b(?:total\s+)?(?:outstanding|o/s|amt\s+due|amount\s+due|total\s+due)\s*(?:amt\.?|amount)?\s*(?:is|of|:|-)?\s*(?:rs\.?|inr|₹)\s*[0-9][0-9,]*(?:\.[0-9]{1,2})?""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** R4: CRED, the card bill app, whole word only ("credited" never matches). */
+    private val credRe = Regex("""(?<![a-z0-9])cred(?:\s*club)?(?![a-z0-9])""")
+    private val depositRe = Regex("""\b(?:fixed deposit|term deposit|recurring deposit|fd booking|fd opened|fd a/c|fd account|new fd|towards fd|to fd|for fd)\b""")
+    private val emiRe = Regex("""\b(?:emi|loan)\b""")
+    private val refundWordsRe = Regex("""\b(?:refund|refunded|cashback)\b""")
+    private val debitCardRe = Regex("""\bdebit\s*card\b""")
 
     /** [re] found in [part], leaving out a failure word that only says what would happen ("if it failed"). */
     private fun found(re: Regex, kind: String, part: String): Boolean =

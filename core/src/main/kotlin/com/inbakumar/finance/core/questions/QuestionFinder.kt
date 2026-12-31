@@ -17,7 +17,7 @@ data class QEntry(
     val last4: String?,
 )
 
-enum class QuestionKind { FUTURE_DATE, SAME_SPEND_TWICE, SPEND_OR_TRANSFER, UNUSUAL_CATEGORY, BIG_SPEND, SHOP_CATEGORY, DOUBLE_CHARGE, FEE, SALARY, EMAIL_REVIEW, UNKNOWN_SHOP }
+enum class QuestionKind { FUTURE_DATE, SAME_SPEND_TWICE, SPEND_OR_TRANSFER, UNUSUAL_CATEGORY, BIG_SPEND, SHOP_CATEGORY, DOUBLE_CHARGE, FEE, SALARY, EMAIL_REVIEW, UNKNOWN_SHOP, FOREIGN, DEBIT_CARD }
 
 /** One tap answer. [code] is what the app acts on; [label] is the button's words. */
 data class QAnswer(val code: String, val label: String)
@@ -49,6 +49,9 @@ object QuestionFinder {
     const val SPEND = "SPEND"
     const val TRANSFER = "TRANSFER"
     const val CARD_BILL = "CARD_BILL"
+    /** 1.1.1 (R4): money out that repaid a loan, or was invested; neither is spending. */
+    const val LOAN_EMI = "LOAN_EMI"
+    const val INVESTED = "INVESTED"
     const val KEEP = "KEEP"
     const val EDIT = "EDIT"
     const val SAME = "SAME"
@@ -137,10 +140,17 @@ object QuestionFinder {
         }
 
         // C2: the bank charged the same amount at the same shop twice within minutes.
-        val charges = recent.filter { it.origin != "manual" && it.kind in spendKinds && !it.merchant.isNullOrBlank() && it.amountPaise >= DOUBLE_MIN_PAISE }
-            .sortedBy { it.timeMillis }
+        // 1.1.1 (R3): two bank SMS for the same amount on the same card are both kept, so they are asked about
+        // whatever shop they name, and at any amount.
+        val charges = recent.filter {
+            it.origin != "manual" && it.kind in spendKinds &&
+                ((!it.merchant.isNullOrBlank() && it.amountPaise >= DOUBLE_MIN_PAISE) || it.origin == "sms")
+        }.sortedBy { it.timeMillis }
         charges.zipWithNext().forEach { (a, b) ->
-            if (a.amountPaise == b.amountPaise && a.merchant!!.trim().equals(b.merchant!!.trim(), ignoreCase = true) &&
+            val sameShop = !a.merchant.isNullOrBlank() && !b.merchant.isNullOrBlank() &&
+                a.merchant.trim().equals(b.merchant.trim(), ignoreCase = true) && a.amountPaise >= DOUBLE_MIN_PAISE
+            val twoSms = a.origin == "sms" && b.origin == "sms"
+            if (a.amountPaise == b.amountPaise && (sameShop || twoSms) &&
                 (a.last4 == null || b.last4 == null || a.last4 == b.last4) && b.timeMillis - a.timeMillis <= DOUBLE_WINDOW_MILLIS
             ) {
                 add(
@@ -175,7 +185,10 @@ object QuestionFinder {
                     "kind:${e.id}", QuestionKind.SPEND_OR_TRANSFER, e.id,
                     "Was ${rupees(e.amountPaise)} on ${day(e.timeMillis)} a spend or a transfer?",
                     "The bank SMS names no shop" + (e.last4?.let { ", only that it left ••$it." } ?: "."),
-                    listOf(QAnswer(SPEND, "Spend"), QAnswer(TRANSFER, "Transfer"), QAnswer(CARD_BILL, "Card bill")),
+                    listOf(
+                        QAnswer(SPEND, "Spend"), QAnswer(TRANSFER, "Transfer"), QAnswer(CARD_BILL, "Card bill"),
+                        QAnswer(LOAN_EMI, "Loan EMI"), QAnswer(INVESTED, "Investment"),
+                    ),
                 ),
             )
         }

@@ -101,6 +101,8 @@ fun HomeScreen(
     onWealth: () -> Unit = {},
     /** 0.18.0: opens the one Questions inbox. */
     onQuestions: () -> Unit = onReview,
+    /** 1.1.1 (R13): opens Data health, where a balance that doesn't match is explained. */
+    onDataHealth: () -> Unit = {},
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
@@ -136,6 +138,8 @@ fun HomeScreen(
                 )
                 val waiting = questions.size + state.pendingDuplicates + smsNotUnderstood + state.billsDueSoon + (if (stale) 1 else 0)
                 if (waiting > 0) item { AttentionLine(waiting, parts.joinToString(" · ").replaceFirstChar { it.uppercase() }, onQuestions) }
+                // 1.1.1 (R13): a bank balance Aagaaru's entries don't explain, so a wrong total is seen the day it happens.
+                dashboard?.balanceWarning?.let { g -> item { BalanceWarningLine(g, onDataHealth) } }
                 // V1 (1.1): Home answers three things, in this order: where you stand (above), what to act on
                 // (the line above and the top 3 insights, each opening its fix), and how the month is going.
                 // Charts by month, the class split and the bill calendar live on Insights and Bills.

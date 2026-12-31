@@ -99,4 +99,6 @@ private fun kindLabel(k: QuestionKind): String = when (k) {
     QuestionKind.SALARY -> "Money in"
     QuestionKind.EMAIL_REVIEW -> "From email"
     QuestionKind.UNKNOWN_SHOP -> "Unknown shop"
+    QuestionKind.FOREIGN -> "Foreign spend"
+    QuestionKind.DEBIT_CARD -> "Debit card"
 }

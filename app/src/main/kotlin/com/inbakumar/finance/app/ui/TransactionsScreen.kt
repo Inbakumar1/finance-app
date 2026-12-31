@@ -97,11 +97,17 @@ fun shownMonth(month: YearMonth): YearMonth =
 /** Money in (income, refund, cashback) shows with a plus; transfers and card payments in grey. */
 @Composable
 private fun amountText(t: TransactionEntity): Pair<String, Color> = when {
+    // 1.1.1 (R1): a spend in another currency, waiting for its rupee value: shown in its own currency.
+    t.currency != "INR" -> foreignAmount(t) to MaterialTheme.colorScheme.onSurfaceVariant
     t.kind in SPEND_KINDS -> listAmount(t.amountPaise) to MaterialTheme.colorScheme.onSurface
     // #122: money in always shows as a plus, even if an older backup saved it with a minus sign.
     t.kind in setOf("INCOME", "REFUND", "CASHBACK", "WALLET_IN") -> "+" + listAmount(kotlin.math.abs(t.amountPaise)) to aagaaru.good
     else -> listAmount(t.amountPaise) to MaterialTheme.colorScheme.onSurfaceVariant
 }
+
+/** 1.1.1 (R1): "USD 20" or "USD 20.50", never with a rupee sign. */
+fun foreignAmount(t: TransactionEntity): String =
+    t.currency + " " + com.inbakumar.finance.core.model.Money.format(t.amountPaise).removePrefix("₹").removeSuffix(".00")
 
 /** V3 (1.1): lists show paise only when there are some: ₹450, but ₹449.50. The sheet keeps the exact figure. */
 private fun listAmount(paise: Long): String = rupees(paise).removeSuffix(".00")

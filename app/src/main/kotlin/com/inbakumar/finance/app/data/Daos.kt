@@ -315,6 +315,20 @@ interface TransactionDao {
     )
     suspend fun sameMoney(amountPaise: Long, kinds: List<String>, timeMillis: Long, last4: String?, ref: String?): Int
 
+    /** 1.1.1 (R3): the entries [sameMoney] counts, so a second bank SMS can be told from the same money seen twice. */
+    @Query(
+        "SELECT * FROM transactions WHERE amountPaise = :amountPaise AND kind IN (:kinds) " +
+            "AND timeMillis BETWEEN :timeMillis - $DUPLICATE_WINDOW_MS AND :timeMillis + $DUPLICATE_WINDOW_MS " +
+            "AND (accountLast4 IS NULL OR :last4 IS NULL OR accountLast4 = :last4 " +
+            "OR accountLast4 LIKE '%' || :last4 OR :last4 LIKE '%' || accountLast4) " +
+            "AND (referenceNo IS NULL OR :ref IS NULL OR referenceNo = :ref)",
+    )
+    suspend fun sameMoneyRows(amountPaise: Long, kinds: List<String>, timeMillis: Long, last4: String?, ref: String?): List<TransactionEntity>
+
+    /** 1.1.1 (R1): entries in another currency, waiting for their rupee value. */
+    @Query("SELECT * FROM transactions WHERE currency != 'INR' AND kind = 'OTHER' ORDER BY timeMillis DESC LIMIT 50")
+    suspend fun foreignWaiting(): List<TransactionEntity>
+
     /** #109: the spend Don typed himself that an SMS turned out to be, with the name he gave it. */
     @Query(
         "SELECT merchant FROM transactions WHERE origin = 'manual' AND merchant IS NOT NULL AND amountPaise = :amountPaise " +
@@ -726,6 +740,18 @@ interface SmsDao {
 
     @Query("SELECT MAX(receivedMillis) FROM sms_seen")
     suspend fun lastReceivedMillis(): Long?
+
+    /** 1.1.1: the rows of these SMS, to read the ones that added or matched an entry again. */
+    @Query("SELECT * FROM sms_seen WHERE smsId IN (:ids)")
+    suspend fun rows(ids: List<Long>): List<SmsSeenEntity>
+
+    /** 1.1.1 (R3): the SMS that added an entry, if one did. */
+    @Query("SELECT smsId FROM sms_seen WHERE transactionId = :transactionId AND outcome = 'ADDED' LIMIT 1")
+    suspend fun smsFor(transactionId: Long): Long?
+
+    /** 1.1.1: sets what an SMS came to, when a fix or its undo changes it. */
+    @Query("UPDATE sms_seen SET outcome = :outcome, transactionId = :transactionId, maskedText = :maskedText, dismissed = 0 WHERE smsId = :smsId")
+    suspend fun setOutcome(smsId: Long, outcome: String, transactionId: Long?, maskedText: String?)
 
     @Query(
         "SELECT SUM(outcome = 'ADDED') AS added, SUM(outcome = 'DUPLICATE') AS duplicates, " +

@@ -17,13 +17,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.inbakumar.finance.app.R
 import com.inbakumar.finance.app.data.DataHealth
+import com.inbakumar.finance.core.sms.MoneyFixes.Action as FixAction
 import java.time.ZoneId
 
 /** Data health (F26): can Don trust what Aagaaru shows, and how much of his time does it take? */
 data class DataHealthState(val loading: Boolean = true, val health: DataHealth? = null, val error: String? = null)
 
 @Composable
-fun DataHealthScreen(state: DataHealthState, zone: ZoneId, modifier: Modifier = Modifier) {
+fun DataHealthScreen(state: DataHealthState, zone: ZoneId, modifier: Modifier = Modifier, onUndoFixes: () -> Unit = {}) {
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).testTag("data-health")) {
         LargeTitle(stringResource(R.string.nav_data_health))
         val h = state.health
@@ -77,6 +78,7 @@ fun DataHealthScreen(state: DataHealthState, zone: ZoneId, modifier: Modifier = 
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
                 }
+                h.moneyFixes?.takeIf { it.fixes.isNotEmpty() }?.let { log -> MoneyFixesGroup(log, onUndoFixes) }
                 SectionLabel("Banks that went quiet")
                 Group {
                     if (h.smsGaps.isEmpty()) GroupRow("No bank has been unusually quiet in the last 60 days", "", divider = false)
@@ -116,6 +118,27 @@ fun DataHealthScreen(state: DataHealthState, zone: ZoneId, modifier: Modifier = 
             }
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** 1.1.1: entries put right from their own bank SMS, with one undo for all of them. */
+@Composable
+private fun MoneyFixesGroup(log: com.inbakumar.finance.core.sms.MoneyFixes.Log, onUndo: () -> Unit) {
+    val counts = log.fixes.groupingBy { it.action }.eachCount()
+    fun n(action: FixAction) = counts[action] ?: 0
+    SectionLabel("Fixed by 1.1.1")
+    Group {
+        val lines = listOfNotNull(
+            n(FixAction.HOLD_FOREIGN).takeIf { it > 0 }?.let { "Foreign spends waiting for their rupee value" to it },
+            n(FixAction.SET_AMOUNT).takeIf { it > 0 }?.let { "Card limit read as the amount, now the real amount" to it },
+            n(FixAction.HOLD).takeIf { it > 0 }?.let { "Card limit read as a spend, now in Not understood" to it },
+            log.fixes.count { it.action == FixAction.SET_KIND && it.toKind in setOf("REFUND", "CASHBACK") }.takeIf { it > 0 }?.let { "Refunds and cashback no longer card bill payments" to it },
+            log.fixes.count { it.action == FixAction.SET_KIND && it.toKind !in setOf("REFUND", "CASHBACK") }.takeIf { it > 0 }?.let { "CRED, SIP, deposit or EMI no longer counted as spending" to it },
+            n(FixAction.ADD_BACK).takeIf { it > 0 }?.let { "Second payments of the same amount, back for you to check" to it },
+        )
+        lines.forEach { (what, count) -> GroupRow(what, count.toString()) }
+        if (log.undone) GroupRow("You undid these fixes", "", divider = false)
+        else GroupRow("Undo these fixes", "", subtitle = "Puts each entry back as it was, unless you changed it since", divider = false, onClick = onUndo)
     }
 }
 

@@ -40,7 +40,41 @@ data class MyAccount(
 }
 
 @Serializable
-data class MyAccounts(val accounts: List<MyAccount> = emptyList()) {
+data class MyAccounts(
+    val accounts: List<MyAccount> = emptyList(),
+    /**
+     * 1.1.1 (R5): debit cards seen in SMS with a balance, by their last digits, to the last digits of the
+     * account behind them, [OWN_ACCOUNT] when Don said the card is its own account, or "" until he says.
+     */
+    val debitCards: Map<String, String> = emptyMap(),
+) {
+    /** A debit card's balance SMS: noted once so Aagaaru can ask which account it is on. */
+    fun seenDebitCard(last4: String): MyAccounts =
+        if (debitCards.keys.any { sameDigits(it, last4) }) this else copy(debitCards = debitCards + (last4 to ""))
+
+    fun linkDebitCard(card: String, account: String): MyAccounts = copy(debitCards = debitCards + (card to account))
+
+    /** The account a debit card's balance belongs to: its own digits when linked, else null. */
+    fun accountForCard(last4: String?): String? =
+        debitCards.entries.firstOrNull { (card, acct) -> acct.isNotEmpty() && acct != OWN_ACCOUNT && sameDigits(card, last4) }?.value
+
+    /**
+     * The balances that make up net worth, from (last digits, bank, balance) readings: a debit card linked to
+     * an account is left out, its balance already being the account's; one not yet answered is left out when
+     * its bank has another account with a balance, as it is most likely that account seen through its card.
+     */
+    fun netWorthBalances(readings: List<Triple<String, String?, Long>>): List<Long> = readings.filter { (last4, bank, _) ->
+        val card = debitCards.entries.firstOrNull { sameDigits(it.key, last4) } ?: return@filter true
+        when (card.value) {
+            OWN_ACCOUNT -> true
+            "" -> readings.none { (other, otherBank, _) ->
+                !sameDigits(other, last4) && otherBank != null && otherBank.equals(bank, ignoreCase = true) &&
+                    debitCards.keys.none { sameDigits(it, other) }
+            }
+            else -> false
+        }
+    }.map { it.third }
+
     /** The account Don set up for this bank and last 4 digits, if any. */
     fun find(bank: String?, last4: String?): MyAccount? {
         val l4 = last4?.takeLast(4)
@@ -65,6 +99,8 @@ data class MyAccounts(val accounts: List<MyAccount> = emptyList()) {
         }
 
         const val CASH_ID = "cash"
+        /** R5: Don said this debit card's balance is its own account's. */
+        const val OWN_ACCOUNT = "own"
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
         fun fromJson(text: String?): MyAccounts =
             text?.let { runCatching { json.decodeFromString<MyAccounts>(it) }.getOrNull() } ?: MyAccounts()

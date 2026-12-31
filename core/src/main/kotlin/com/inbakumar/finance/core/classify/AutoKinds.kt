@@ -80,15 +80,16 @@ object AutoKinds {
                 InvestmentRule.isInvestment(r.merchant, r.note) -> target[r.id] = INVESTED
             }
         }
-        // The savings-side copy of each EMI becomes a transfer, one copy per EMI.
+        // The savings-side copy of each EMI becomes a transfer, one copy per EMI. 1.1.1 (R4): the bank SMS
+        // may already have read an EMI as one, on the loan account or the savings side.
         val taken = HashSet<Long>()
-        val emis = free.filter { target[it.id] == LOAN }
+        val emis = free.filter { target[it.id] == LOAN || (base(it) == LOAN && onLoan(it.last4, loans)) }
         for (emi in emis.sortedBy { it.timeMillis }) {
             val copy = free.filter { c ->
-                c.id != emi.id && c.id !in taken && target[c.id] == null && base(c) == EXPENSE &&
+                c.id != emi.id && c.id !in taken && target[c.id] == null && (base(c) == EXPENSE || base(c) == LOAN) &&
                     c.amountPaise == emi.amountPaise && abs(c.timeMillis - emi.timeMillis) <= WINDOW_MILLIS &&
                     !onLoan(c.last4, loans) && digits(c.last4) != null &&
-                    (c.merchant.isNullOrBlank() || emiWords.containsMatchIn(listOfNotNull(c.merchant, c.note).joinToString(" ").lowercase()))
+                    (base(c) == LOAN || c.merchant.isNullOrBlank() || emiWords.containsMatchIn(listOfNotNull(c.merchant, c.note).joinToString(" ").lowercase()))
             }.minByOrNull { abs(it.timeMillis - emi.timeMillis) } ?: continue
             taken += copy.id
             target[copy.id] = TRANSFER

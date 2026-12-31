@@ -20,7 +20,7 @@ class QuestionFinderTest {
     @Test fun noShopAsksSpendOrTransfer() {
         val q = find(listOf(e(1, 1, 50_000, null, null))).single()
         assertEquals(QuestionKind.SPEND_OR_TRANSFER, q.kind)
-        assertEquals(listOf("SPEND", "TRANSFER", "CARD_BILL"), q.answers.map { it.code })
+        assertEquals(listOf("SPEND", "TRANSFER", "CARD_BILL", "LOAN_EMI", "INVESTED"), q.answers.map { it.code })
     }
 
     @Test fun newShopIsAskedOnceWithSuggestions() {

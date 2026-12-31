@@ -19,6 +19,7 @@ import com.inbakumar.finance.core.report.MonthReport
 import com.inbakumar.finance.core.model.TxnKind
 import com.inbakumar.finance.core.report.MonthReporter
 import com.inbakumar.finance.core.sms.CategoryGuesser
+import com.inbakumar.finance.core.sms.MoneyFixes
 import com.inbakumar.finance.core.sms.SmsMessage
 import com.inbakumar.finance.core.sms.SmsParser
 import com.inbakumar.finance.core.sms.SmsResult
@@ -485,12 +486,15 @@ class FinanceRepository(
             val row = database.transactions().get(id) ?: return@withTransaction
             val currentKey = spendKey(row)
             val old = database.edits().find(currentKey)
+            // R1: Don gave a foreign spend its rupee value: it is a rupee spend from now on, and counts.
+            val wasForeign = row.currency != "INR"
             val updated = row.copy(
                 amountPaise = amountPaise,
                 merchant = merchant.trim().ifEmpty { null },
                 timeMillis = timeMillis,
-                kind = kind,
+                kind = if (wasForeign && kind == TxnKind.OTHER.name) TxnKind.EXPENSE.name else kind,
                 category = category.trim().ifEmpty { row.category },
+                currency = "INR",
             )
             database.transactions().update(updated)
             if (kind != row.kind) lockAutoKind(row)
@@ -508,7 +512,7 @@ class FinanceRepository(
                     amountPaise = amountPaise,
                     merchant = updated.merchant,
                     timeMillis = timeMillis,
-                    kind = kind,
+                    kind = updated.kind,
                     editedKey = spendKey(updated),
                     original = old?.original ?: describeOriginal(row),
                 ),
@@ -871,6 +875,8 @@ class FinanceRepository(
                         .flatMap { database.sms().skipped(it) }.toSet()
                 } else emptySet()
                 val seen = messages.map { it.id }.chunked(500).flatMap { database.sms().seen(it) }.toSet() - skipped
+                // 1.1.1: entries saved wrongly before the money fixes are put right from their own SMS, once.
+                runCatching { fixSavedEntries(database, messages, nowMillis) }
                 val fresh = messages.filter { it.id !in seen }.sortedBy { it.timeMillis }
                 if (fresh.isEmpty()) {
                     if (rereading) settings.smsRulesVersion = SmsParser.VERSION
@@ -887,6 +893,11 @@ class FinanceRepository(
                 var notUnderstood = 0
                 val balanceReadings = ArrayList<com.inbakumar.finance.core.health.BalanceHistory.Entry>()
                 val learnedNames = LinkedHashMap<String, String>()
+                // 1.1.1 (R3, R5): the SMS behind entries added in this read, and debit cards seen with a balance.
+                val bodies = messages.associate { it.id to it.body }
+                val addedNow = HashMap<Long, Long>()
+                val accounts = runCatching { myAccounts() }.getOrNull()
+                val debitCardsSeen = LinkedHashSet<String>()
                 database.withTransaction {
                     val rows = ArrayList<SmsSeenEntity>()
                     val leftovers = ArrayList<SmsLeftoverEntity>()
@@ -901,8 +912,28 @@ class FinanceRepository(
                         }
                         when (r) {
                             is SmsResult.Money -> {
-                                keepBalance(database, r, sms.timeMillis)
-                                val digits = r.last4
+                                // R1: a spend in another currency waits, out of totals, for its rupee value.
+                                if (r.foreignCurrency != null) {
+                                    val id = database.transactions().insert(
+                                        TransactionEntity(
+                                            sourceRow = 0, timeMillis = sms.timeMillis, amountPaise = r.amountPaise, currency = r.foreignCurrency,
+                                            kind = TxnKind.OTHER.name, rawType = "SMS", bank = r.bank, accountLast4 = r.last4,
+                                            merchant = r.merchant, note = null, category = null,
+                                            referenceNo = r.referenceNo, fromSms = true, origin = ORIGIN_SMS,
+                                        ),
+                                    )
+                                    added++
+                                    rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_ADDED, id, null)
+                                    continue
+                                }
+                                // R5: a debit card's balance is its account's, once Don has said which account.
+                                val cardDigits = r.last4
+                                val balanceDigits = if (r.debitCard && cardDigits != null) {
+                                    if (r.balancePaise != null) debitCardsSeen += cardDigits
+                                    accounts?.accountForCard(cardDigits) ?: cardDigits
+                                } else cardDigits
+                                keepBalance(database, r.copy(last4 = balanceDigits), sms.timeMillis)
+                                val digits = balanceDigits
                                 if (digits != null && (r.balancePaise != null || r.availableLimitPaise != null)) {
                                     balanceReadings += com.inbakumar.finance.core.health.BalanceHistory.Entry(
                                         digits, sms.timeMillis, r.balancePaise, r.availableLimitPaise,
@@ -925,8 +956,12 @@ class FinanceRepository(
                                 ) TxnKind.TRANSFER else r.kind
                                 val kinds = sameDirection(kind)
                                 val ref = r.referenceNo
+                                // R3: an entry from an import, the email file or typed by Don is the same money; another
+                                // bank SMS is a second payment unless it is the same text sent twice ("Charged twice?" asks).
                                 val duplicate = (ref != null && database.transactions().withReference(ref) > 0) ||
-                                    database.transactions().sameMoney(r.amountPaise, kinds, sms.timeMillis, r.last4, r.referenceNo) > 0
+                                    database.transactions().sameMoneyRows(r.amountPaise, kinds, sms.timeMillis, r.last4, r.referenceNo)
+                                        .takeIf { it.isNotEmpty() }
+                                        ?.let { matches -> MoneyFixes.sameMoney(matches.map { m -> m.origin to smsTextOf(database, m, addedNow, bodies) }, sms.body) } == true
                                 if (duplicate) {
                                     duplicates++
                                     rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_DUPLICATE, null, null)
@@ -946,6 +981,7 @@ class FinanceRepository(
                                         ),
                                     )
                                     added++
+                                    addedNow[id] = sms.id
                                     rows += SmsSeenEntity(sms.id, sms.timeMillis, r.bank, SMS_ADDED, id, null)
                                 }
                             }
@@ -1029,6 +1065,7 @@ class FinanceRepository(
                     applyShopNames(database)
                 }
                 if (balanceReadings.isNotEmpty()) runCatching { keepBalanceHistory(balanceReadings) }
+                if (debitCardsSeen.isNotEmpty()) runCatching { noteDebitCards(debitCardsSeen) }
                 val auto = com.inbakumar.finance.core.health.ChangeLog.AUTO
                 logChange(auto, if (rereading) "Added from bank SMS (read again with newer rules)" else "Added from bank SMS", added, nowMillis)
                 logChange(auto, "Bank SMS already held, not added again", duplicates, nowMillis)
@@ -1488,8 +1525,12 @@ class FinanceRepository(
         val cardDues = bills.filter { it.billType.uppercase().contains("CARD") && it.nextDueEpochDay >= today.toEpochDay() - 60 }
             .mapNotNull { b -> b.amountPaise?.let { (it - (paidSoFar.value[b.id] ?: 0L)).coerceAtLeast(0) } }
         val gold = runCatching { goldRates() }.getOrNull()
+        // R5: an account seen through its debit card counts once.
+        val accounts = runCatching { myAccounts() }.getOrDefault(com.inbakumar.finance.core.accounts.MyAccounts())
         val net = com.inbakumar.finance.core.wealth.NetWorth.of(
-            bankBalances = balances.filter { it.balancePaise != null && it.availableLimitPaise == null }.mapNotNull { it.balancePaise },
+            bankBalances = accounts.netWorthBalances(
+                balances.filter { it.balancePaise != null && it.availableLimitPaise == null }.map { Triple(it.last4, it.bank, it.balancePaise!!) },
+            ),
             cardDues = cardDues, wealth = w, today = today, gold = gold,
         )
         val month = thisMonth()
@@ -1522,6 +1563,7 @@ class FinanceRepository(
             netWorthLastMonthPaise = runCatching { netWorthMonths(month, net.totalPaise) }.getOrNull(),
             goldRates = gold,
             netWorthDays = runCatching { netWorthDays(today.toEpochDay(), net.totalPaise) }.getOrDefault(emptyList()),
+            balanceWarning = runCatching { balanceWarning(nowMillis) }.getOrNull(),
         )
     }
 
@@ -1632,6 +1674,35 @@ class FinanceRepository(
         SealedText.write(balanceFile, history.toJson(all))
     }
 
+    /** Stretches where an account's bank balance moved differently from Aagaaru's entries (T25), newest first. */
+    private suspend fun balanceGaps(
+        database: FinanceDatabase,
+        history: List<com.inbakumar.finance.core.health.BalanceHistory.Entry>,
+        from: Long,
+    ): List<BalanceGap> {
+        val entries = database.transactions().since(from).filter { !it.excluded && it.currency == "INR" }
+        return history.groupBy { it.last4 }.flatMap { (last4, readings) ->
+            val mine = entries.filter { t -> t.accountLast4?.takeLast(4)?.let { it == last4 || it.endsWith(last4) || last4.endsWith(it) } == true }
+            val card = readings.count { it.limitPaise != null } > readings.count { it.balancePaise != null }
+            val read = readings.mapNotNull { r -> (if (card) r.limitPaise else r.balancePaise)?.let { com.inbakumar.finance.core.health.BalanceCheck.Reading(r.atMillis, it) } }
+            val moves = mine.map { com.inbakumar.finance.core.health.BalanceCheck.Move(it.timeMillis, signedFor(it, card)) }
+            com.inbakumar.finance.core.health.BalanceCheck.check(read, moves).map { BalanceGap(last4, card, it) }
+        }.sortedByDescending { it.gap.toMillis }
+    }
+
+    /**
+     * 1.1.1 (R13): the biggest recent stretch, in the last 30 days, where a bank balance moved by ₹1,000 or
+     * more than Aagaaru's entries explain, for Home to show. Null when all match. Reads only.
+     */
+    suspend fun balanceWarning(nowMillis: Long = System.currentTimeMillis()): BalanceGap? = withContext(Dispatchers.IO) {
+        val from = nowMillis - 30L * 86_400_000L
+        val history = runCatching { balanceHistory() }.getOrDefault(emptyList()).filter { it.atMillis >= from }
+        if (history.isEmpty()) return@withContext null
+        balanceGaps(database(), history, from)
+            .filter { kotlin.math.abs(it.gap.unexplainedPaise) >= BALANCE_WARNING_PAISE }
+            .maxByOrNull { kotlin.math.abs(it.gap.unexplainedPaise) }
+    }
+
     /**
      * What Data health shows (F26): when each daily job last ran, accounts whose bank balance moved
      * differently from Aagaaru's entries (T25), banks that went quiet (G1) and time on screen.
@@ -1644,14 +1715,7 @@ class FinanceRepository(
             database.sms().receivedSince(from).map { it.bank to it.receivedMillis }, from, nowMillis,
         )
         val history = runCatching { balanceHistory() }.getOrDefault(emptyList()).filter { it.atMillis >= from }
-        val entries = database.transactions().since(from)
-        val balanceGaps = history.groupBy { it.last4 }.flatMap { (last4, readings) ->
-            val mine = entries.filter { t -> t.accountLast4?.takeLast(4)?.let { it == last4 || it.endsWith(last4) || last4.endsWith(it) } == true }
-            val card = readings.count { it.limitPaise != null } > readings.count { it.balancePaise != null }
-            val read = readings.mapNotNull { r -> (if (card) r.limitPaise else r.balancePaise)?.let { com.inbakumar.finance.core.health.BalanceCheck.Reading(r.atMillis, it) } }
-            val moves = mine.map { com.inbakumar.finance.core.health.BalanceCheck.Move(it.timeMillis, signedFor(it, card)) }
-            com.inbakumar.finance.core.health.BalanceCheck.check(read, moves).map { BalanceGap(last4, card, it) }
-        }.sortedByDescending { it.gap.toMillis }
+        val balanceGaps = balanceGaps(database, history, from)
         val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
         val screen = settings.screenTime()
         DataHealth(
@@ -1667,6 +1731,7 @@ class FinanceRepository(
             screenSecondsWeek = screen.filterKeys { it > today.minusDays(7) }.values.sum(),
             changes = recentChanges(),
             startupsMillis = settings.startups,
+            moneyFixes = moneyFixes(),
         )
     }
 
@@ -1807,8 +1872,9 @@ class FinanceRepository(
                 ),
             )
         }
-        if (recent.isEmpty()) return@withContext fromEmail
         val answered = database.extras().answers().map { it.questionKey }.toSet()
+        val fixesAsked = moneyFixQuestions(database, answered)
+        if (recent.isEmpty()) return@withContext fromEmail + fixesAsked
         val usual = QuestionFinder.usualCategories(t.merchantCategories(SPEND_KINDS).map { Triple(it.merchant, it.category, it.uses) })
         val typical = QuestionFinder.medians(
             t.categoryAmounts(SPEND_KINDS, nowMillis - 365L * 86_400_000L).map { it.category to it.amountPaise },
@@ -1816,12 +1882,47 @@ class FinanceRepository(
         val suggestions = t.merchantCategories(SPEND_KINDS).groupBy { it.category }
             .mapValues { (_, v) -> v.sumOf { it.uses } }.entries.sortedByDescending { it.value }.map { it.key }
             .filter { it.lowercase() !in setOf("misc", "others", "other", "uncategorised") }
-        fromEmail + QuestionFinder.find(
+        fromEmail + fixesAsked + QuestionFinder.find(
             recent.map { QEntry(it.id, it.timeMillis, it.amountPaise, it.kind, it.merchant, it.category, it.origin, it.accountLast4) },
             answered, usual, typical, suggestions, nowMillis, zone, sinceMillis = monthStart,
             // 0.18.0: the Questions inbox lists them all; Home shows only the count.
             limit = INBOX_QUESTIONS,
         )
+    }
+
+    /**
+     * 1.1.1: a spend in another currency waiting for its rupee value (R1), and a debit card whose account
+     * isn't known yet (R5). Each is asked once.
+     */
+    private suspend fun moneyFixQuestions(database: FinanceDatabase, answered: Set<String>): List<Question> {
+        val foreign = database.transactions().foreignWaiting().filter { "foreign:${it.id}" !in answered }.map { t ->
+            val amount = t.currency + " " + com.inbakumar.finance.core.model.Money.format(t.amountPaise).removePrefix("₹").removeSuffix(".00")
+            val shop = com.inbakumar.finance.core.names.ShopName.clean(t.merchant)
+            val day = Instant.ofEpochMilli(t.timeMillis).atZone(zone).toLocalDate().format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))
+            Question(
+                "foreign:${t.id}", com.inbakumar.finance.core.questions.QuestionKind.FOREIGN, t.id,
+                "$amount spent" + (shop?.let { " at $it" } ?: "") + " on $day: how much in rupees?",
+                "The bank SMS gives no rupee value, so it isn't counted yet. Your card bill or bank app shows it.",
+                listOf(com.inbakumar.finance.core.questions.QAnswer(QuestionFinder.EDIT, "Add rupee amount"), com.inbakumar.finance.core.questions.QAnswer(QuestionFinder.KEEP, "Not my spend")),
+            )
+        }
+        val accounts = runCatching { myAccounts() }.getOrNull() ?: return foreign
+        val balances = database.extras().balances().first()
+        val cards = accounts.debitCards.filterValues { it.isEmpty() }.keys.filter { "debit:$it" !in answered }.mapNotNull { card ->
+            val bank = balances.firstOrNull { com.inbakumar.finance.core.accounts.MyAccounts.sameDigits(it.last4, card) }?.bank
+            val choices = balances.filter {
+                it.balancePaise != null && it.availableLimitPaise == null && !com.inbakumar.finance.core.accounts.MyAccounts.sameDigits(it.last4, card) &&
+                    it.bank != null && it.bank.equals(bank, ignoreCase = true) && accounts.debitCards.keys.none { c -> com.inbakumar.finance.core.accounts.MyAccounts.sameDigits(c, it.last4) }
+            }.map { it.last4 }.distinct().take(3)
+            Question(
+                "debit:$card", com.inbakumar.finance.core.questions.QuestionKind.DEBIT_CARD, 0,
+                "Which account is debit card ••$card on?",
+                "Its SMS gives a balance. Linking it to its account counts that account once in net worth.",
+                choices.map { com.inbakumar.finance.core.questions.QAnswer(DEBIT_PREFIX + "$card:$it", "Account ••$it") } +
+                    com.inbakumar.finance.core.questions.QAnswer(DEBIT_PREFIX + "$card:" + com.inbakumar.finance.core.accounts.MyAccounts.OWN_ACCOUNT, "Its own account"),
+            )
+        }
+        return foreign + cards
     }
 
     /**
@@ -1836,6 +1937,15 @@ class FinanceRepository(
             code == QuestionFinder.SALARY -> setTransactionCategory(q.entryId, "Salary", nowMillis)
             code == QuestionFinder.TRANSFER -> database.transactions().markTransfer(q.entryId)
             code == QuestionFinder.CARD_BILL -> database.transactions().setKind(q.entryId, TxnKind.CARD_PAYMENT.name)
+            // R4: an SMS with no shop that was a loan EMI or an investment: never counted as spending.
+            code == QuestionFinder.LOAN_EMI || code == QuestionFinder.INVESTED -> {
+                database.transactions().get(q.entryId)?.let { lockAutoKind(it) }
+                database.transactions().setKind(q.entryId, if (code == QuestionFinder.LOAN_EMI) TxnKind.LOAN_EMI.name else TxnKind.INVESTED.name)
+            }
+            code.startsWith(DEBIT_PREFIX) -> {
+                val (card, account) = code.removePrefix(DEBIT_PREFIX).split(":", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+                if (account.isNotEmpty()) linkDebitCard(card, account)
+            }
             code == QuestionFinder.SAME -> deleteSpend(q.entryId)
             code == QuestionFinder.HIDE_SECOND -> database.transactions().setExcluded(q.entryId, true)
             code == QuestionFinder.EXCEPTIONAL -> setRegularity(q.entryId, REGULARITY_EXCEPTIONAL, false, nowMillis)
@@ -1850,6 +1960,133 @@ class FinanceRepository(
             }
         }
         database.extras().answer(QuestionAnswerEntity(q.key, code, nowMillis))
+    }
+
+    /** R3: the text of the SMS behind an entry, when it is a bank SMS entry and that SMS is in this read. */
+    private suspend fun smsTextOf(database: FinanceDatabase, t: TransactionEntity, addedNow: Map<Long, Long>, bodies: Map<Long, String>): String? {
+        if (t.origin != ORIGIN_SMS) return null
+        val smsId = addedNow[t.id] ?: database.sms().smsFor(t.id) ?: return null
+        return bodies[smsId]
+    }
+
+    /** R5: notes debit cards whose SMS gave a balance, so Aagaaru can ask once which account each is on. */
+    private fun noteDebitCards(cards: Collection<String>) {
+        val now = myAccounts()
+        val next = cards.fold(now) { a, c -> a.seenDebitCard(c) }
+        if (next != now) SealedText.write(myAccountsFile, com.inbakumar.finance.core.accounts.MyAccounts.toJson(next))
+    }
+
+    /** R5: Don's answer: this debit card is on account [account], or is its own account. */
+    suspend fun linkDebitCard(card: String, account: String) = withContext(Dispatchers.IO) {
+        SealedText.write(myAccountsFile, com.inbakumar.finance.core.accounts.MyAccounts.toJson(myAccounts().linkDebitCard(card, account)))
+        logChange(com.inbakumar.finance.core.health.ChangeLog.YOU, "Linked debit card ••$card" + if (account == com.inbakumar.finance.core.accounts.MyAccounts.OWN_ACCOUNT) " as its own account" else " to account ••$account")
+    }
+
+    // ---- 1.1.1: entries saved before the money fixes, put right from their own SMS ----
+
+    private val fixesFile get() = java.io.File(context.filesDir, MONEY_FIXES_FILE)
+
+    /** What 1.1.1 fixed, for Data health; null when the record can't be opened. */
+    fun moneyFixes(): MoneyFixes.Log? =
+        runCatching { MoneyFixes.Log.fromJson(SealedText.read(fixesFile)) }.getOrNull()
+
+    /**
+     * Reads again, with the 1.1.1 rules, the bank SMS behind each entry an SMS added, and fixes entries Don
+     * hasn't touched (R1, R2, R4). A second bank SMS for the same amount that was dropped as already held
+     * is added back this money month, for "Charged twice?" to ask about (R3). Runs until it has seen
+     * about 60 days of SMS, then never again, and never after Don undoes the fixes.
+     */
+    private suspend fun fixSavedEntries(database: FinanceDatabase, messages: List<SmsMessage>, nowMillis: Long) {
+        val log = MoneyFixes.Log.fromJson(SealedText.read(fixesFile))
+        if (log.ran || log.undone || messages.isEmpty()) return
+        val auto = com.inbakumar.finance.core.classify.AutoKinds.State.fromJson(SealedText.read(autoKindsFile))
+        val editKeys = database.edits().all().flatMap { listOfNotNull(it.spendKey, it.editedKey) }.toSet()
+        val answered = database.extras().answers().map { it.questionKey }.toSet()
+        val byId = messages.associateBy { it.id }
+        val bodies = messages.associate { it.id to it.body }
+        val month = FinMonth.of(nowMillis, zone, Period.startDay)
+        val monthStart = FinMonth.start(month, Period.startDay).atStartOfDay(zone).toInstant().toEpochMilli()
+        val made = ArrayList<MoneyFixes.Fix>()
+        val seenRows = messages.map { it.id }.chunked(500).flatMap { database.sms().rows(it) }
+        database.withTransaction {
+            for (row in seenRows) {
+                val sms = byId[row.smsId] ?: continue
+                val now = SmsParser.parse(sms)
+                when (row.outcome) {
+                    SMS_ADDED -> {
+                        val id = row.transactionId ?: continue
+                        val t = database.transactions().get(id) ?: continue
+                        if (t.origin != ORIGIN_SMS || t.currency != "INR") continue
+                        val key = autoKindKey(t)
+                        val touched = t.excluded || spendKey(t) in editKeys || key in auto.locked || key in auto.originals ||
+                            "kind:$id" in answered || t.regularityOwn != null
+                        val fix = MoneyFixes.plan(row.smsId, MoneyFixes.Saved(id, t.kind, t.amountPaise, touched), now, nowMillis) ?: continue
+                        database.transactions().update(
+                            t.copy(
+                                kind = fix.toKind, amountPaise = fix.toPaise, currency = fix.toCurrency,
+                                category = if (TxnKind.valueOf(fix.toKind).isSpend) t.category else null,
+                            ),
+                        )
+                        if (fix.action == MoneyFixes.Action.HOLD) {
+                            database.sms().setOutcome(row.smsId, SMS_NOT_UNDERSTOOD, id, SmsParser.maskForReview(sms.body))
+                        }
+                        made += fix
+                    }
+                    SMS_DUPLICATE -> {
+                        if (row.transactionId != null || sms.timeMillis < monthStart) continue
+                        val r = now as? SmsResult.Money ?: continue
+                        if (r.foreignCurrency != null || !r.kind.isSpend) continue
+                        val kinds = sameDirection(r.kind)
+                        val matches = database.transactions().sameMoneyRows(r.amountPaise, kinds, sms.timeMillis, r.last4, r.referenceNo)
+                        if (matches.isEmpty() || r.referenceNo?.let { database.transactions().withReference(it) > 0 } == true) continue
+                        val texts = matches.map { m -> m.origin to smsTextOf(database, m, emptyMap(), bodies) }
+                        if (MoneyFixes.sameMoney(texts, sms.body)) continue
+                        val id = database.transactions().insert(
+                            TransactionEntity(
+                                sourceRow = 0, timeMillis = sms.timeMillis, amountPaise = r.amountPaise, currency = "INR",
+                                kind = r.kind.name, rawType = "SMS", bank = r.bank, accountLast4 = r.last4,
+                                merchant = r.merchant, note = null, category = matches.firstOrNull { it.category != null }?.category,
+                                referenceNo = r.referenceNo, fromSms = true, origin = ORIGIN_SMS,
+                            ),
+                        )
+                        database.sms().setOutcome(row.smsId, SMS_ADDED, id, null)
+                        made += MoneyFixes.Fix(row.smsId, id, MoneyFixes.Action.ADD_BACK, r.kind.name, r.kind.name, 0, r.amountPaise, atMillis = nowMillis)
+                    }
+                }
+            }
+        }
+        // About 60 days read: done for good. A shorter read (a date Don picked) fixes what it saw and tries again later.
+        val covered = messages.minOf { it.timeMillis } <= nowMillis - 50L * 86_400_000L
+        SealedText.write(fixesFile, MoneyFixes.Log.toJson(log.copy(fixes = log.fixes + made, ran = covered)))
+        if (made.isNotEmpty()) logChange(com.inbakumar.finance.core.health.ChangeLog.AUTO, "Fixed from their bank SMS (1.1.1)", made.size, nowMillis)
+    }
+
+    /** Undoes every 1.1.1 fix that Don hasn't changed since, and stops them for good. Returns how many were undone. */
+    suspend fun undoMoneyFixes(nowMillis: Long = System.currentTimeMillis()): Int = withContext(Dispatchers.IO) {
+        val log = MoneyFixes.Log.fromJson(SealedText.read(fixesFile))
+        val database = database()
+        var undone = 0
+        database.withTransaction {
+            for (f in log.fixes.reversed()) {
+                val t = database.transactions().get(f.txnId) ?: continue
+                if (f.action == MoneyFixes.Action.ADD_BACK) {
+                    if (!t.excluded) {
+                        database.transactions().setExcluded(t.id, true)
+                        database.sms().setOutcome(f.smsId, SMS_DUPLICATE, null, null)
+                        undone++
+                    }
+                    continue
+                }
+                // Left as it is when Don changed it after the fix.
+                if (t.kind != f.toKind || t.amountPaise != f.toPaise || t.currency != f.toCurrency) continue
+                database.transactions().update(t.copy(kind = f.fromKind, amountPaise = f.fromPaise, currency = f.fromCurrency))
+                if (f.action == MoneyFixes.Action.HOLD) database.sms().setOutcome(f.smsId, SMS_ADDED, t.id, null)
+                undone++
+            }
+        }
+        SealedText.write(fixesFile, MoneyFixes.Log.toJson(log.copy(undone = true, ran = true)))
+        logChange(com.inbakumar.finance.core.health.ChangeLog.YOU, "Undid the 1.1.1 fixes", undone, nowMillis)
+        undone
     }
 
     /** Keeps the newest balance and available card limit a bank SMS gave for an account (sheet row 23). */
@@ -2445,6 +2682,8 @@ data class Dashboard(
     val goldRates: com.inbakumar.finance.core.wealth.GoldRates? = null,
     /** P3 (1.1): net worth on each day the app was opened (epoch day to paise), oldest first. */
     val netWorthDays: List<Pair<Long, Long>> = emptyList(),
+    /** 1.1.1 (R13): a recent bank balance that Aagaaru's entries don't explain, by ₹1,000 or more. */
+    val balanceWarning: BalanceGap? = null,
 )
 
 /** What Data health shows (F26). Times are null when the job never ran. */
@@ -2464,6 +2703,8 @@ data class DataHealth(
     val changes: List<com.inbakumar.finance.core.health.ChangeLog.Entry> = emptyList(),
     /** T11: the last cold starts to the first screen, in milliseconds, newest last. */
     val startupsMillis: List<Long> = emptyList(),
+    /** 1.1.1: entries put right from their bank SMS, and whether Don undid them. */
+    val moneyFixes: MoneyFixes.Log? = null,
 )
 
 /** A stretch where one account's bank balance moved differently from Aagaaru's entries (T25). */
@@ -2497,6 +2738,15 @@ internal const val SHOP_PICTURES_FILE = "shop-pictures.json"
 internal const val NET_WORTH_MONTHS_FILE = "net-worth-months.json"
 /** 1.1: what the loan and investment rules changed, and the entries Don set himself. */
 internal const val AUTO_KINDS_FILE = "auto-kinds.json"
+
+/** 1.1.1 (R13): a bank balance off by this much or more from Aagaaru's entries shows on Home. */
+internal const val BALANCE_WARNING_PAISE = 1_000L * 100
+
+/** 1.1.1 (R5): the start of a debit card question's answer code: "DEBIT:<card>:<account or own>". */
+internal const val DEBIT_PREFIX = "DEBIT:"
+
+/** 1.1.1: the fixes made to entries saved before the money fixes, with what each was, for undo. */
+internal const val MONEY_FIXES_FILE = "money-fixes.json"
 /** 1.1: the day's gold rates from the morning file. */
 internal const val GOLD_RATES_FILE = "gold-rates.json"
 private const val NET_WORTH_DAYS_KEPT = 120L
@@ -2508,5 +2758,5 @@ private const val SHOP_PICTURE_PX = 128
 internal val SIDE_FILES = setOf(
     "shop-names.json", SHOP_PICTURES_FILE, "taught-sms.json", "wealth.json", "balance-history.json",
     "change-log.json", "card-rules.json", "my-accounts.json", "my-cards.json", NET_WORTH_MONTHS_FILE,
-    AUTO_KINDS_FILE, GOLD_RATES_FILE, NET_WORTH_DAYS_FILE,
+    AUTO_KINDS_FILE, GOLD_RATES_FILE, NET_WORTH_DAYS_FILE, MONEY_FIXES_FILE,
 )
