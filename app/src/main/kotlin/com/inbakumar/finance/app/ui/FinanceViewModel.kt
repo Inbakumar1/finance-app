@@ -110,6 +110,8 @@ data class BillsState(
     val message: String? = null,
     /** Part payments found for unpaid bills (#99): bill id to paise paid toward the current due date. */
     val paidSoFar: Map<Long, Long> = emptyMap(),
+    /** 1.1.1: each SMS bill's last amounts by its auto key, oldest first (last 6 bills, bill hike). */
+    val history: Map<String, List<com.inbakumar.finance.core.bills.BillHistory.Point>> = emptyMap(),
 )
 
 data class BudgetsState(
@@ -366,6 +368,8 @@ data class SmsState(
     val ignored: Int = 0,
     /** What the last read with newer rules brought back from earlier skipped SMS (#130). */
     val reread: AppSettings.Reread? = null,
+    /** E3 (1.1.1): bank SMS skipped on purpose lately, each with its reason only. */
+    val skipped: List<SmsSeenEntity> = emptyList(),
 )
 
 /** Best card to use: where Don is paying, how much, and his cards ranked for it. */
@@ -440,6 +444,8 @@ data class SettingsState(
     val ownPayees: List<com.inbakumar.finance.app.data.PayeeRuleEntity> = emptyList(),
     /** Shops with a Regular or Exceptional rule. */
     val shopRules: List<com.inbakumar.finance.app.data.ClassRuleEntity> = emptyList(),
+    /** E4 (1.1.1): shops with Don's "always this category" rule. */
+    val shopCategories: List<com.inbakumar.finance.app.data.CategoryRuleEntity> = emptyList(),
 )
 
 /** The app comparison screen: each month in both apps, and the month Don opened. */
@@ -622,7 +628,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         .flatMapLatest { db -> if (db == null) flowOf(emptyList<BillEntity>()) else db.bills().all() }
         .map { it.oneEach() }
         .combine(billMessage) { rows, message -> BillsState(rows, message) }
-        .combine(repository.billPaidSoFar) { state, paid -> state.copy(paidSoFar = paid) }
+        .combine(repository.billPaidSoFar) { state, paid -> state.copy(paidSoFar = paid, history = repository.billHistory()) }
         .orOnError(BillsState(message = "Bills could not be loaded."), "Bills screen")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BillsState())
 
@@ -711,7 +717,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     /** Data health's list of removed entries, newest first. */
     fun removedEntries(): List<com.inbakumar.finance.core.entries.RemovedEntries.Entry> = repository.removedEntries().asReversed()
 
-    fun restoreEntry(key: String) = dataWork("Brought back") { repository.restoreEntry(key) }
+    fun restoreEntry(key: String) = dataWork("Brought back") { repository.restoreEntry(key); loadDataHealth() }
 
     /** X6: removes the spends the last email file added. */
     fun undoLastEmailImport() {
@@ -1481,12 +1487,13 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     val sms: StateFlow<SmsState> = combine(database, smsAllowed, smsReading) { db, allowed, reading -> Triple(db, allowed, reading) }
         .flatMapLatest { (db, allowed, reading) ->
             if (db == null) flowOf(SmsState(canRead = allowed, reading = reading))
-            else combine(db.sms().counts(), db.sms().notUnderstood()) { counts, list ->
+            else combine(db.sms().counts(), db.sms().notUnderstood(), db.sms().skipped()) { counts, list, skipped ->
                 SmsState(
                     canRead = allowed, reading = reading, added = counts?.added ?: 0, duplicates = counts?.duplicates ?: 0,
                     // R6a: when Aagaaru last read the inbox, not when the newest bank SMS came.
                     lastReadMillis = appSettings.lastSmsReadMillis.takeIf { it > 0 } ?: counts?.lastReadMillis, notUnderstood = list, ignored = counts?.ignored ?: 0,
                     reread = appSettings.lastReread,
+                    skipped = skipped,
                 )
             }
         }
@@ -2040,6 +2047,17 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeShopRule(merchantKey: String) = dataWork("Shop rule removed") { repository.removeShopRule(merchantKey) }
 
+    /** E4 (1.1.1): every spend at this shop, earlier and later, goes in [category]. */
+    fun alwaysCategoryForShop(merchant: String, category: String) {
+        viewModelScope.launch {
+            runCatching { repository.alwaysCategoryForShop(merchant, category) }
+                .onSuccess { n -> _notice.value = if (n > 1) "$n spends at this shop are now in $category, and later ones will be" else "Later spends at this shop go in $category" }
+                .onFailure { if (it is CancellationException) throw it; _notice.value = it.message ?: "That didn't save." }
+        }
+    }
+
+    fun removeShopCategoryRule(key: String) = dataWork("Removed. Spends already moved stay where they are.") { repository.removeShopCategoryRule(key) }
+
     /** Marks the payee of [t] as Don's own or family account: its spends become transfers. */
     fun markOwnPayee(t: TransactionEntity) {
         viewModelScope.launch {
@@ -2056,13 +2074,13 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     fun removeOwnPayee(payeeKey: String) = dataWork("Removed. Entries already changed stay transfers.") { repository.removeOwnPayee(payeeKey) }
 
     private val rulesFlow = dbFlow.flatMapLatest { db ->
-        if (db == null) flowOf(emptyList<com.inbakumar.finance.app.data.PayeeRuleEntity>() to emptyList<com.inbakumar.finance.app.data.ClassRuleEntity>())
-        else combine(db.rules().payeeRules(), db.rules().classRules()) { a, b -> a to b }
+        if (db == null) flowOf(Triple(emptyList<com.inbakumar.finance.app.data.PayeeRuleEntity>(), emptyList<com.inbakumar.finance.app.data.ClassRuleEntity>(), emptyList<com.inbakumar.finance.app.data.CategoryRuleEntity>()))
+        else combine(db.rules().payeeRules(), db.rules().classRules(), db.reference().shopCategoryRules()) { a, b, c -> Triple(a, b, c) }
     }
 
     /** Settings with the rule lists filled in. */
-    val settingsWithRules: StateFlow<SettingsState> = combine(_settings, rulesFlow) { st, (payees, shops) ->
-        st.copy(ownPayees = payees, shopRules = shops)
+    val settingsWithRules: StateFlow<SettingsState> = combine(_settings, rulesFlow) { st, (payees, shops, categories) ->
+        st.copy(ownPayees = payees, shopRules = shops, shopCategories = categories)
     }
         .orOnError(SettingsState(), "Settings rules")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsState())

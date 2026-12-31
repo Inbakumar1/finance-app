@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.inbakumar.finance.app.ui
 
 import android.Manifest
@@ -11,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -55,7 +58,13 @@ fun BudgetsScreen(
     onRemove: (category: String) -> Unit,
     modifier: Modifier = Modifier,
     onSetMonthly: (rupees: Long) -> Unit = {},
+    /** B1 (1.1.1): every category, for Add a budget with search. */
+    categories: List<String> = emptyList(),
+    /** B6 (1.1.1): the money month's dates, and its first day when that was in the last 3 days. */
+    periodLabel: String? = null,
+    newMonthFrom: String? = null,
 ) {
+    var adding by remember { mutableStateOf(false) }
     val context = LocalContext.current
     var canNotify by remember { mutableStateOf(BudgetNotifier.canNotify(context)) }
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { canNotify = it }
@@ -67,6 +76,16 @@ fun BudgetsScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item { LargeTitle(stringResource(R.string.nav_budgets)) }
+        // B6: which days "this month" means, and a word when a new one has just begun.
+        periodLabel?.let { label ->
+            item {
+                Text(
+                    "Money month: $label" + (newMonthFrom?.let { ". A new month started on $it, so budgets start again from zero." } ?: ""),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+            }
+        }
         item { SectionLabel(stringResource(R.string.label_monthly_budget)) }
         item {
             Group {
@@ -118,7 +137,7 @@ fun BudgetsScreen(
             item {
                 Group {
                     Column(Modifier.padding(16.dp)) {
-                        Text("${rupees(spent)} of ${rupees(total)}", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("${rupeesWhole(spent)} of ${rupeesWhole(total)}", fontSize = 22.sp, fontWeight = FontWeight.Bold)
                         Text(
                             "across ${state.rows.size} budgets",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -139,12 +158,17 @@ fun BudgetsScreen(
                 }
             }
             item {
-                OutlinedButton(
-                    onClick = onSuggest,
-                    enabled = !state.working,
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.padding(horizontal = 16.dp),
-                ) { Text("Recalculate from history") }
+                ) {
+                    Button(onClick = { adding = true }) { Text("Add a budget") }
+                    OutlinedButton(onClick = onSuggest, enabled = !state.working) { Text("Recalculate from history") }
+                }
             }
+        }
+        if (state.rows.isEmpty() && categories.isNotEmpty()) {
+            item { TextButton(onClick = { adding = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Or add one budget yourself") } }
         }
 
         state.message?.let { msg ->
@@ -193,6 +217,13 @@ fun BudgetsScreen(
             onSave = { rupees -> editingMonthly = false; onSetMonthly(rupees) },
         )
     }
+    if (adding) {
+        AddBudgetDialog(
+            categories = categories.filter { c -> state.rows.none { it.category.equals(c, ignoreCase = true) } },
+            onDismiss = { adding = false },
+            onSave = { c, rupees -> adding = false; onSave(c, rupees) },
+        )
+    }
     editing?.let { row ->
         EditBudgetDialog(
             row = row,
@@ -224,7 +255,13 @@ private fun BudgetRow(row: BudgetProgress, onClick: () -> Unit) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 CategoryBadge(row.category, 24.dp)
                 Spacer(Modifier.width(8.dp))
-                Text(row.category + if (row.edited) " (edited)" else "", modifier = Modifier.weight(1f), maxLines = 1)
+                Text(row.category, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                // B3 (1.1.1): a budget Don set himself says so; Recalculate leaves it alone.
+                if (row.edited) Text(
+                    "Set by you", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
             }
             Row(Modifier.fillMaxWidth()) {
                 Text(
@@ -271,6 +308,59 @@ private fun EditBudgetDialog(
         },
         confirmButton = {
             TextButton(onClick = { rupees?.let(onSave) }, enabled = rupees != null && rupees > 0) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** B1 (1.1.1): pick any category, with search, and set its monthly budget. */
+@Composable
+private fun AddBudgetDialog(categories: List<String>, onDismiss: () -> Unit, onSave: (String, Long) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var picked by remember { mutableStateOf<String?>(null) }
+    var text by remember { mutableStateOf("") }
+    val rupees = text.trim().toLongOrNull()
+    val shown = categories.filter { query.isBlank() || it.contains(query.trim(), ignoreCase = true) }.take(30)
+    val typed = query.trim().takeIf { q -> q.isNotEmpty() && categories.none { it.equals(q, ignoreCase = true) } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(picked ?: "Add a budget") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (picked == null) {
+                    OutlinedTextField(
+                        value = query, onValueChange = { query = it.take(40) },
+                        label = { Text("Search categories") }, singleLine = true,
+                    )
+                    LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                        items(shown.size) { i ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable { picked = shown[i] }.heightIn(min = 48.dp).padding(horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CategoryBadge(shown[i], 24.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text(shown[i])
+                            }
+                        }
+                        if (typed != null) item {
+                            TextButton(onClick = { picked = typed }) { Text("New category: $typed") }
+                        }
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { v -> text = v.filter(Char::isDigit).take(9) },
+                        label = { Text("Monthly budget in rupees") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                    TextButton(onClick = { picked = null }) { Text("Pick another category") }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { val c = picked; if (c != null && rupees != null) onSave(c, rupees) }, enabled = picked != null && rupees != null && rupees > 0) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

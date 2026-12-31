@@ -454,6 +454,8 @@ fun TransactionSheet(
     likelyPurchase: TransactionEntity? = null,
     /** T4 (1.1.1): for an entry an SMS added: remove it and skip messages worded like it from now on. */
     onNotTransaction: (() -> Unit)? = null,
+    /** E4 (1.1.1): use this spend's category for every spend at its shop. */
+    onAlwaysForShop: (() -> Unit)? = null,
     /** T3 (1.1.1): the category's own Regular or Exceptional class, and setting it right here. */
     categoryClass: com.inbakumar.finance.core.classify.Regularity? = null,
     onCategoryClass: ((com.inbakumar.finance.core.classify.Regularity?) -> Unit)? = null,
@@ -558,6 +560,9 @@ fun TransactionSheet(
                         if (c == current) Icon(Icons.Rounded.Check, contentDescription = "Current category", tint = MaterialTheme.colorScheme.primary)
                     }
                 }
+            }
+            if (onAlwaysForShop != null && current != "Uncategorised") {
+                TextButton(onClick = onAlwaysForShop) { Text("Always use $current for ${shopTitle(t)}") }
             }
             if (onRegularity != null && t.kind in SPEND_KINDS) {
                 RegularityPicker(

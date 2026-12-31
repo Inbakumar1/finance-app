@@ -137,7 +137,8 @@ object AmountDisplay {
     const val MASK = "₹ ••••"
 }
 
-fun rupees(paise: Long): String = if (AmountDisplay.hidden) AmountDisplay.MASK else Money.format(paise)
+/** R22 (1.1.1): paise only when there are some, the same on every screen: ₹450, but ₹449.50. */
+fun rupees(paise: Long): String = if (AmountDisplay.hidden) AmountDisplay.MASK else Money.format(paise).removeSuffix(".00")
 
 /** Whole rupees for headlines: ₹3,200 rather than ₹3,200.00, rounded to the nearest rupee. */
 fun rupeesWhole(paise: Long): String =

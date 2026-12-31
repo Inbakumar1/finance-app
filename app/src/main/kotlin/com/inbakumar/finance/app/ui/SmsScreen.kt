@@ -151,6 +151,20 @@ fun SmsScreen(
                 }
             }
         }
+        // E3 (1.1.1): what was skipped on purpose, and why, so nothing vanishes without a word.
+        if (state.canRead && state.skipped.isNotEmpty()) {
+            item { SectionLabel("Skipped on purpose") }
+            item {
+                Group {
+                    state.skipped.take(15).forEachIndexed { i, s ->
+                        GroupRow(
+                            s.bank ?: "Bank", longDate(s.receivedMillis, zone),
+                            subtitle = skipReason(s.maskedText), divider = i < minOf(state.skipped.size, 15) - 1,
+                        )
+                    }
+                }
+            }
+        }
         item {
             Text(
                 "SMS are read on this phone only, and their text never leaves it: Aagaaru has no internet permission. " +
@@ -285,3 +299,13 @@ private fun looksLikeBill(text: String): Boolean {
 
 private fun rupeesPlain(paise: Long): String =
     java.math.BigDecimal.valueOf(paise).movePointLeft(2).stripTrailingZeros().toPlainString()
+
+/** E3: a skipped SMS's reason in plain words. */
+private fun skipReason(code: String?): String = when (code) {
+    null -> "Not a money message"
+    "bill" -> "A bill, kept on Bills"
+    "no amount" -> "No amount in it"
+    "no transaction words" -> "An amount, but no money moved (an alert or limit)"
+    "zero amount" -> "An amount of zero"
+    else -> code.replaceFirstChar { it.uppercase() }
+}

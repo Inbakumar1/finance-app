@@ -241,7 +241,8 @@ class FinanceRepository(
         val now = Instant.ofEpochMilli(nowMillis)
         val (thisMonthStart, _) = monthRange(now, zone)
         val from = monthBounds(currentMonth(zone).minusMonths(6), zone).first
-        val spends = database.transactions().spendsBetween(SPEND_KINDS, from, thisMonthStart).map { it.toModel() }
+        // B5 (1.1.1): a one-off holiday or phone isn't a monthly need, so Exceptional spends don't set budgets.
+        val spends = database.transactions().usualSpendsBetween(SPEND_KINDS, from, thisMonthStart).map { it.toModel() }
         val suggestions = BudgetPlanner(zone, startDay = Period.startDay).suggest(spends, now.atZone(zone).toLocalDate())
         database.withTransaction {
             val existing = database.budgets().allNow().associateBy { it.category }
@@ -454,6 +455,25 @@ class FinanceRepository(
      * Changes one transaction's category. On a imported row the change is also kept by what the
      * spend is, so the next backup import doesn't undo it.
      */
+    /**
+     * E4 (1.1.1): "Always use [category] for [merchant]": every spend there, past and future, goes in it.
+     * Returns how many earlier spends moved. Removing the rule leaves them where they are.
+     */
+    suspend fun alwaysCategoryForShop(merchant: String, category: String): Int = withContext(Dispatchers.IO) {
+        val key = merchant.trim().lowercase()
+        val name = category.trim()
+        require(key.isNotEmpty() && name.isNotEmpty()) { "Pick a shop and a category." }
+        val db = database()
+        db.withTransaction {
+            db.reference().deleteShopCategoryRule(key)
+            db.reference().insertRules(listOf(CategoryRuleEntity(merchantKey = key, category = name, accountName = null, origin = "shop")))
+            db.categories().insertNew(listOf(CategoryEntity(name, null)))
+            db.transactions().setShopCategory(key, name, SPEND_KINDS)
+        }
+    }
+
+    suspend fun removeShopCategoryRule(key: String) = withContext(Dispatchers.IO) { database().reference().deleteShopCategoryRule(key) }
+
     suspend fun setTransactionCategory(id: Long, category: String, nowMillis: Long = System.currentTimeMillis()) {
         val name = category.trim()
         require(name.isNotEmpty()) { "Pick a category." }
@@ -890,7 +910,8 @@ class FinanceRepository(
                 }
                 val history = database.transactions().merchantCategories(SPEND_KINDS)
                     .groupBy { it.merchant }.mapValues { (_, v) -> v.maxBy { it.uses }.category }
-                val guesser = CategoryGuesser(history)
+                // E4 (1.1.1): a shop Don set a category for always gets it, whatever it was used for before.
+                val guesser = CategoryGuesser(history + database.reference().shopCategoryRulesNow().associate { it.merchantKey to it.category })
                 val ownLast4 = database.transactions().ownLast4().map { it.takeLast(4) }.toSet()
                 val payeeKeys = database.rules().payeeRulesNow().map { it.payeeKey }.toSet()
                 val taught = taughtRules()
@@ -2145,6 +2166,7 @@ class FinanceRepository(
         // R24: "SBI Card" is not "SBI Card card".
         val name = (if (st.bank.trim().endsWith("card", ignoreCase = true)) st.bank.trim() else st.bank.trim() + " card") + (st.last4?.let { " ••$it" } ?: "")
         val old = database.bills().allNow().firstOrNull { it.autoKey == key }
+        recordBill(key, due.toEpochDay(), st.totalDuePaise)
         if (old == null) {
             database.bills().insert(
                 BillEntity(
@@ -2169,6 +2191,7 @@ class FinanceRepository(
         val key = "sms-bill-" + st.bank.lowercase() + (st.last4?.let { "-$it" } ?: "")
         val name = "Bill from " + st.bank + (st.last4?.let { " ••$it" } ?: "")
         val old = database.bills().allNow().firstOrNull { it.autoKey == key }
+        recordBill(key, due.toEpochDay(), st.totalDuePaise)
         if (old == null) {
             database.bills().insert(
                 BillEntity(
@@ -2181,6 +2204,22 @@ class FinanceRepository(
             database.bills().update(
                 old.copy(amountPaise = st.totalDuePaise, dueDay = due.dayOfMonth, nextDueEpochDay = due.toEpochDay(), updatedAtMillis = nowMillis),
             )
+        }
+    }
+
+    // ---- 1.1.1: each SMS bill's last amounts (last 6 bills, E9 bill hike) ----
+
+    private val billHistoryFile get() = java.io.File(context.filesDir, BILL_HISTORY_FILE)
+
+    /** Each SMS bill's last amounts by its key, oldest first. Empty when none or when the file can't be opened. */
+    fun billHistory(): Map<String, List<com.inbakumar.finance.core.bills.BillHistory.Point>> =
+        runCatching { com.inbakumar.finance.core.bills.BillHistory.fromJson(SealedText.read(billHistoryFile)) }.getOrDefault(emptyMap())
+
+    private fun recordBill(key: String, dueEpochDay: Long, amountPaise: Long?) {
+        runCatching {
+            val all = billHistory()
+            val next = com.inbakumar.finance.core.bills.BillHistory.record(all[key].orEmpty(), dueEpochDay, amountPaise)
+            if (next != all[key]) SealedText.write(billHistoryFile, com.inbakumar.finance.core.bills.BillHistory.toJson(all + (key to next)))
         }
     }
 
@@ -2877,6 +2916,9 @@ internal const val BALANCE_WARNING_PAISE = 1_000L * 100
 /** 1.1.1 (R5): the start of a debit card question's answer code: "DEBIT:<card>:<account or own>". */
 internal const val DEBIT_PREFIX = "DEBIT:"
 
+/** 1.1.1: each SMS bill's last 6 amounts, for Bills (last bills, bill hike). */
+internal const val BILL_HISTORY_FILE = "bill-history.json"
+
 /** 1.1.1 (T4, T5): entries Don removed, kept whole for Undo and so the same money never comes back. */
 internal const val REMOVED_ENTRIES_FILE = "removed-entries.json"
 
@@ -2896,5 +2938,5 @@ private const val SHOP_PICTURE_PX = 128
 internal val SIDE_FILES = setOf(
     "shop-names.json", SHOP_PICTURES_FILE, "taught-sms.json", "wealth.json", "balance-history.json",
     "change-log.json", "card-rules.json", "my-accounts.json", "my-cards.json", NET_WORTH_MONTHS_FILE,
-    AUTO_KINDS_FILE, GOLD_RATES_FILE, NET_WORTH_DAYS_FILE, MONEY_FIXES_FILE, REMOVED_ENTRIES_FILE,
+    AUTO_KINDS_FILE, GOLD_RATES_FILE, NET_WORTH_DAYS_FILE, MONEY_FIXES_FILE, REMOVED_ENTRIES_FILE, BILL_HISTORY_FILE,
 )

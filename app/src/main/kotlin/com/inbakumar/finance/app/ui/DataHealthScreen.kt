@@ -24,7 +24,15 @@ import java.time.ZoneId
 data class DataHealthState(val loading: Boolean = true, val health: DataHealth? = null, val error: String? = null)
 
 @Composable
-fun DataHealthScreen(state: DataHealthState, zone: ZoneId, modifier: Modifier = Modifier, onUndoFixes: () -> Unit = {}) {
+fun DataHealthScreen(
+    state: DataHealthState,
+    zone: ZoneId,
+    modifier: Modifier = Modifier,
+    onUndoFixes: () -> Unit = {},
+    /** T5 (1.1.1): entries Don removed, newest first, each with Bring back. */
+    removed: List<com.inbakumar.finance.core.entries.RemovedEntries.Entry> = emptyList(),
+    onRestore: (String) -> Unit = {},
+) {
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).testTag("data-health")) {
         LargeTitle(stringResource(R.string.nav_data_health))
         val h = state.health
@@ -60,9 +68,11 @@ fun DataHealthScreen(state: DataHealthState, zone: ZoneId, modifier: Modifier = 
                         val shown = h.balanceGaps.take(10)
                         shown.forEachIndexed { i, g ->
                             val diff = g.gap.unexplainedPaise
+                            // D1 (1.1.1): the dates go under the name, so a long line never squeezes the amount.
                             GroupRow(
-                                (if (g.card) "Card" else "Account") + " ••${g.last4}: " + shortDate(g.gap.fromMillis, zone) + " to " + shortDate(g.gap.toMillis, zone),
+                                (if (g.card) "Card" else "Account") + " ••${g.last4}",
                                 (if (diff < 0) "out " else "in ") + rupeesWhole(kotlin.math.abs(diff)),
+                                subtitle = shortDate(g.gap.fromMillis, zone) + " to " + shortDate(g.gap.toMillis, zone),
                                 divider = i < shown.lastIndex,
                             )
                         }
@@ -82,9 +92,31 @@ fun DataHealthScreen(state: DataHealthState, zone: ZoneId, modifier: Modifier = 
                 SectionLabel("Banks that went quiet")
                 Group {
                     if (h.smsGaps.isEmpty()) GroupRow("No bank has been unusually quiet in the last 60 days", "", divider = false)
-                    else h.smsGaps.take(8).let { list ->
-                        list.forEachIndexed { i, g ->
-                            GroupRow(g.bank + ": no SMS for ${g.days} days", "since " + shortDate(g.fromMillis, zone), divider = i < list.lastIndex)
+                    // D3 (1.1.1): one row per bank, each quiet stretch as a date range under it.
+                    else h.smsGaps.groupBy { it.bank }.entries.take(8).toList().let { banks ->
+                        banks.forEachIndexed { i, (bank, gaps) ->
+                            GroupRow(
+                                bank,
+                                if (gaps.size == 1) "${gaps.first().days} days" else "${gaps.size} quiet spells",
+                                subtitle = gaps.sortedBy { it.fromMillis }.joinToString(", ") { g ->
+                                    shortDate(g.fromMillis, zone) + " to " + shortDate(g.toMillis, zone)
+                                },
+                                divider = i < banks.lastIndex,
+                            )
+                        }
+                    }
+                }
+                if (removed.isNotEmpty()) {
+                    SectionLabel("Entries you removed")
+                    Group {
+                        removed.take(20).forEachIndexed { i, e ->
+                            GroupRow(
+                                (e.merchant?.takeIf { it.isNotBlank() } ?: e.bank ?: "Entry") + " · " + rupeesWhole(e.amountPaise),
+                                "Bring back",
+                                subtitle = shortDate(e.timeMillis, zone) + if (e.skipWords != null) " · messages like it are skipped" else "",
+                                divider = i < minOf(removed.size, 20) - 1,
+                                onClick = { onRestore(e.key) },
+                            )
                         }
                     }
                 }

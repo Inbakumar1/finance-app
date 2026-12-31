@@ -254,7 +254,11 @@ object QuestionFinder {
                         "shop:" + shopKey(e.merchant!!), QuestionKind.SHOP_CATEGORY, e.id,
                         "Which category is $shop?",
                         "New shop: ${rupees(e.amountPaise)} on ${day(e.timeMillis)}. Your answer is used for its later spends too.",
-                        suggestions.take(3).map { QAnswer(CATEGORY_PREFIX + it, it) } + QAnswer(PICK, "Other…"),
+                        // R9 (1.1.1): a well-known kind of shop gets its likely category first; a new phone with no
+                        // history still gets the starter categories, never only "Other…".
+                        (listOfNotNull(com.inbakumar.finance.core.suggest.KnownShops.categoryFor(shop)) + suggestions +
+                            com.inbakumar.finance.core.suggest.KnownShops.STARTERS)
+                            .distinctBy { it.lowercase() }.take(3).map { QAnswer(CATEGORY_PREFIX + it, it) } + QAnswer(PICK, "Other…"),
                         merchant = e.merchant!!.trim(),
                     ),
                 )

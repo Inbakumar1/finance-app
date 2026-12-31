@@ -54,6 +54,17 @@ interface TransactionDao {
     )
     suspend fun spendsBetween(spendKinds: List<String>, fromMillis: Long, toMillis: Long): List<TransactionEntity>
 
+    /** B5 (1.1.1): spends that are not Exceptional (by Don, the shop or the category), for budgets from history. */
+    @Query(
+        "SELECT * FROM transactions WHERE excluded = 0 AND kind IN (:spendKinds) " +
+            "AND timeMillis >= :fromMillis AND timeMillis < :toMillis" + COUNTED_ONLY + " AND " + REGULARITY_SQL + " != 'EXCEPTIONAL'",
+    )
+    suspend fun usualSpendsBetween(spendKinds: List<String>, fromMillis: Long, toMillis: Long): List<TransactionEntity>
+
+    /** E4 (1.1.1): every spend at one shop moves to Don's category for it. */
+    @Query("UPDATE transactions SET category = :category WHERE kind IN (:spendKinds) AND merchant IS NOT NULL AND LOWER(TRIM(merchant)) = :key")
+    suspend fun setShopCategory(key: String, category: String, spendKinds: List<String>): Int
+
     /** Spend per budget category; blank categories count as "Uncategorised", as in BudgetPlanner. */
     @Query(
         "SELECT COALESCE(NULLIF(TRIM(category), ''), 'Uncategorised') AS category, SUM(amountPaise) AS totalPaise " +
@@ -672,6 +683,16 @@ interface ReferenceDao {
     @Insert suspend fun insertBills(rows: List<BillReminderEntity>)
 
     @Query("DELETE FROM category_rules WHERE origin = :origin") suspend fun deleteRules(origin: String)
+
+    /** E4 (1.1.1): "Always use this category for this shop", one rule per shop, set by Don. */
+    @Query("SELECT * FROM category_rules WHERE origin = 'shop' ORDER BY merchantKey")
+    fun shopCategoryRules(): Flow<List<CategoryRuleEntity>>
+
+    @Query("SELECT * FROM category_rules WHERE origin = 'shop'")
+    suspend fun shopCategoryRulesNow(): List<CategoryRuleEntity>
+
+    @Query("DELETE FROM category_rules WHERE origin = 'shop' AND merchantKey = :key")
+    suspend fun deleteShopCategoryRule(key: String)
     @Query("DELETE FROM bill_reminders WHERE origin = :origin") suspend fun deleteBills(origin: String)
 }
 
@@ -752,6 +773,9 @@ interface SmsDao {
     /** E3: bank SMS skipped on purpose lately, newest first; their reason is in maskedText, never the text. */
     @Query("SELECT * FROM sms_seen WHERE outcome = 'IGNORED' AND maskedText IS NOT NULL ORDER BY receivedMillis DESC LIMIT 30")
     suspend fun skippedRecent(): List<SmsSeenEntity>
+
+    @Query("SELECT * FROM sms_seen WHERE outcome = 'IGNORED' AND maskedText IS NOT NULL ORDER BY receivedMillis DESC LIMIT 30")
+    fun skipped(): Flow<List<SmsSeenEntity>>
 
     /** 1.1.1 (R3): the SMS that added an entry, if one did. */
     @Query("SELECT smsId FROM sms_seen WHERE transactionId = :transactionId AND outcome = 'ADDED' LIMIT 1")

@@ -983,6 +983,17 @@ private fun MainContent(
                     onRemove = vm::removeBudget,
                     modifier = m,
                     onSetMonthly = vm::setMonthlyBudget,
+                    categories = categoryNames,
+                    periodLabel = home.periodLabel,
+                    newMonthFrom = run {
+                        val now = java.time.LocalDate.now(zone)
+                        val start = com.inbakumar.finance.core.period.FinMonth.start(
+                            com.inbakumar.finance.core.period.FinMonth.of(now, com.inbakumar.finance.app.data.Period.startDay),
+                            com.inbakumar.finance.app.data.Period.startDay,
+                        )
+                        start.takeIf { java.time.temporal.ChronoUnit.DAYS.between(it, now) in 0..2 }
+                            ?.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH))
+                    },
                 )
                 Route.BILLS -> BillsScreen(
                     state = bills,
@@ -1078,6 +1089,7 @@ private fun MainContent(
                     onCash = vm::setCashIsSpend,
                     onRemoveOwnPayee = vm::removeOwnPayee,
                     onRemoveShopRule = vm::removeShopRule,
+                    onRemoveShopCategory = vm::removeShopCategoryRule,
                     onSetup = { go(Route.SETUP) },
                     onWelcome = vm::showWelcomeAgain,
                     onDeleteAll = {
@@ -1148,7 +1160,14 @@ private fun MainContent(
                     ),
                     modifier = m,
                 )
-                Route.DATA_HEALTH -> DataHealthScreen(state = dataHealth, zone = zone, modifier = m, onUndoFixes = vm::undoMoneyFixes)
+                Route.DATA_HEALTH -> {
+                    // T5: refreshed with Data health itself, and after a Bring back.
+                    val removed = remember(dataHealth) { vm.removedEntries() }
+                    DataHealthScreen(
+                        state = dataHealth, zone = zone, modifier = m, onUndoFixes = vm::undoMoneyFixes,
+                        removed = removed, onRestore = { key -> vm.restoreEntry(key) },
+                    )
+                }
                 Route.WEALTH -> com.inbakumar.finance.app.ui.WealthScreen(state = wealth, actions = vm.wealthActions, modifier = m)
                 // UI3 (0.18.0): one inbox for everything that waits on Don.
                 Route.QUESTIONS -> com.inbakumar.finance.app.ui.QuestionsInboxScreen(
@@ -1247,6 +1266,8 @@ private fun MainContent(
             onCategory = { c -> vm.setCategory(t.id, c); openTransaction = t.copy(category = c) },
             // T5: any entry can be removed, with Undo; T4: one an SMS added can also skip messages like it.
             onDelete = { vm.removeEntry(t); openTransaction = null },
+            onAlwaysForShop = t.merchant?.takeIf { it.isNotBlank() && t.kind in com.inbakumar.finance.app.data.SPEND_KINDS }
+                ?.let { shop -> { vm.alwaysCategoryForShop(shop, com.inbakumar.finance.app.ui.categoryName(t.category)) } },
             onNotTransaction = if (t.origin == "sms") ({ vm.removeEntry(t, notTransaction = true); openTransaction = null }) else null,
             categoryClass = transactions.categoryClass[com.inbakumar.finance.app.ui.categoryName(t.category)],
             onCategoryClass = { r -> vm.setCategoryRegularity(com.inbakumar.finance.app.ui.categoryName(t.category), r) },

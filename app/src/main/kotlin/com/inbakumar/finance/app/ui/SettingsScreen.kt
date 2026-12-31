@@ -182,6 +182,7 @@ fun SettingsScreen(
     onCash: (Boolean) -> Unit = {},
     onRemoveOwnPayee: (String) -> Unit = {},
     onRemoveShopRule: (String) -> Unit = {},
+    onRemoveShopCategory: (String) -> Unit = {},
     onSetup: () -> Unit = {},
     onDeleteAll: () -> Unit = {},
     /** Shows the on-phone welcome (#101) again. */
@@ -247,6 +248,24 @@ fun SettingsScreen(
                             TextButton(onClick = { onRemoveOwnPayee(p.payeeKey) }) { Text("Remove") }
                         }
                         if (i < state.ownPayees.lastIndex) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
+            }
+        }
+        // E4 (1.1.1): shops Don set a category for, each removable.
+        if (state.shopCategories.isNotEmpty()) {
+            item { SectionLabel("Shop categories you set") }
+            item {
+                Group {
+                    state.shopCategories.forEachIndexed { i, r ->
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(r.merchantKey)
+                                Text(r.category, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TextButton(onClick = { onRemoveShopCategory(r.merchantKey) }) { Text("Remove") }
+                        }
+                        if (i < state.shopCategories.lastIndex) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             }

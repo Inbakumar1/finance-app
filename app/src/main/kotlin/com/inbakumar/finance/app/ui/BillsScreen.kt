@@ -34,6 +34,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -145,7 +149,10 @@ fun BillsScreen(
             item {
                 Group {
                     active.forEachIndexed { i, b ->
-                        BillRow(b, today, onClick = { editing = b }, onPaid = { onPaid(b.id) }, paidSoFar = state.paidSoFar[b.id])
+                        BillRow(
+                            b, today, onClick = { editing = b }, onPaid = { onPaid(b.id) }, paidSoFar = state.paidSoFar[b.id],
+                            hike = b.autoKey?.let { state.history[it] }?.let { com.inbakumar.finance.core.bills.BillHistory.hikePercent(it) },
+                        )
                         if (i < active.lastIndex) HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.background)
                     }
                 }
@@ -237,6 +244,7 @@ fun BillsScreen(
     editing?.let { b ->
         EditBillDialog(
             bill = b,
+            history = b.autoKey?.let { state.history[it] }.orEmpty(),
             onDismiss = { editing = null },
             onSave = { n, r, d, m -> editing = null; onSave(b.id, n, r, d, m) },
             onStop = { editing = null; onStop(b.id) },
@@ -245,7 +253,7 @@ fun BillsScreen(
 }
 
 @Composable
-private fun BillRow(b: BillEntity, today: LocalDate, onClick: () -> Unit, onPaid: () -> Unit, paidSoFar: Long? = null) {
+private fun BillRow(b: BillEntity, today: LocalDate, onClick: () -> Unit, onPaid: () -> Unit, paidSoFar: Long? = null, hike: Int? = null) {
     val due = LocalDate.ofEpochDay(b.nextDueEpochDay)
     val days = ChronoUnit.DAYS.between(today, due)
     val (whenText, colour) = when {
@@ -275,6 +283,8 @@ private fun BillRow(b: BillEntity, today: LocalDate, onClick: () -> Unit, onPaid
             paidSoFar?.let {
                 Text("Part paid ${rupees(it)}", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             }
+            // E9 (1.1.1): a bill well above its usual, so a wrong charge or a price rise is seen before paying.
+            hike?.let { Text("$it% above your usual bill", color = BillRed, fontSize = 13.sp) }
         }
         val haptic = LocalHapticFeedback.current
         TextButton(onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onPaid() }) { Text("Mark paid") }
@@ -284,6 +294,8 @@ private fun BillRow(b: BillEntity, today: LocalDate, onClick: () -> Unit, onPaid
 @Composable
 private fun EditBillDialog(
     bill: BillEntity?,
+    /** Owed from 1.1: this bill's last amounts, shown as small bars inside it. */
+    history: List<com.inbakumar.finance.core.bills.BillHistory.Point> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (name: String, rupees: Long?, dueDay: Int, intervalMonths: Int) -> Unit,
     onStop: () -> Unit,
@@ -317,6 +329,10 @@ private fun EditBillDialog(
                         FilterChip(selected = interval == m, onClick = { interval = m }, label = { Text(label) })
                     }
                 }
+                if (history.size >= 2) {
+                    Text("Last ${history.size} bills", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LastBillsBars(history)
+                }
                 if (bill != null) {
                     TextButton(onClick = onStop) {
                         Text(if (bill.source == BILL_MANUAL) "Delete this bill" else "Stop reminding me", color = BillRed)
@@ -339,4 +355,39 @@ private fun Hint(text: String, colour: Color? = null) {
         fontSize = 13.sp,
         modifier = Modifier.padding(start = 32.dp, end = 32.dp, bottom = 8.dp),
     )
+}
+
+/** Owed from 1.1: a bill's last amounts as bars, newest on the right, each with its month and figure. */
+@Composable
+private fun LastBillsBars(points: List<com.inbakumar.finance.core.bills.BillHistory.Point>) {
+    val max = points.maxOf { it.amountPaise }.coerceAtLeast(1)
+    val month = java.time.format.DateTimeFormatter.ofPattern("MMM", java.util.Locale.ENGLISH)
+    Row(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+            contentDescription = points.joinToString { month.format(LocalDate.ofEpochDay(it.dueEpochDay)) + " " + rupeesWhole(it.amountPaise) }
+        },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        points.forEachIndexed { i, p ->
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(rupeesShort(p.amountPaise), fontSize = 10.sp, maxLines = 1)
+                androidx.compose.foundation.layout.Box(
+                    Modifier.fillMaxWidth().height((8 + 56 * p.amountPaise / max).toInt().dp)
+                        .background(if (i == points.lastIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp)),
+                )
+                Text(month.format(LocalDate.ofEpochDay(p.dueEpochDay)), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** ₹1.2k, ₹45k or ₹1.1L, short enough for a bar's label. */
+private fun rupeesShort(paise: Long): String {
+    val r = paise / 100
+    return when {
+        r >= 100_000 -> "₹" + String.format(java.util.Locale.ENGLISH, "%.1fL", r / 100_000.0).replace(".0L", "L")
+        r >= 1_000 -> "₹" + String.format(java.util.Locale.ENGLISH, "%.1fk", r / 1_000.0).replace(".0k", "k")
+        else -> "₹$r"
+    }
 }
