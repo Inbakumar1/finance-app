@@ -187,6 +187,8 @@ fun SettingsScreen(
     onDeleteAll: () -> Unit = {},
     /** Shows the on-phone welcome (#101) again. */
     onWelcome: () -> Unit = {},
+    /** P6 (1.2.0) */
+    onAiBridge: (Boolean) -> Unit = {},
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
     if (confirmDelete) DeleteAllDialog(onConfirm = { confirmDelete = false; onDeleteAll() }, onDismiss = { confirmDelete = false })
@@ -383,6 +385,19 @@ fun SettingsScreen(
                             OutlinedButton(onClick = onShareNow, enabled = !state.sharing) { Text(if (state.sharing) "Sharing…" else "Share now") }
                             TextButton(onClick = onPickFolder) { Text("Change") }
                             TextButton(onClick = onStopSharing) { Text("Stop") }
+                        }
+                    }
+                    // P6 (1.2.0): the AI sorts categories, shop names and possible doubles through the same two files.
+                    if (state.folderName != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Let my AI sort things", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "Shops without a category or name, and possible doubles, go in the summary as questions. Only your AI's sure answers are used, and Data health can undo them.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(checked = state.aiBridgeOn, onCheckedChange = onAiBridge)
                         }
                     }
                 }

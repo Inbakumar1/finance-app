@@ -51,6 +51,8 @@ data class DailySummary(
     val billsDueSoon: List<SummaryBill>,
     val subscriptionsDueSoon: List<SummarySubscription>,
     val reminders: List<SummaryReminder>,
+    /** P6 (1.2.0): what Aagaaru asks Don's AI today; null or empty sends no questions. */
+    val ai: AiBridge.Questions? = null,
 )
 
 /** One bank email as Ilakya passes it on. Only [id], [time] and [amount] are required. */
@@ -97,12 +99,58 @@ private data class EmailGoldRates(
     val perGram18k: Double? = null,
 )
 
+/** P16 (1.2.0): units bought, from a fund house's allotment mail or a broker's contract note. */
+@Serializable
+private data class EmailAllotment(
+    val id: String = "",
+    /** The fund's or stock's code, the same one its price comes under: an ISIN, scheme code or ticker. */
+    val code: String = "",
+    val name: String = "",
+    /** "equity fund", "debt fund", "hybrid fund", "stock", "etf", "gold", "nps"; missing reads as an equity fund. */
+    val kind: String? = null,
+    val units: Double = 0.0,
+    /** Rupees paid for these units. */
+    val amount: Double = 0.0,
+    /** "2026-12-25". */
+    val date: String = "",
+)
+
+/** P16 (1.2.0): the day's price of one fund (its NAV) or stock (its close), in rupees per unit. */
+@Serializable
+private data class EmailPrice(
+    val code: String = "",
+    val name: String? = null,
+    val price: Double = 0.0,
+    /** "2026-12-25". */
+    val date: String = "",
+)
+
+@Serializable
+private data class EmailAiCategory(val shop: String = "", val category: String = "", val sure: Boolean = false)
+
+@Serializable
+private data class EmailAiName(val shop: String = "", val name: String = "", val sure: Boolean = false)
+
+@Serializable
+private data class EmailAiPair(val pair: Long = 0, val same: Boolean = false, val sure: Boolean = false)
+
+/** P6 (1.2.0): the AI's answers to the questions in the daily summary. */
+@Serializable
+private data class EmailAi(
+    val categories: List<EmailAiCategory> = emptyList(),
+    val shopNames: List<EmailAiName> = emptyList(),
+    val duplicates: List<EmailAiPair> = emptyList(),
+)
+
 @Serializable
 private data class EmailInbox(
     val emails: List<EmailSpend> = emptyList(),
     val refunds: List<EmailRefund> = emptyList(),
     val bills: List<EmailBill> = emptyList(),
     val goldRates: EmailGoldRates? = null,
+    val allotments: List<EmailAllotment> = emptyList(),
+    val prices: List<EmailPrice> = emptyList(),
+    val ai: EmailAi? = null,
 )
 
 /** A refund the email feed found (N17). */
@@ -119,6 +167,11 @@ data class EmailFile(
     val skipped: Int,
     /** P2 (1.1): the day's gold rates, when the file has a sensible set. */
     val goldRates: com.inbakumar.finance.core.wealth.GoldRates? = null,
+    /** P16 (1.2.0): units bought, and the day's prices. */
+    val allotments: List<com.inbakumar.finance.core.wealth.Allotment> = emptyList(),
+    val prices: List<com.inbakumar.finance.core.wealth.Price> = emptyList(),
+    /** P6 (1.2.0): the AI's answers, before Aagaaru checks them against its open questions. */
+    val ai: AiBridge.Answers? = null,
 )
 
 /** An email ready to use: checked, with digits masked and only the last 4 of the card kept. */
@@ -194,6 +247,22 @@ object IlakyaFiles {
                     put("received", r.received.toString())
                 }
             }))
+            // P6 (1.2.0): questions for Don's AI. Answers go back in the email file under "ai", each with
+            // "sure": true only when the AI is sure; anything else stays with Don.
+            s.ai?.takeIf { !it.isEmpty }?.let { q ->
+                put("aiQuestions", buildJsonObject {
+                    put("categoriesAllowed", JsonArray(q.categories.map { JsonPrimitive(safeName(it)) }))
+                    put("shopsWithoutCategory", JsonArray(q.shops.take(AiBridge.MAX_QUESTIONS).map { x ->
+                        buildJsonObject { put("shop", x.key); put("name", safeName(x.name)); put("spends", x.spends) }
+                    }))
+                    put("shopsWithoutName", JsonArray(q.names.take(AiBridge.MAX_QUESTIONS).map { x ->
+                        buildJsonObject { put("shop", x.key); put("bankWords", safeName(x.raw)) }
+                    }))
+                    put("maybeSameSpend", JsonArray(q.pairs.take(AiBridge.MAX_QUESTIONS).map { x ->
+                        buildJsonObject { put("pair", x.id); put("first", safeName(x.first)); put("second", safeName(x.second)) }
+                    }))
+                })
+            }
         }
         return pretty.encodeToString(JsonObject.serializer(), obj)
     }
@@ -257,7 +326,48 @@ object IlakyaFiles {
             if (due == null || name.isEmpty() || !idOk(b.id)) { skipped++; return@mapNotNull null }
             BillRecord(b.id.take(120), name, paise, due)
         }
-        return EmailFile(emails, refunds, bills, skipped, gold)
+        val allotments = inbox.allotments.take(MAX_ENTRIES).mapNotNull { a ->
+            val day = runCatching { java.time.LocalDate.parse(a.date) }.getOrNull()
+            val paise = Math.round(a.amount * 100)
+            val code = a.code.trim().take(30)
+            if (day == null || code.isEmpty() || a.units <= 0 || a.units > 10_000_000 || paise <= 0 || paise > MAX_ENTRY_PAISE || !idOk(a.id)) {
+                skipped++; return@mapNotNull null
+            }
+            com.inbakumar.finance.core.wealth.Allotment(
+                a.id.take(120), code, safeName(a.name).take(60).ifEmpty { code }, kindOf(a.kind), a.units, paise, day.toEpochDay(),
+            )
+        }
+        val prices = inbox.prices.take(MAX_ENTRIES).mapNotNull { p ->
+            val day = runCatching { java.time.LocalDate.parse(p.date) }.getOrNull()
+            val paise = Math.round(p.price * 100)
+            val code = p.code.trim().take(30)
+            if (day == null || code.isEmpty() || paise <= 0 || paise > MAX_ENTRY_PAISE) { skipped++; return@mapNotNull null }
+            com.inbakumar.finance.core.wealth.Price(
+                com.inbakumar.finance.core.wealth.Investments.codeKey(code), paise, day.toEpochDay(), p.name?.let(::safeName)?.take(60)?.ifEmpty { null },
+            )
+        }
+        val ai = inbox.ai?.let { x ->
+            AiBridge.Answers(
+                categories = x.categories.take(AiBridge.MAX_QUESTIONS * 2).map { AiBridge.CategoryAnswer(it.shop.take(80), it.category.take(40), it.sure) },
+                names = x.shopNames.take(AiBridge.MAX_QUESTIONS * 2).map { AiBridge.NameAnswer(it.shop.take(80), it.name.take(60), it.sure) },
+                pairs = x.duplicates.take(AiBridge.MAX_QUESTIONS * 2).map { AiBridge.PairAnswer(it.pair, it.same, it.sure) },
+            )
+        }
+        return EmailFile(emails, refunds, bills, skipped, gold, allotments, prices, ai)
+    }
+
+    private fun kindOf(text: String?): com.inbakumar.finance.core.wealth.HoldingKind? {
+        val t = text?.lowercase()?.trim() ?: return null
+        return when {
+            "debt" in t || "liquid" in t -> com.inbakumar.finance.core.wealth.HoldingKind.DEBT_FUND
+            "hybrid" in t || "balanced" in t -> com.inbakumar.finance.core.wealth.HoldingKind.HYBRID_FUND
+            "etf" in t -> com.inbakumar.finance.core.wealth.HoldingKind.ETF
+            "gold" in t -> com.inbakumar.finance.core.wealth.HoldingKind.GOLD_FUND
+            "nps" in t -> com.inbakumar.finance.core.wealth.HoldingKind.NPS
+            "stock" in t || "share" in t || "equity share" in t -> com.inbakumar.finance.core.wealth.HoldingKind.STOCK
+            "fund" in t || "equity" in t -> com.inbakumar.finance.core.wealth.HoldingKind.EQUITY_FUND
+            else -> null
+        }
     }
 
     /** The spends in the email file, as [parseInbox] reads them. */

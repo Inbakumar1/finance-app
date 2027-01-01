@@ -1122,6 +1122,8 @@ class FinanceRepository(
                 logChange(auto, "Bank SMS already held, not added again", duplicates, nowMillis)
                 logChange(auto, "Bank SMS left in Not understood", notUnderstood, nowMillis)
                 logMoneyInChanges()
+                // P22 (1.2.0): money owed back that just came in comes off the list.
+                runCatching { matchOwed(nowMillis) }
                 if (rereading) settings.smsRulesVersion = SmsParser.VERSION
                 SmsSyncResult(added, duplicates, notUnderstood)
             }
@@ -1582,7 +1584,7 @@ class FinanceRepository(
             bankBalances = accounts.netWorthBalances(
                 balances.filter { it.balancePaise != null && it.availableLimitPaise == null }.map { Triple(it.last4, it.bank, it.balancePaise!!) },
             ),
-            cardDues = cardDues, wealth = w, today = today, gold = gold,
+            cardDues = cardDues, wealth = w, today = today, gold = gold, prices = runCatching { prices() }.getOrDefault(emptyMap()),
         )
         val month = thisMonth()
         val totals = monthlyTotals(month.minusMonths(1), 3)
@@ -1797,6 +1799,8 @@ class FinanceRepository(
             changes = recentChanges(),
             startupsMillis = settings.startups,
             moneyFixes = moneyFixes(),
+            aiChanges = aiChanges(),
+            aiBridgeOn = settings.aiBridgeOn,
         )
     }
 
@@ -2221,6 +2225,258 @@ class FinanceRepository(
         }
     }
 
+    // ---- 1.2.0: investments (P16, P20), owners (P19), money owed (P22), the AI bridge (P6) ----
+
+    private val pricesFile get() = java.io.File(context.filesDir, PRICES_FILE)
+    private val investDaysFile get() = java.io.File(context.filesDir, INVEST_DAYS_FILE)
+    private val zonesFile get() = java.io.File(context.filesDir, ZONES_FILE)
+    private val aiLogFile get() = java.io.File(context.filesDir, AI_LOG_FILE)
+
+    /** The newest price per fund or stock code, from the morning file. */
+    fun prices(): Map<String, com.inbakumar.finance.core.wealth.Price> =
+        runCatching { com.inbakumar.finance.core.wealth.Investments.pricesFromJson(SealedText.read(pricesFile)) }.getOrDefault(emptyMap())
+
+    /** P16: units from the file's allotments go into the holdings, and its prices are kept. */
+    private suspend fun keepInvestments(file: com.inbakumar.finance.core.ilakya.EmailFile, nowMillis: Long) {
+        val inv = com.inbakumar.finance.core.wealth.Investments
+        if (file.prices.isNotEmpty()) SealedText.write(pricesFile, inv.pricesToJson(inv.keepPrices(prices(), file.prices)))
+        if (file.allotments.isNotEmpty()) {
+            val before = wealth().holdings
+            val merged = inv.mergeAllotments(before, file.allotments) { java.util.UUID.randomUUID().toString() }
+            if (merged != before) {
+                wealthLock.withLock {
+                    val w = wealth()
+                    SealedText.write(wealthFile, com.inbakumar.finance.core.wealth.Wealth.toJson(w.copy(holdings = inv.mergeAllotments(w.holdings, file.allotments) { java.util.UUID.randomUUID().toString() })))
+                }
+                logChange(com.inbakumar.finance.core.health.ChangeLog.AUTO, "Units added from the morning file", file.allotments.size, nowMillis)
+            }
+        }
+    }
+
+    /** What the Investments screen shows. */
+    data class InvestView(
+        val holdings: List<HoldingRow>,
+        val valuePaise: Long,
+        val costPaise: Long,
+        val investedThisMonthPaise: Long,
+        val sips: List<com.inbakumar.finance.core.wealth.Sip>,
+        val days: List<com.inbakumar.finance.core.wealth.Investments.Day>,
+        val classes: Map<com.inbakumar.finance.core.wealth.AssetClass, Long>,
+        val percents: Map<com.inbakumar.finance.core.wealth.AssetClass, Int>,
+        val drift: Map<com.inbakumar.finance.core.wealth.AssetClass, Int>,
+        val targets: com.inbakumar.finance.core.wealth.Targets?,
+        val owners: Map<com.inbakumar.finance.core.wealth.Owner, Long>,
+        val homes: List<com.inbakumar.finance.core.wealth.Asset>,
+        /** Invested by month, oldest first: month's first day to paise, the last 6 months. */
+        val byMonth: List<Pair<LocalDate, Long>>,
+    )
+
+    data class HoldingRow(
+        val h: com.inbakumar.finance.core.wealth.Holding,
+        val valuePaise: Long,
+        val price: com.inbakumar.finance.core.wealth.Price?,
+        val zone: com.inbakumar.finance.core.wealth.Zone?,
+        val overweight: Boolean,
+    )
+
+    suspend fun investments(nowMillis: Long = System.currentTimeMillis()): InvestView = withContext(Dispatchers.IO) {
+        val inv = com.inbakumar.finance.core.wealth.Investments
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val w = wealth()
+        val p = prices()
+        val over = inv.overweight(w.holdings, p)
+        val rows = w.holdings.map { h ->
+            val price = inv.priceFor(h, p)
+            HoldingRow(h, inv.value(h, p), price, inv.zone(h, price), h.id in over)
+        }.sortedByDescending { it.valuePaise }
+        val value = rows.sumOf { it.valuePaise }
+        val cost = inv.totalCost(w.holdings)
+        val days = runCatching {
+            val d = inv.recordDay(inv.daysFromJson(SealedText.read(investDaysFile)), today.toEpochDay(), value, cost)
+            if (w.holdings.isNotEmpty()) SealedText.write(investDaysFile, inv.daysToJson(d))
+            d
+        }.getOrDefault(emptyList())
+        val db = database()
+        val from = today.withDayOfMonth(1).minusMonths(5).atStartOfDay(zone).toInstant().toEpochMilli()
+        val invested = db.transactions().kindsSince(INVESTED_KINDS, from)
+        val byMonth = (0..5).map { i -> today.withDayOfMonth(1).minusMonths((5 - i).toLong()) }.map { m ->
+            m to invested.filter { Instant.ofEpochMilli(it.timeMillis).atZone(zone).toLocalDate().withDayOfMonth(1) == m }.sumOf { it.amountPaise }
+        }
+        val sips = inv.sips(
+            invested.map { com.inbakumar.finance.core.wealth.Investments.Debit(com.inbakumar.finance.core.names.ShopName.clean(it.merchant) ?: it.merchant ?: it.bank ?: "Investment", it.amountPaise, Instant.ofEpochMilli(it.timeMillis).atZone(zone).toLocalDate().toEpochDay()) },
+            today,
+        )
+        val (monthFrom, monthTo) = monthRange(Instant.ofEpochMilli(nowMillis), zone)
+        val thisMonth = invested.filter { it.timeMillis in monthFrom until monthTo }.sumOf { it.amountPaise }
+        val dash = runCatching { dashboard(nowMillis) }.getOrNull()
+        val bank = dash?.netWorth?.bankPaise ?: 0L
+        val gold = runCatching { goldRates() }.getOrNull()
+        val classes = com.inbakumar.finance.core.wealth.Allocation.byClass(bank, w, p, gold)
+        val percents = com.inbakumar.finance.core.wealth.Allocation.liquidPercents(classes)
+        InvestView(
+            holdings = rows, valuePaise = value, costPaise = cost, investedThisMonthPaise = thisMonth, sips = sips, days = days,
+            classes = classes, percents = percents, drift = com.inbakumar.finance.core.wealth.Allocation.drift(percents, w.targets), targets = w.targets,
+            owners = com.inbakumar.finance.core.wealth.Allocation.byOwner(bankByOwner(), w, p, gold),
+            homes = w.assets.filter { it.kind == com.inbakumar.finance.core.wealth.AssetKind.PROPERTY },
+            byMonth = byMonth,
+        )
+    }
+
+    /** P19: bank balances by the owner of each account; an account Don hasn't marked counts as his. */
+    private suspend fun bankByOwner(): Map<com.inbakumar.finance.core.wealth.Owner, Long> {
+        val mine = runCatching { myAccounts() }.getOrDefault(com.inbakumar.finance.core.accounts.MyAccounts())
+        val balances = database().extras().balances().first().filter { it.balancePaise != null && it.availableLimitPaise == null }
+        val kept = mine.netWorthBalances(balances.map { Triple(it.last4, it.bank, it.balancePaise!!) }).toMutableList()
+        val out = HashMap<com.inbakumar.finance.core.wealth.Owner, Long>()
+        balances.forEach { b ->
+            val v = b.balancePaise!!
+            if (!kept.remove(v)) return@forEach
+            val owner = mine.accounts.firstOrNull { a -> a.last4?.takeLast(3) == b.last4.takeLast(3) }?.owner ?: com.inbakumar.finance.core.wealth.Owner.YOU
+            out[owner] = (out[owner] ?: 0L) + v
+        }
+        return out
+    }
+
+    /**
+     * P20, P16: after new prices, the one investment notification of the day: stocks that crossed a line,
+     * else a monthly investment that didn't go. Zones are remembered so only a change alerts.
+     */
+    suspend fun investmentAlert(nowMillis: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
+        val inv = com.inbakumar.finance.core.wealth.Investments
+        val v = investments(nowMillis)
+        val now = v.holdings.mapNotNull { r -> r.zone?.let { r.h.id to it } }.toMap()
+        val before = inv.zonesFromJson(SealedText.read(zonesFile))
+        SealedText.write(zonesFile, inv.zonesToJson(now))
+        val changed = inv.zoneChanges(before, now)
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate().toEpochDay()
+        if (changed.isNotEmpty()) {
+            val names = changed.mapNotNull { (id, z) -> v.holdings.firstOrNull { it.h.id == id }?.let { it.h.name + ": " + z.label.lowercase() } }
+            com.inbakumar.finance.app.budget.InvestNotifier.post(context, today, if (names.size == 1) names[0] else "${names.size} stocks crossed a line in your plan", names.joinToString(" · "))
+        } else v.sips.firstOrNull { it.missed }?.let { s ->
+            com.inbakumar.finance.app.budget.InvestNotifier.post(context, today, "${s.name}: this month's investment didn't go", "It usually goes around the ${s.day}. Check it with your bank or fund house.")
+        }
+    }
+
+    /** P22: money owed back that arrived is matched to its money-in entry and taken off the list on its own. */
+    private suspend fun matchOwed(nowMillis: Long) {
+        val w = wealth()
+        if (w.owed.none { it.open }) return
+        val from = (w.owed.filter { it.open }.minOf { it.createdEpochDay }).let { LocalDate.ofEpochDay(it).atStartOfDay(zone).toInstant().toEpochMilli() }
+        val credits = database().transactions().kindsSince(MONEY_IN_KINDS, from).map {
+            com.inbakumar.finance.core.wealth.OwedMatch.Credit(spendKey(it), it.amountPaise, Instant.ofEpochMilli(it.timeMillis).atZone(zone).toLocalDate().toEpochDay(), it.merchant)
+        }
+        val matches = com.inbakumar.finance.core.wealth.OwedMatch.match(w.owed, credits).toMap()
+        if (matches.isEmpty()) return
+        updateWealth("Money owed back arrived") { cur ->
+            cur.copy(owed = cur.owed.map { o -> matches[o.id]?.let { c -> if (o.open) o.copy(receivedEpochDay = c.epochDay, receivedKey = c.key) else o } ?: o })
+        }
+    }
+
+    /** P22: Undo for a match Aagaaru made: the item is owed again and won't match that entry. */
+    suspend fun reopenOwed(id: String) = updateWealth("Money owed back marked as not arrived") { w ->
+        w.copy(owed = w.owed.map { if (it.id == id) it.copy(receivedEpochDay = null, receivedKey = null, notKeys = (it.notKeys + listOfNotNull(it.receivedKey)).takeLast(20)) else it })
+    }
+
+    private fun shopHash(key: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).take(6).joinToString("") { "%02x".format(it) }
+
+    /** P6: today's questions for Don's AI, with each shop by an id that carries no digits from the bank. */
+    private suspend fun aiQuestions(nowMillis: Long): com.inbakumar.finance.core.ilakya.AiBridge.Questions {
+        val db = database()
+        val from = nowMillis - 90L * 86_400_000L
+        val max = com.inbakumar.finance.core.ilakya.AiBridge.MAX_QUESTIONS
+        val shops = db.transactions().uncategorisedShops(SPEND_KINDS, from, max)
+            .filter { com.inbakumar.finance.core.names.ShopName.clean(it.merchant) != null }
+            .map { com.inbakumar.finance.core.ilakya.AiBridge.ShopQuestion(shopHash(it.merchant.lowercase()), com.inbakumar.finance.core.names.ShopName.clean(it.merchant)!!, it.count) }
+        val named = shopNames().keys
+        val names = db.transactions().shopNamesSince(SPEND_KINDS, from)
+            .filter { com.inbakumar.finance.core.names.ShopName.clean(it) == null && it.lowercase() !in named }
+            .take(max)
+            .map { com.inbakumar.finance.core.ilakya.AiBridge.NameQuestion(shopHash(it.lowercase()), it) }
+        val pairs = db.duplicates().pendingNow(max).mapNotNull { p ->
+            val a = p.first ?: return@mapNotNull null
+            val b = p.second ?: return@mapNotNull null
+            fun side(t: TransactionEntity) = listOfNotNull(
+                Instant.ofEpochMilli(t.timeMillis).atZone(zone).toLocalDate().toString(),
+                "Rs " + t.amountPaise / 100, t.merchant, t.bank, t.origin,
+            ).joinToString(", ")
+            com.inbakumar.finance.core.ilakya.AiBridge.PairQuestion(p.pair.id, side(a), side(b))
+        }
+        val categories = db.categories().allNow().map { it.name }
+        return com.inbakumar.finance.core.ilakya.AiBridge.Questions(categories, shops, names, pairs)
+    }
+
+    /** P6: the AI's changes, newest last. */
+    fun aiChanges(): List<com.inbakumar.finance.core.ilakya.AiBridge.Change> =
+        runCatching { com.inbakumar.finance.core.ilakya.AiBridge.logFromJson(SealedText.read(aiLogFile)) }.getOrDefault(emptyList())
+
+    /** P6: uses the AI's sure answers to questions that are still open; returns how many things changed. */
+    private suspend fun applyAiAnswers(answers: com.inbakumar.finance.core.ilakya.AiBridge.Answers, nowMillis: Long): Int {
+        val bridge = com.inbakumar.finance.core.ilakya.AiBridge
+        val q = aiQuestions(nowMillis)
+        val db = database()
+        val shopKeys = db.transactions().uncategorisedShops(SPEND_KINDS, nowMillis - 90L * 86_400_000L, 500)
+            .associate { shopHash(it.merchant.lowercase()) to it.merchant }
+        val nameKeys = q.names.associate { it.key to it.raw }
+        val plan = bridge.plan(answers, q.categories, shopKeys.keys, nameKeys.keys, q.pairs.map { it.id }.toSet())
+        if (plan.size == 0) return 0
+        val log = ArrayList<com.inbakumar.finance.core.ilakya.AiBridge.Change>()
+        plan.categories.forEach { (hash, cat) ->
+            val merchant = shopKeys[hash] ?: return@forEach
+            val key = merchant.trim().lowercase()
+            val before = db.transactions().atShop(key, SPEND_KINDS)
+            runCatching { alwaysCategoryForShop(merchant, cat) }.onSuccess {
+                log += com.inbakumar.finance.core.ilakya.AiBridge.Change(nowMillis, "category", key, cat, before.map { it.id }, before.map { it.category })
+            }
+        }
+        plan.names.forEach { (hash, name) ->
+            val raw = nameKeys[hash] ?: return@forEach
+            val key = raw.trim().lowercase()
+            val before = db.transactions().atShop(key, SPEND_KINDS)
+            runCatching { renameShop(raw, name) }.onSuccess {
+                log += com.inbakumar.finance.core.ilakya.AiBridge.Change(nowMillis, "name", key, name, before.map { it.id }, before.map { it.merchant })
+            }
+        }
+        plan.pairs.forEach { (pair, same) ->
+            runCatching { decideDuplicate(pair, same, nowMillis) }.onSuccess {
+                log += com.inbakumar.finance.core.ilakya.AiBridge.Change(nowMillis, "pair", pair.toString(), if (same) "same" else "different")
+            }
+        }
+        if (log.isNotEmpty()) {
+            SealedText.write(aiLogFile, bridge.logToJson(aiChanges() + log))
+            logChange(com.inbakumar.finance.core.health.ChangeLog.AUTO, "Your AI sorted categories, names or duplicates", log.size, nowMillis)
+        }
+        return log.size
+    }
+
+    /** P6: undoes every AI change not yet undone since [sinceMillis]; returns how many were undone. */
+    suspend fun undoAiChanges(sinceMillis: Long): Int = withContext(Dispatchers.IO) {
+        val all = aiChanges()
+        val db = database()
+        var n = 0
+        val next = all.map { c ->
+            if (c.undone || c.atMillis < sinceMillis) return@map c
+            when (c.kind) {
+                "category" -> {
+                    db.reference().deleteShopCategoryRule(c.key)
+                    c.ids.zip(c.before).forEach { (id, cat) -> db.transactions().setCategory(id, cat) }
+                }
+                "name" -> {
+                    val names = shopNames().toMutableMap()
+                    names.remove(c.key)
+                    SealedText.write(shopNamesFile, org.json.JSONObject(names as Map<*, *>).toString())
+                    c.ids.zip(c.before).forEach { (id, m) -> db.transactions().setMerchant(id, m) }
+                }
+                "pair" -> c.key.toLongOrNull()?.let { undoDuplicate(it) }
+            }
+            n++
+            c.copy(undone = true)
+        }
+        SealedText.write(aiLogFile, com.inbakumar.finance.core.ilakya.AiBridge.logToJson(next))
+        if (n > 0) logChange(com.inbakumar.finance.core.health.ChangeLog.YOU, "Undid your AI's changes", n)
+        n
+    }
+
     // ---- 1.1.1: each SMS bill's last amounts (last 6 bills, E9 bill hike) ----
 
     private val billHistoryFile get() = java.io.File(context.filesDir, BILL_HISTORY_FILE)
@@ -2619,6 +2875,8 @@ class FinanceRepository(
         val file = IlakyaFiles.parseInbox(text, nowMillis)
         // P2 (1.1): the day's gold rates ride in the same file; the newest are kept on the phone.
         file.goldRates?.let { runCatching { keepGoldRates(it) } }
+        // 1.2.0 (P16): units and prices for the investments; P6: the AI's answers, used after the spends below.
+        runCatching { keepInvestments(file, nowMillis) }
         val database = database()
         val allIds = file.emails.map { it.id } + file.refunds.map { REFUND_ID + it.id } + file.bills.map { BILL_ID + it.id }
         val seen = allIds.chunked(500).flatMap { database.emails().seen(it) }.toSet()
@@ -2712,6 +2970,10 @@ class FinanceRepository(
             atMillis = nowMillis, fileMillis = found.modifiedMillis,
             matched = matched, added = added, skipped = file.skipped + already,
         )
+        // 1.2.0: the AI's answers, money owed back that arrived, and the day's one investment alert.
+        file.ai?.let { a -> runCatching { applyAiAnswers(a, nowMillis) } }
+        runCatching { matchOwed(nowMillis) }
+        if (file.prices.isNotEmpty() || file.allotments.isNotEmpty()) runCatching { investmentAlert(nowMillis) }
         return IlakyaShareResult(matched, added)
     }
 
@@ -2792,6 +3054,8 @@ class FinanceRepository(
             billsDueSoon = bills,
             subscriptionsDueSoon = subs,
             reminders = reminders,
+            // P6 (1.2.0): only when Don turned the AI bridge on in Settings.
+            ai = if (settings.aiBridgeOn) runCatching { aiQuestions(nowMillis) }.getOrNull() else null,
         )
     }
 
@@ -2890,6 +3154,9 @@ data class DataHealth(
     val startupsMillis: List<Long> = emptyList(),
     /** 1.1.1: entries put right from their bank SMS, and whether Don undid them. */
     val moneyFixes: MoneyFixes.Log? = null,
+    /** P6 (1.2.0): what Don's AI changed, newest last, and whether the bridge is on. */
+    val aiChanges: List<com.inbakumar.finance.core.ilakya.AiBridge.Change> = emptyList(),
+    val aiBridgeOn: Boolean = false,
 )
 
 /** A stretch where one account's bank balance moved differently from Aagaaru's entries (T25). */
@@ -2930,6 +3197,18 @@ internal const val BALANCE_WARNING_PAISE = 1_000L * 100
 /** 1.1.1 (R5): the start of a debit card question's answer code: "DEBIT:<card>:<account or own>". */
 internal const val DEBIT_PREFIX = "DEBIT:"
 
+/** 1.2.0 (P16): the newest price per fund or stock, from the morning file. */
+internal const val PRICES_FILE = "investment-prices.json"
+
+/** 1.2.0 (P16): the investments' value and cost, one figure a day, for the value against invested chart. */
+internal const val INVEST_DAYS_FILE = "investment-days.json"
+
+/** 1.2.0 (P20): each stock's last zone, so only a change alerts. */
+internal const val ZONES_FILE = "stock-zones.json"
+
+/** 1.2.0 (P6): what Don's AI changed, with what each entry was before, for Undo. */
+internal const val AI_LOG_FILE = "ai-changes.json"
+
 /** 1.1.1: each SMS bill's last 6 amounts, for Bills (last bills, bill hike). */
 internal const val BILL_HISTORY_FILE = "bill-history.json"
 
@@ -2953,4 +3232,5 @@ internal val SIDE_FILES = setOf(
     "shop-names.json", SHOP_PICTURES_FILE, "taught-sms.json", "wealth.json", "balance-history.json",
     "change-log.json", "card-rules.json", "my-accounts.json", "my-cards.json", NET_WORTH_MONTHS_FILE,
     AUTO_KINDS_FILE, GOLD_RATES_FILE, NET_WORTH_DAYS_FILE, MONEY_FIXES_FILE, REMOVED_ENTRIES_FILE, BILL_HISTORY_FILE,
+    PRICES_FILE, INVEST_DAYS_FILE, ZONES_FILE, AI_LOG_FILE,
 )

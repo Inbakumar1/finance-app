@@ -175,7 +175,10 @@ private fun AccountRow(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(line.name, maxLines = 1)
-                Text(line.kind.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    line.kind.label + (line.mine?.owner?.takeIf { it != com.inbakumar.finance.core.wealth.Owner.YOU }?.let { " · " + it.label.lowercase() } ?: ""),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             // V8 (1.1): the main number is what is there (balance, or a card's available credit), not
             // what was spent; spending gets its own labelled line below.
@@ -194,6 +197,19 @@ private fun AccountRow(
                 AccountKind.CARD -> {
                     if (b?.availableLimitPaise != null) Fact("Available credit " + rupeesWhole(b.availableLimitPaise) + " · " + asOf(b.atMillis))
                     line.mine?.limitPaise?.let { Fact("Card limit " + rupeesWhole(it)) }
+                    // 1.2.0 card bullet: how much of the limit is used, the tick at 30%, the level lenders like.
+                    val limit = line.mine?.limitPaise
+                    val avail = b?.availableLimitPaise
+                    if (limit != null && limit > 0 && avail != null && avail <= limit) {
+                        val used = limit - avail
+                        val pct = (used * 100 / limit).toInt()
+                        BulletBar(
+                            used, limit * 30 / 100, over = pct > 30,
+                            description = "Used $pct% of the card limit; the tick is 30%",
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                        Fact("Used $pct% of the limit" + if (pct > 30) ", above the 30% lenders like" else "", muted = pct <= 30)
+                    }
                     line.last4?.let { state.cardBills[it] }?.let { bill ->
                         val due = java.time.LocalDate.ofEpochDay(bill.nextDueEpochDay)
                         val today = java.time.LocalDate.now(zone).toEpochDay()
@@ -274,6 +290,7 @@ private fun AccountEditor(
     var opening by remember { mutableStateOf(rupeesText(initial.openingPaise)) }
     var smsTo by remember { mutableStateOf(initial.balanceSmsTo.orEmpty()) }
     var smsText by remember { mutableStateOf(initial.balanceSmsText.orEmpty()) }
+    var owner by remember { mutableStateOf(initial.owner) }
     // 1.1 (P8): a loan's SMS shows 3 digits (XX817), so 3 or 4 digits both save.
     val ok = name.isNotBlank() && (last4.isEmpty() || last4.length in 3..4)
     AlertDialog(
@@ -329,6 +346,11 @@ private fun AccountEditor(
                     )
                     OutlinedTextField(smsText, { smsText = it.take(40) }, label = { Text("Message words") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
+                if (kind != AccountKind.CASH) {
+                    // P19 (1.2.0): whose account, for net worth by owner.
+                    Text("Whose account", style = MaterialTheme.typography.labelLarge)
+                    OwnerChips(owner) { owner = it }
+                }
                 if (canRemove) {
                     TextButton(onClick = onRemove) { Text("Remove this account", color = aagaaru.outflow) }
                 }
@@ -352,6 +374,7 @@ private fun AccountEditor(
                         else System.currentTimeMillis(),
                         balanceSmsTo = smsTo.ifEmpty { null },
                         balanceSmsText = smsText.trim().ifEmpty { null },
+                        owner = if (kind == AccountKind.CASH) com.inbakumar.finance.core.wealth.Owner.YOU else owner,
                     ),
                 )
             }) { Text("Save") }

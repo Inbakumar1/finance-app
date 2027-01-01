@@ -350,6 +350,12 @@ data class CategoryAmount(val category: String, val amountPaise: Long)
 /** Merchant to its most used category, from past spends. */
 data class MerchantCategory(val merchant: String, val category: String, val uses: Int)
 
+/** P6 (1.2.0): a shop and how many spends it has. */
+data class MerchantCount(val merchant: String, val count: Int)
+
+/** P6 (1.2.0): one spend's id, category and shop, for undoing an AI change. */
+data class ShopEntry(val id: Long, val category: String?, val merchant: String?)
+
 /**
  * A bank SMS that isn't money but is a reminder worth passing to Ilakya: a bill due, a statement,
  * reward points expiring, an insurance renewal or a refund on its way. Only the kind, the bank and

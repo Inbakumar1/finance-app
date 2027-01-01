@@ -385,6 +385,23 @@ fun TransactionsScreen(
                 }
             }
         }
+        // C10 (1.2.0): the month's days as squares, darker for more spent, so heavy days stand out at a glance.
+        if (!searching && !short && state.countedSpendIds.isNotEmpty()) item {
+            val startDay = com.inbakumar.finance.app.data.Period.startDay
+            val from = com.inbakumar.finance.core.period.FinMonth.start(state.month, startDay)
+            val to = com.inbakumar.finance.core.period.FinMonth.endExclusive(state.month, startDay)
+            val days = remember(state.rows, state.countedSpendIds) {
+                state.rows.filter { it.id in state.countedSpendIds }
+                    .groupBy { Instant.ofEpochMilli(it.timeMillis).atZone(zone).toLocalDate() }
+                    .mapValues { (_, list) -> list.sumOf { it.amountPaise } }
+            }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                days.maxByOrNull { it.value }?.let { (d, v) ->
+                    ChartHeadline("Heaviest day: ${d.dayOfMonth} ${d.month.name.lowercase().replaceFirstChar { it.uppercase() }.take(3)}, ${rupeesWhole(v)}")
+                }
+                CalendarHeatmap(from, to, days, Modifier.padding(top = 6.dp))
+            }
+        }
         if (!state.loading && state.rows.isEmpty()) {
             item {
                 Group {

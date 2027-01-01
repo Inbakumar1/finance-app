@@ -412,6 +412,8 @@ data class SettingsState(
     val fadeNonSpend: Boolean = false,
     /** T16: month totals after refunds (off while the old app still runs). */
     val netOfRefunds: Boolean = false,
+    /** P6 (1.2.0): the daily summary asks Don's AI; its sure answers are used, each with Undo. */
+    val aiBridgeOn: Boolean = false,
     /** S2 (1.1.1): whether Don answered the one question about another expense app. */
     val oldAppAnswered: Boolean = false,
     val appLockOn: Boolean = true,
@@ -1684,6 +1686,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             decoration = appSettings.decoration,
             fadeNonSpend = appSettings.fadeNonSpend,
             netOfRefunds = appSettings.netOfRefunds,
+            aiBridgeOn = appSettings.aiBridgeOn,
             appLockOn = appSettings.appLockOn,
             widgetShowsAmounts = appSettings.widgetShowsAmounts,
             welcomeDone = appSettings.welcomeDone,
@@ -1764,6 +1767,14 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     fun setDecoration(decoration: String) {
         appSettings.decoration = decoration
         _settings.value = _settings.value.copy(decoration = decoration)
+    }
+
+    /** P6 (1.2.0): the AI bridge on or off. */
+    fun setAiBridge(on: Boolean) {
+        appSettings.aiBridgeOn = on
+        _settings.value = _settings.value.copy(aiBridgeOn = on)
+        _notice.value = if (on) "Your AI will be asked in the next daily summary" else "Your AI won't be asked any more"
+        viewModelScope.launch { runCatching { repository.logChange(com.inbakumar.finance.core.health.ChangeLog.YOU, if (on) "AI sorting turned on" else "AI sorting turned off") } }
     }
 
     /** T16: turned on once Don retires the old app; Home's spend and meter then count refunds off. */
@@ -2156,7 +2167,69 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess { _notice.value = "Gold rate saved for today"; loadWealth() }
                 .onFailure { _notice.value = it.message ?: "That didn't save." }
         },
+        // P22 (1.2.0): money owed back.
+        onSaveOwed = { o -> changeWealth("Saved ${o.what}") { w -> w.copy(owed = w.owed.filterNot { it.id == o.id } + o) } },
+        onRemoveOwed = { id -> changeWealth("Removed") { w -> w.copy(owed = w.owed.filterNot { it.id == id }) } },
+        onOwedArrived = { id ->
+            val day = LocalDate.now(repository.zone).toEpochDay()
+            changeWealth("Marked as arrived") { w -> w.copy(owed = w.owed.map { if (it.id == id) it.copy(receivedEpochDay = day, receivedKey = null) else it }) }
+        },
+        onOwedNotArrived = { id ->
+            viewModelScope.launch {
+                runCatching { repository.reopenOwed(id) }
+                    .onSuccess { _notice.value = "Back on the list; that payment won't be matched to it again"; loadWealth() }
+                    .onFailure { if (it is CancellationException) throw it; _notice.value = "That didn't save." }
+            }
+        },
     )
+
+    // ---- 1.2.0: Investments (P16, P19, P20) ----
+
+    private val _invest = MutableStateFlow(InvestState())
+    val invest: StateFlow<InvestState> = _invest.asStateFlow()
+
+    fun loadInvestments() {
+        viewModelScope.launch {
+            runCatching { repository.investments() }
+                .onSuccess { _invest.value = InvestState(loading = false, view = it) }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Investments error", it)
+                    _invest.value = _invest.value.copy(loading = false, error = "Investments could not be worked out just now.")
+                }
+        }
+    }
+
+    private fun changeInvestments(what: String, change: (com.inbakumar.finance.core.wealth.Wealth) -> com.inbakumar.finance.core.wealth.Wealth) {
+        viewModelScope.launch {
+            runCatching { repository.updateWealth(what, change) }
+                .onSuccess { _notice.value = what; loadInvestments() }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Investments not saved", it)
+                    _notice.value = "That didn't save."
+                }
+        }
+    }
+
+    val investActions = InvestActions(
+        onSaveHolding = { h -> changeInvestments("Saved ${h.name}") { w -> w.copy(holdings = w.holdings.filterNot { it.id == h.id } + h) } },
+        onRemoveHolding = { id -> changeInvestments("Removed") { w -> w.copy(holdings = w.holdings.filterNot { it.id == id }) } },
+        onSaveTargets = { t -> changeInvestments(if (t == null) "Target mix removed" else "Target mix saved") { w -> w.copy(targets = t) } },
+    )
+
+    /** P6 (1.2.0): undoes what Don's AI changed in the last 7 days. */
+    fun undoAiChanges() {
+        viewModelScope.launch {
+            runCatching { repository.undoAiChanges(System.currentTimeMillis() - 7L * 86_400_000L) }
+                .onSuccess { n -> _notice.value = if (n == 0) "Nothing to undo." else "Undid $n changes by your AI."; loadDataHealth() }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Undo AI failed", it)
+                    _notice.value = "That didn't undo."
+                }
+        }
+    }
 
     private val _dataHealth = MutableStateFlow(DataHealthState())
     val dataHealth: StateFlow<DataHealthState> = _dataHealth.asStateFlow()

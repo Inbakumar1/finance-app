@@ -14,6 +14,12 @@ data class Wealth(
     val assets: List<Asset> = emptyList(),
     val loans: List<Loan> = emptyList(),
     val policies: List<Policy> = emptyList(),
+    /** P16 (1.2.0): funds, stocks and schemes. */
+    val holdings: List<Holding> = emptyList(),
+    /** P22 (1.2.0): money owed back to Don. */
+    val owed: List<Owed> = emptyList(),
+    /** P19 (1.2.0): the mix Don aims for; null until he sets it. */
+    val targets: Targets? = null,
 ) {
     companion object {
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -43,6 +49,10 @@ data class Asset(
     val grams: Double? = null,
     /** P2 (1.1): for gold, its purity in karat (24, 22, 18 or another). */
     val karat: Int? = null,
+    /** P19 (1.2.0): whose it is. */
+    val owner: Owner = Owner.YOU,
+    /** P19 (1.2.0): what was paid, for a home shown at cost beside its market value. */
+    val costPaise: Long? = null,
 ) {
     /** True for gold weighed in grams, whose value comes from [GoldRates] rather than [valuePaise]. */
     val byWeight: Boolean get() = kind == AssetKind.GOLD && grams != null && grams > 0 && karat != null && karat in 1..24
@@ -185,8 +195,12 @@ data class NetWorth(
     val emergencyGoldPaise: Long,
     /** P3 (1.1): assets by kind, for the own-against-owe breakdown. */
     val assetsByKind: Map<AssetKind, Long> = emptyMap(),
+    /** P16 (1.2.0): funds, stocks and schemes at the newest prices. */
+    val investmentsPaise: Long = 0,
+    /** P22 (1.2.0): money owed back to Don that hasn't come yet. */
+    val owedPaise: Long = 0,
 ) {
-    val totalPaise: Long get() = bankPaise + assetsPaise - cardDuesPaise - loansPaise
+    val totalPaise: Long get() = bankPaise + assetsPaise + investmentsPaise + owedPaise - cardDuesPaise - loansPaise
 
     /** F18: months the emergency fund would cover at [monthlySpendPaise]; null when there is no spending figure. */
     fun emergencyMonths(monthlySpendPaise: Long): Double? =
@@ -197,7 +211,14 @@ data class NetWorth(
          * [bankBalances] are the newest balances bank SMS gave, one per account; [cardDues] the unpaid card
          * bills. Gold and other assets come only from what Don typed in, so each is counted once.
          */
-        fun of(bankBalances: List<Long>, cardDues: List<Long>, wealth: Wealth, today: LocalDate, gold: GoldRates? = null): NetWorth {
+        fun of(
+            bankBalances: List<Long>,
+            cardDues: List<Long>,
+            wealth: Wealth,
+            today: LocalDate,
+            gold: GoldRates? = null,
+            prices: Map<String, Price> = emptyMap(),
+        ): NetWorth {
             fun value(a: Asset) = GoldValue.of(a, gold)
             val emergency = wealth.assets.filter { it.emergency }
             return NetWorth(
@@ -208,6 +229,8 @@ data class NetWorth(
                 emergencyPaise = emergency.sumOf(::value),
                 emergencyGoldPaise = emergency.filter { it.kind == AssetKind.GOLD }.sumOf(::value),
                 assetsByKind = wealth.assets.groupBy { it.kind }.mapValues { (_, list) -> list.sumOf(::value) },
+                investmentsPaise = Investments.totalValue(wealth.holdings, prices),
+                owedPaise = wealth.owed.filter { it.open }.sumOf { it.amountPaise },
             )
         }
     }

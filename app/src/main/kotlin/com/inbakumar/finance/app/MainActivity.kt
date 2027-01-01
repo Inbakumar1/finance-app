@@ -477,7 +477,7 @@ private enum class Route(val menuLabel: String?, @androidx.annotation.StringRes 
     SMS("Bank SMS", R.string.nav_sms), MY_AI("My AI", R.string.nav_my_ai), IMPORT("Import backup", R.string.nav_import),
     SETUP("Setup checklist", R.string.nav_setup), SETTINGS("Settings", R.string.nav_settings), HELP("Help", R.string.nav_help),
     DATA_HEALTH("Data health", R.string.nav_data_health), WEALTH("Net worth", R.string.nav_wealth),
-    QUESTIONS("Questions", R.string.nav_questions),
+    QUESTIONS("Questions", R.string.nav_questions), INVESTMENTS("Investments", R.string.nav_investments),
     CATEGORY(null), ADD(null), PLAN(null), CARDS(null), MORE(null),
 }
 
@@ -543,6 +543,7 @@ private fun MainContent(
     val comparison by vm.comparison.collectAsStateWithLifecycle()
     val dataHealth by vm.dataHealth.collectAsStateWithLifecycle()
     val wealth by vm.wealth.collectAsStateWithLifecycle()
+    val invest by vm.invest.collectAsStateWithLifecycle()
     val smsReadingNow by vm.smsReadingNow.collectAsStateWithLifecycle()
     val statement by vm.statement.collectAsStateWithLifecycle()
     val summaries by vm.summaries.collectAsStateWithLifecycle()
@@ -744,6 +745,7 @@ private fun MainContent(
             Route.COMPARE -> vm.loadComparison()
             Route.DATA_HEALTH -> vm.loadDataHealth()
             Route.WEALTH -> vm.loadWealth()
+            Route.INVESTMENTS -> vm.loadInvestments()
             Route.SUMMARY, Route.MY_AI -> vm.loadSummaries()
             else -> {}
         }
@@ -1093,6 +1095,7 @@ private fun MainContent(
                     onDecoration = vm::setDecoration,
                     onFade = vm::setFadeNonSpend,
                     onNetOfRefunds = vm::setNetOfRefunds,
+                    onAiBridge = vm::setAiBridge,
                     backup = backup,
                     onMonthStart = vm::setMonthStartDay,
                     onAverage = vm::setAverageMonths,
@@ -1133,6 +1136,7 @@ private fun MainContent(
                         MoreItem("Budgets", "Monthly and category budgets", Icons.Rounded.AccountBalanceWallet, 0) { go(Route.BUDGETS) },
                         MoreItem("Bills", "Due dates and reminders", Icons.Rounded.Event, home.billsDueSoon) { go(Route.BILLS) },
                         MoreItem("Net worth", "What you own and owe, loans, insurance", Icons.Rounded.AccountBalance, 0) { go(Route.WEALTH) },
+                        MoreItem("Investments", "Funds, stocks, PF, SIPs and your mix", Icons.Rounded.PieChart, 0) { go(Route.INVESTMENTS) },
                         MoreItem("Monthly report", "What went wrong this month", Icons.Rounded.Insights, 0) { go(Route.REPORT) },
                         MoreItem("Subscriptions", null, Icons.Rounded.Autorenew, 0) { go(Route.SUBSCRIPTIONS) },
                     ),
@@ -1175,10 +1179,12 @@ private fun MainContent(
                     val removed = remember(dataHealth) { vm.removedEntries() }
                     DataHealthScreen(
                         state = dataHealth, zone = zone, modifier = m, onUndoFixes = vm::undoMoneyFixes,
-                        removed = removed, onRestore = { key -> vm.restoreEntry(key) },
+                        removed = removed, onRestore = { key -> vm.restoreEntry(key) }, onUndoAi = vm::undoAiChanges,
                     )
                 }
-                Route.WEALTH -> com.inbakumar.finance.app.ui.WealthScreen(state = wealth, actions = vm.wealthActions, modifier = m)
+                Route.WEALTH -> com.inbakumar.finance.app.ui.WealthScreen(state = wealth, actions = vm.wealthActions.copy(onInvestments = { go(Route.INVESTMENTS) }), modifier = m)
+                // P16 (1.2.0)
+                Route.INVESTMENTS -> com.inbakumar.finance.app.ui.InvestmentsScreen(state = invest, actions = vm.investActions, modifier = m)
                 // UI3 (0.18.0): one inbox for everything that waits on Don.
                 Route.QUESTIONS -> com.inbakumar.finance.app.ui.QuestionsInboxScreen(
                     questions = questions,
@@ -1390,6 +1396,7 @@ private fun menuIcon(r: Route): ImageVector = when (r) {
     Route.HELP -> Icons.AutoMirrored.Rounded.HelpOutline
     Route.DATA_HEALTH -> Icons.Rounded.HealthAndSafety
     Route.WEALTH -> Icons.Rounded.AccountBalance
+    Route.INVESTMENTS -> Icons.Rounded.PieChart
     Route.QUESTIONS -> Icons.Rounded.NotificationsActive
 }
 

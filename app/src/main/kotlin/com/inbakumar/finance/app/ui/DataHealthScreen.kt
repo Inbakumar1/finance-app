@@ -32,6 +32,8 @@ fun DataHealthScreen(
     /** T5 (1.1.1): entries Don removed, newest first, each with Bring back. */
     removed: List<com.inbakumar.finance.core.entries.RemovedEntries.Entry> = emptyList(),
     onRestore: (String) -> Unit = {},
+    /** P6 (1.2.0): undoes the AI's changes from the last 7 days. */
+    onUndoAi: () -> Unit = {},
 ) {
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).testTag("data-health")) {
         LargeTitle(stringResource(R.string.nav_data_health))
@@ -89,6 +91,7 @@ fun DataHealthScreen(
                     )
                 }
                 h.moneyFixes?.takeIf { it.fixes.isNotEmpty() }?.let { log -> MoneyFixesGroup(log, onUndoFixes) }
+                if (h.aiBridgeOn || h.aiChanges.isNotEmpty()) AiChangesGroup(h.aiChanges, zone, onUndoAi)
                 SectionLabel("Banks that went quiet")
                 Group {
                     if (h.smsGaps.isEmpty()) GroupRow("No bank has been unusually quiet in the last 60 days", "", divider = false)
@@ -171,6 +174,35 @@ private fun MoneyFixesGroup(log: com.inbakumar.finance.core.sms.MoneyFixes.Log, 
         lines.forEach { (what, count) -> GroupRow(what, count.toString()) }
         if (log.undone) GroupRow("You undid these fixes", "", divider = false)
         else GroupRow("Undo these fixes", "", subtitle = "Puts each entry back as it was, unless you changed it since", divider = false, onClick = onUndo)
+    }
+}
+
+/** P6 (1.2.0): what Don's AI sorted this week, with one Undo for all of it. */
+@Composable
+private fun AiChangesGroup(all: List<com.inbakumar.finance.core.ilakya.AiBridge.Change>, zone: ZoneId, onUndo: () -> Unit) {
+    val week = System.currentTimeMillis() - 7L * 86_400_000L
+    val recent = all.filter { it.atMillis >= week }
+    SectionLabel("Changed by your AI this week")
+    Group {
+        if (recent.isEmpty()) {
+            GroupRow("Nothing yet", "", subtitle = "Your AI answers the questions in the daily summary; its sure answers show here", divider = false)
+            return@Group
+        }
+        val live = recent.filter { !it.undone }
+        listOf(
+            "category" to "Shops given a category",
+            "name" to "Shops given a readable name",
+            "pair" to "Possible doubles decided",
+        ).forEach { (kind, label) ->
+            val n = live.count { it.kind == kind }
+            if (n > 0) GroupRow(label, n.toString(), subtitle = live.filter { it.kind == kind }.takeLast(3).joinToString { it.after })
+        }
+        if (live.isEmpty()) GroupRow("You undid this week's changes", "", divider = false)
+        else GroupRow(
+            "Undo this week's AI changes", "",
+            subtitle = "Puts each entry back as it was. Last change " + longDate(live.maxOf { it.atMillis }, zone),
+            divider = false, onClick = onUndo,
+        )
     }
 }
 

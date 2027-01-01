@@ -22,7 +22,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -272,11 +271,12 @@ private fun BudgetRow(row: BudgetProgress, onClick: () -> Unit) {
                 )
                 OverByText(row.spentPaise, row.budgetPaise)
             }
-            LinearProgressIndicator(
-                progress = { fraction.coerceIn(0f, 1f) },
-                color = colour,
-                trackColor = MaterialTheme.colorScheme.background,
-                modifier = Modifier.fillMaxWidth(),
+            // 1.2.0: the tick is where this budget would be today at an even pace.
+            val pace = monthPace()
+            PaceBar(fraction, pace, colour, "${row.category}: ${(fraction * 100).toInt()}% used, ${(pace * 100).toInt()}% of the month gone")
+            if (fraction < 1f && fraction > pace + 0.1f) Text(
+                "Going faster than the month: ${(fraction * 100).toInt()}% used with ${(pace * 100).toInt()}% of the month gone",
+                style = MaterialTheme.typography.labelSmall, color = Amber,
             )
         }
     }

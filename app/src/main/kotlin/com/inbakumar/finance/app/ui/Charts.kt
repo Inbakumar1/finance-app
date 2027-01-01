@@ -178,6 +178,13 @@ private fun TrendChartBody(
         }
 
         drawLine(grid, Offset(left, bottom), Offset(right, bottom), strokeWidth = 1.dp.toPx())
+        // 1.2.0 average band: a usual month (the average give or take one spread of past months), shaded,
+        // so a point outside it reads as unusual without doing sums.
+        usualSpread(totals, averagePaise)?.let { sd ->
+            val hi = y(averagePaise + sd).coerceAtLeast(top)
+            val lo = y((averagePaise - sd).coerceAtLeast(0L)).coerceAtMost(bottom)
+            if (lo > hi) drawRect(muted.copy(alpha = 0.12f), Offset(left, hi), androidx.compose.ui.geometry.Size(right - left, lo - hi))
+        }
         val line = Path().apply {
             totals.forEachIndexed { i, v -> if (i == 0) moveTo(x(i), y(v)) else lineTo(x(i), y(v)) }
         }
@@ -239,7 +246,7 @@ private fun TrendChartBody(
                 )
             }
             Text(
-                "Monthly average ${shortRupees(averagePaise)}",
+                "Monthly average ${shortRupees(averagePaise)}" + (usualSpread(totals, averagePaise)?.let { " · shaded: a usual month" } ?: ""),
                 style = MaterialTheme.typography.bodySmall,
                 color = muted,
                 modifier = Modifier.padding(start = 6.dp),
@@ -325,4 +332,12 @@ fun DonutChart(
         }
         center()
     }
+}
+
+/** One spread of the past months around the average (this month left out); null with under 3 past months. */
+private fun usualSpread(totals: List<Long>, averagePaise: Long): Long? {
+    val past = totals.dropLast(1).filter { it > 0 }
+    if (past.size < 3 || averagePaise <= 0) return null
+    val mean = past.average()
+    return Math.round(kotlin.math.sqrt(past.sumOf { (it - mean) * (it - mean) } / past.size))
 }

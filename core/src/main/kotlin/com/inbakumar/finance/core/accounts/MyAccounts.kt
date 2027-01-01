@@ -35,6 +35,8 @@ data class MyAccount(
     /** The bank's number and words for a balance SMS, typed by Don from the bank's own page (#113). */
     val balanceSmsTo: String? = null,
     val balanceSmsText: String? = null,
+    /** P19 (1.2.0): whose account it is. */
+    val owner: com.inbakumar.finance.core.wealth.Owner = com.inbakumar.finance.core.wealth.Owner.YOU,
 ) {
     val accountKind: AccountKind get() = AccountKind.of(kind) ?: AccountKind.SAVINGS
 }
@@ -83,8 +85,8 @@ data class MyAccounts(
             ?: accounts.firstOrNull { l4 == null && it.last4 == null && it.bank != null && it.bank.equals(bank?.trim(), ignoreCase = true) }
     }
 
-    fun put(a: MyAccount): MyAccounts = MyAccounts(accounts.filterNot { it.id == a.id } + a)
-    fun remove(id: String): MyAccounts = MyAccounts(accounts.filterNot { it.id == id })
+    fun put(a: MyAccount): MyAccounts = copy(accounts = accounts.filterNot { it.id == a.id } + a)
+    fun remove(id: String): MyAccounts = copy(accounts = accounts.filterNot { it.id == id })
 
     companion object {
         /**

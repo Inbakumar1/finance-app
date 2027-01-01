@@ -31,7 +31,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -283,13 +282,11 @@ private fun MeterCard(state: HomeState, onMoneyIn: (() -> Unit)?) {
 
 @Composable
 private fun Bar(fraction: Float, over: Boolean) {
-    LinearProgressIndicator(
-        progress = { fraction.coerceIn(0f, 1f) },
-        color = if (over) aagaaru.outflow else aagaaru.good,
-        trackColor = MaterialTheme.colorScheme.outlineVariant,
-        modifier = Modifier.fillMaxWidth().height(8.dp),
-        gapSize = 0.dp,
-        drawStopIndicator = {},
+    // 1.2.0: the tick is today's pace; a bar past it is spending faster than the month is going.
+    val pace = monthPace()
+    PaceBar(
+        fraction, pace, if (over) aagaaru.outflow else if (fraction > pace + 0.05f) aagaaru.warn else aagaaru.good,
+        "${(fraction * 100).toInt()}% of budget used, ${(pace * 100).toInt()}% of the month gone",
     )
 }
 
@@ -504,7 +501,18 @@ private fun StandingCard(
     Group {
         if (d != null && d.hasWealth) {
             val n = d.netWorth
-            GroupRow("Net worth", (if (n.totalPaise < 0) "−" else "") + rupeesWhole(kotlin.math.abs(n.totalPaise)), onClick = onWealth)
+            GroupRow("Net worth", (if (n.totalPaise < 0) "−" else "") + rupeesWhole(kotlin.math.abs(n.totalPaise)), onClick = onWealth, divider = false)
+            // 1.2.0: the last 90 days of net worth as one small line, green when up.
+            val days = d.netWorthDays.takeLast(90)
+            if (days.size >= 3) {
+                val up = days.last().second >= days.first().second
+                Sparkline(
+                    days.map { it.second }, if (up) aagaaru.good else aagaaru.outflow,
+                    "Net worth over the last ${days.size} days, " + if (up) "up" else "down",
+                    Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp), height = 28.dp,
+                )
+            }
+            HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
         } else {
             GroupRow("Net worth", "Add what you own", subtitle = "Gold, deposits, PF and loans make one figure", onClick = onWealth)
         }

@@ -142,6 +142,14 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("net_of_refunds", false)
         set(value) { prefs.edit().putBoolean("net_of_refunds", value).apply() }
 
+    /**
+     * P6 (1.2.0): the daily summary carries questions for Don's AI, and its sure answers in the email file
+     * are used, each with Undo. Off until Don turns it on, because his morning task has to answer too.
+     */
+    var aiBridgeOn: Boolean
+        get() = prefs.getBoolean("ai_bridge_on", false)
+        set(value) { prefs.edit().putBoolean("ai_bridge_on", value).apply() }
+
     /** S2 (1.1.1): Don answered, once, whether another expense app still runs beside Aagaaru. */
     var oldAppAnswered: Boolean
         get() = prefs.getBoolean("old_app_answered", false) || prefs.contains("net_of_refunds")

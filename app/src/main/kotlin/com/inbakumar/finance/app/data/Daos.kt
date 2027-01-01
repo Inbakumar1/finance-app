@@ -61,6 +61,29 @@ interface TransactionDao {
     )
     suspend fun usualSpendsBetween(spendKinds: List<String>, fromMillis: Long, toMillis: Long): List<TransactionEntity>
 
+    /** P6 (1.2.0): shops with spends but no category since [fromMillis], most spends first. */
+    @Query(
+        "SELECT TRIM(merchant) AS merchant, COUNT(*) AS count FROM transactions WHERE excluded = 0 AND kind IN (:spendKinds) " +
+            "AND merchant IS NOT NULL AND TRIM(merchant) != '' AND (category IS NULL OR TRIM(category) = '' OR category = 'Uncategorised') " +
+            "AND timeMillis >= :fromMillis GROUP BY LOWER(TRIM(merchant)) ORDER BY count DESC LIMIT :limit",
+    )
+    suspend fun uncategorisedShops(spendKinds: List<String>, fromMillis: Long, limit: Int): List<MerchantCount>
+
+    /** P6 (1.2.0): every shop name on spends since [fromMillis]. */
+    @Query("SELECT DISTINCT TRIM(merchant) FROM transactions WHERE kind IN (:spendKinds) AND merchant IS NOT NULL AND TRIM(merchant) != '' AND timeMillis >= :fromMillis LIMIT 1000")
+    suspend fun shopNamesSince(spendKinds: List<String>, fromMillis: Long): List<String>
+
+    /** P6 (1.2.0): the spends at one shop, with their category and name, for Undo. */
+    @Query("SELECT id, category, merchant FROM transactions WHERE kind IN (:spendKinds) AND merchant IS NOT NULL AND LOWER(TRIM(merchant)) = :key")
+    suspend fun atShop(key: String, spendKinds: List<String>): List<ShopEntry>
+
+    @Query("UPDATE transactions SET merchant = :merchant WHERE id = :id")
+    suspend fun setMerchant(id: Long, merchant: String?)
+
+    /** P16, P22 (1.2.0): entries of some kinds since [fromMillis], counted ones only. */
+    @Query("SELECT * FROM transactions WHERE excluded = 0 AND kind IN (:kinds) AND timeMillis >= :fromMillis ORDER BY timeMillis")
+    suspend fun kindsSince(kinds: List<String>, fromMillis: Long): List<TransactionEntity>
+
     /** E4 (1.1.1): every spend at one shop moves to Don's category for it. */
     @Query("UPDATE transactions SET category = :category WHERE kind IN (:spendKinds) AND merchant IS NOT NULL AND LOWER(TRIM(merchant)) = :key")
     suspend fun setShopCategory(key: String, category: String, spendKinds: List<String>): Int
@@ -666,6 +689,11 @@ interface DuplicateDao {
             "WHERE decision = 'PENDING' ORDER BY certain DESC, t.timeMillis DESC",
     )
     fun pending(): Flow<List<DuplicatePairWithSpends>>
+
+    /** P6 (1.2.0): the pairs waiting now, for the AI's questions. */
+    @Transaction
+    @Query("SELECT * FROM duplicate_pairs WHERE decision = 'PENDING' ORDER BY certain DESC LIMIT :limit")
+    suspend fun pendingNow(limit: Int): List<DuplicatePairWithSpends>
 
     @Transaction
     @Query("SELECT * FROM duplicate_pairs WHERE decision != 'PENDING' ORDER BY decidedAtMillis DESC LIMIT :limit")
