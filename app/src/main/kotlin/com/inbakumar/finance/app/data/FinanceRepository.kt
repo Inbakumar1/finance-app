@@ -2396,9 +2396,10 @@ class FinanceRepository(
         val pairs = db.duplicates().pendingNow(max).mapNotNull { p ->
             val a = p.first ?: return@mapNotNull null
             val b = p.second ?: return@mapNotNull null
+            // Both sides have the same amount, so it is left out; the summary drops long digit runs anyway.
             fun side(t: TransactionEntity) = listOfNotNull(
-                Instant.ofEpochMilli(t.timeMillis).atZone(zone).toLocalDate().toString(),
-                "Rs " + t.amountPaise / 100, t.merchant, t.bank, t.origin,
+                java.time.format.DateTimeFormatter.ofPattern("d MMM, h:mm a", java.util.Locale.ENGLISH).format(Instant.ofEpochMilli(t.timeMillis).atZone(zone)),
+                t.merchant, t.bank, t.origin,
             ).joinToString(", ")
             com.inbakumar.finance.core.ilakya.AiBridge.PairQuestion(p.pair.id, side(a), side(b))
         }
