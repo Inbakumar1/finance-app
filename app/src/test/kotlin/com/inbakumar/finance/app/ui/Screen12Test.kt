@@ -77,13 +77,13 @@ class Screen12Test {
 
     @Test fun investmentsInDarkMode() {
         shot("120-investments-dark", dark = true) { InvestmentsScreen(InvestState(loading = false, view = view), InvestActions()) }
-        compose.onNodeWithText("Your mix").assertExists()
+        compose.onNodeWithText("YOUR MIX").assertExists()
     }
 
     @Test fun moneyOwedShowsOnNetWorth() {
         val w = Wealth(owed = listOf(Owed("o", "Dinner split", 1_200_00, "A friend", createdEpochDay = day - 3)))
         shot("121-money-owed") { WealthScreen(WealthState(loading = false, wealth = w), WealthActions()) }
-        compose.onNodeWithText("Money owed to you").assertExists()
+        compose.onNodeWithText("MONEY OWED TO YOU").assertExists()
         compose.onNodeWithText("Dinner split").assertExists()
     }
 }
