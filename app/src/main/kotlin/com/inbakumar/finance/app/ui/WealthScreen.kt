@@ -48,11 +48,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** 0.15.0: the Net worth screen: what Don owns and owes, typed in by him (F11, F12, F15). */
-data class WealthState(
-    val loading: Boolean = true, val wealth: Wealth = Wealth(), val dashboard: Dashboard? = null, val error: String? = null,
-    /** 1.4.0: goals, freedom number, tax room, loan and insurance checks. */
-    val plans: com.inbakumar.finance.app.data.FinanceRepository.PlansView? = null,
-)
+data class WealthState(val loading: Boolean = true, val wealth: Wealth = Wealth(), val dashboard: Dashboard? = null, val error: String? = null)
 
 /** What the Net worth screen can ask the view model to do. */
 data class WealthActions(
@@ -72,10 +68,6 @@ data class WealthActions(
     val onOwedNotArrived: (String) -> Unit = {},
     /** P16 (1.2.0): opens the Investments screen. */
     val onInvestments: () -> Unit = {},
-    /** 1.4.0 (P17, P21) */
-    val onSaveGoal: (com.inbakumar.finance.core.wealth.Goal) -> Unit = {},
-    val onRemoveGoal: (String) -> Unit = {},
-    val onFreedomYear: (Int?) -> Unit = {},
 )
 
 private val dayFormat = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
@@ -94,8 +86,6 @@ fun WealthScreen(state: WealthState, actions: WealthActions, modifier: Modifier 
     var policy by remember { mutableStateOf<Policy?>(null) }
     var target by remember { mutableStateOf(false) }
     var owed by remember { mutableStateOf<Owed?>(null) }
-    var goal by remember { mutableStateOf<com.inbakumar.finance.core.wealth.Goal?>(null) }
-    var freedomYear by remember { mutableStateOf(false) }
     val today = LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))
     Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).testTag("wealth")) {
         LargeTitle(stringResource(R.string.nav_wealth))
@@ -104,7 +94,7 @@ fun WealthScreen(state: WealthState, actions: WealthActions, modifier: Modifier 
             val n = d.netWorth
             Group {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(tr("Net worth"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Net worth", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text((if (n.totalPaise < 0) "−" else "") + rupeesWhole(kotlin.math.abs(n.totalPaise)), style = MaterialTheme.typography.headlineMedium)
                     // P3 (1.1): own against owe, then what the owning is made of, then how it moved.
                     OwnOweBars(n.bankPaise + n.assetsPaise + n.investmentsPaise + n.owedPaise, n.cardDuesPaise + n.loansPaise, Modifier.padding(top = 8.dp))
@@ -213,10 +203,6 @@ fun WealthScreen(state: WealthState, actions: WealthActions, modifier: Modifier 
                 onClick = { owed = Owed(newId(), "", 0, createdEpochDay = today.toEpochDay()) })
         }
 
-        state.plans?.let { p -> PlanSections(p, state.wealth, onGoal = { goal = it }, onNewGoal = {
-            goal = com.inbakumar.finance.core.wealth.Goal(newId(), "", 0, today.plusYears(3).toEpochDay())
-        }, onFreedom = { freedomYear = true }) }
-
         SectionLabel("Loans")
         Group {
             state.wealth.loans.forEach { l ->
@@ -225,13 +211,6 @@ fun WealthScreen(state: WealthState, actions: WealthActions, modifier: Modifier 
                     l.name, rupeesWhole(s.outstandingPaise) + " left",
                     subtitle = "${s.monthsLeft} EMIs left · interest paid ${rupeesWhole(s.interestPaidPaise)} · ends ${dayFormat.format(s.payoffDate)}",
                     onClick = { loan = l },
-                )
-            }
-            // P23 (1.4.0): what prepaying saves, against the loan's rate.
-            state.plans?.loans?.forEach { a ->
-                GroupRow(
-                    "Prepay ${rupeesWhole(a.prepayPaise)} on ${a.loan.name}", "saves " + rupeesWhole(a.savedPaise),
-                    subtitle = "${a.monthsSooner} EMIs sooner. ${a.note}",
                 )
             }
             GroupRow("Add a loan", "+", divider = false, onClick = { loan = Loan(newId(), "", 0, 0.0, 0, today.toEpochDay(), 12) })
@@ -246,14 +225,6 @@ fun WealthScreen(state: WealthState, actions: WealthActions, modifier: Modifier 
                         (if (p.fromEmployer) " · from your employer, ends with the job" else "") +
                         (if (!p.nomineeNoted) " · nominee not noted" else "") + (if (p.decided) " · decided" else " · not decided yet"),
                     onClick = { policy = p },
-                )
-            }
-            // G17 (1.4.0): cover against two common rules.
-            state.plans?.cover?.forEach { c ->
-                GroupRow(
-                    (if (c.short) "Low " else "Enough ") + c.kind.label.lowercase(Locale.ENGLISH) + " cover",
-                    rupeesWhole(c.havePaise) + " of " + rupeesWhole(c.suggestPaise),
-                    subtitle = c.note,
                 )
             }
             GroupRow("Add a policy", "+", divider = false, onClick = { policy = Policy(newId(), "", PolicyKind.HEALTH, 0, 12, today.toEpochDay(), 0) })
@@ -273,18 +244,6 @@ fun WealthScreen(state: WealthState, actions: WealthActions, modifier: Modifier 
     policy?.let { p -> PolicyDialog(p, isNew = state.wealth.policies.none { it.id == p.id }, onSave = { actions.onSavePolicy(it); policy = null }, onRemove = { actions.onRemovePolicy(p.id); policy = null }, onDismiss = { policy = null }) }
     owed?.let { o -> OwedDialog(o, isNew = state.wealth.owed.none { it.id == o.id }, onSave = { actions.onSaveOwed(it); owed = null },
         onArrived = { actions.onOwedArrived(o.id); owed = null }, onRemove = { actions.onRemoveOwed(o.id); owed = null }, onDismiss = { owed = null }) }
-    goal?.let { g ->
-        GoalDialog(g, state.plans?.linkable.orEmpty(), isNew = state.wealth.goals.none { it.id == g.id },
-            onSave = { actions.onSaveGoal(it); goal = null }, onRemove = { actions.onRemoveGoal(g.id); goal = null }, onDismiss = { goal = null })
-    }
-    if (freedomYear) {
-        var text by remember { mutableStateOf(state.wealth.freedom.byYear?.toString() ?: "") }
-        val y = text.toIntOrNull()
-        EditDialog("Year to be free to stop working", y == null || y in today.year..today.year + 60, isNew = state.wealth.freedom.byYear == null,
-            onSave = { actions.onFreedomYear(y); freedomYear = false }, onRemove = { actions.onFreedomYear(null); freedomYear = false }, onDismiss = { freedomYear = false }) {
-            Field("Year, such as ${today.year + 10}", text, { v -> text = v.filter(Char::isDigit).take(4) }, number = true)
-        }
-    }
     if (target) state.dashboard?.let { d -> TargetDialog(d.savingsTargetPercent, d.savingsWarnPercent, onSave = { t, w -> actions.onSavingsTarget(t, w); target = false }, onDismiss = { target = false }) }
 }
 
@@ -311,11 +270,11 @@ private fun EditDialog(title: String, canSave: Boolean, isNew: Boolean, onSave: 
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() } },
-        confirmButton = { TextButton(onClick = onSave, enabled = canSave) { Text(tr("Save")) } },
+        confirmButton = { TextButton(onClick = onSave, enabled = canSave) { Text("Save") } },
         dismissButton = {
             Row {
-                if (!isNew) TextButton(onClick = onRemove) { Text(tr("Remove"), color = aagaaru.outflow) }
-                TextButton(onClick = onDismiss) { Text(tr("Cancel")) }
+                if (!isNew) TextButton(onClick = onRemove) { Text("Remove", color = aagaaru.outflow) }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         },
     )
@@ -411,7 +370,7 @@ private fun OwedDialog(o: Owed, isNew: Boolean, onSave: (Owed) -> Unit, onArrive
             "When money in of about this amount arrives after today, Aagaaru takes it off this list on its own. A name here helps it pick the right payment.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (!isNew) TextButton(onClick = onArrived) { Text(tr("It has arrived")) }
+        if (!isNew) TextButton(onClick = onArrived) { Text("It has arrived") }
     }
 }
 
@@ -489,115 +448,5 @@ private fun TargetDialog(target: Int, warn: Int, onSave: (Int, Int) -> Unit, onD
         Text("The share of money in that you keep each month. Home shows this month's figure against these.", style = MaterialTheme.typography.bodySmall)
         Field("Target, %", t, { v -> t = v.filter { it.isDigit() } }, number = true)
         Field("Warn below, %", w, { v -> w = v.filter { it.isDigit() || it == '-' } }, number = true)
-    }
-}
-
-/** 1.4.0: goals, the freedom number and this year's tax-saving room. */
-@Composable
-private fun PlanSections(
-    p: com.inbakumar.finance.app.data.FinanceRepository.PlansView,
-    w: Wealth,
-    onGoal: (com.inbakumar.finance.core.wealth.Goal) -> Unit,
-    onNewGoal: () -> Unit,
-    onFreedom: () -> Unit,
-) {
-    SectionLabel("Goals")
-    Group {
-        p.goals.forEach { g ->
-            GroupRow(
-                g.goal.name, "${g.percent}%",
-                subtitle = "${rupeesWhole(g.savedPaise)} of ${rupeesWhole(g.goal.targetPaise)} · by ${dayFormat.format(LocalDate.ofEpochDay(g.goal.byEpochDay))}" +
-                    when {
-                        g.monthlyNeededPaise == 0L -> " · on track"
-                        g.onTrack -> " · put aside ${rupeesWhole(g.monthlyNeededPaise)} a month; you invest enough"
-                        else -> " · put aside ${rupeesWhole(g.monthlyNeededPaise)} a month"
-                    },
-                onClick = { onGoal(g.goal) },
-            )
-            ProgressBar(g.percent / 100f, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        }
-        GroupRow("Add a goal", "+", subtitle = if (p.goals.isEmpty()) "A house, a child's studies, a car: link what you save for it and it fills on its own" else null, divider = false, onClick = onNewGoal)
-    }
-    p.freedom?.let { f ->
-        SectionLabel("Free to stop working")
-        Group {
-            GroupRow(
-                "Your freedom number", rupeesWhole(f.numberPaise),
-                subtitle = "${w.freedom.yearsOfSpendToHold} years of your last 12 months' spending; you have ${f.percent}% of it invested",
-            )
-            ProgressBar(f.percent / 100f, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            GroupRow(
-                w.freedom.byYear?.let { "By $it" } ?: "Set a year", 
-                when {
-                    w.freedom.byYear == null -> "+"
-                    f.byYearOnTrack == true -> "on track"
-                    else -> f.monthlyNeededPaise?.let { rupeesWhole(it) + " a month" } ?: ""
-                },
-                subtitle = (f.yearsToFreedom?.let { "At today's pace: about $it years. " } ?: "At today's pace: more than 60 years. ") +
-                    (if (f.coastReached) "What you have already grows to the number by then, even with nothing more put in. " else "") +
-                    "Assumes 10% growth and 6% inflation a year.",
-                divider = false, onClick = onFreedom,
-            )
-        }
-    }
-    if (p.tax.isNotEmpty()) {
-        SectionLabel("Tax saving this year")
-        Group {
-            p.tax.forEachIndexed { i, t ->
-                GroupRow(
-                    "${t.section} · ${t.label}", rupeesWhole(t.usedPaise) + " of " + rupeesWhole(t.limitPaise),
-                    subtitle = if (t.leftPaise > 0) "${rupeesWhole(t.leftPaise)} of room left before 31 March" else "Full",
-                    divider = i < p.tax.lastIndex,
-                )
-            }
-        }
-        Text(
-            "For the old tax regime only; the new regime gives none of these. Counted from your savings and premiums in Aagaaru, so check with your Form 16.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        )
-    }
-}
-
-@Composable
-private fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
-    androidx.compose.material3.LinearProgressIndicator(
-        progress = { fraction.coerceIn(0f, 1f) }, modifier = modifier.fillMaxWidth().height(6.dp),
-        color = aagaaru.good, trackColor = MaterialTheme.colorScheme.surfaceVariant,
-    )
-}
-
-@Composable
-private fun GoalDialog(
-    g: com.inbakumar.finance.core.wealth.Goal,
-    linkable: List<Pair<String, String>>,
-    isNew: Boolean,
-    onSave: (com.inbakumar.finance.core.wealth.Goal) -> Unit,
-    onRemove: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var name by remember { mutableStateOf(g.name) }
-    var target by remember { mutableStateOf(if (g.targetPaise > 0) rupeesText(g.targetPaise) else "") }
-    var by by remember { mutableStateOf(LocalDate.ofEpochDay(g.byEpochDay).let { "${it.dayOfMonth}-${it.monthValue}-${it.year}" }) }
-    var saved by remember { mutableStateOf(if (g.savedPaise > 0) rupeesText(g.savedPaise) else "") }
-    var links by remember { mutableStateOf((g.holdingIds + g.assetIds).toSet()) }
-    val day = parseDay(by)
-    EditDialog(if (isNew) "New goal" else "Goal", name.isNotBlank() && paiseOf(target) > 0 && day != null, isNew, onSave = {
-        onSave(g.copy(
-            name = name.trim(), targetPaise = paiseOf(target), byEpochDay = day!!.toEpochDay(), savedPaise = paiseOf(saved),
-            holdingIds = links.filter { id -> linkable.any { it.first == id } }.toList(),
-            assetIds = emptyList(),
-        ))
-    }, onRemove = onRemove, onDismiss = onDismiss) {
-        Field("Name", name, { name = it.take(40) })
-        Field("Amount needed", target, { v -> target = v.filter { it.isDigit() || it == '.' }.take(12) }, number = true)
-        Field("By (day-month-year)", by, { by = it.take(10) })
-        Field("Saved outside Aagaaru (optional)", saved, { v -> saved = v.filter { it.isDigit() || it == '.' }.take(12) }, number = true)
-        if (linkable.isNotEmpty()) {
-            Text("Counts toward it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            linkable.forEach { (id, label) ->
-                SwitchRow(label, id in links) { on -> links = if (on) links + id else links - id }
-            }
-        }
     }
 }

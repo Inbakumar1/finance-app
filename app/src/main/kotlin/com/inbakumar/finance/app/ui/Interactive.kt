@@ -118,7 +118,7 @@ fun ChartReadout(
                 TextButton(onClick = onAction, modifier = Modifier.heightIn(min = Space.minTouch)) { Text(action) }
             }
             if (onClose != null) {
-                TextButton(onClick = onClose, modifier = Modifier.heightIn(min = Space.minTouch)) { Text(tr("Close")) }
+                TextButton(onClick = onClose, modifier = Modifier.heightIn(min = Space.minTouch)) { Text("Close") }
             }
         }
         figures.chunked(2).forEach { pair ->

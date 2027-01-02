@@ -184,6 +184,4 @@
     <string name="nav_investments">Investments</string>
     <string name="nav_data_health">Data health</string>
     <string name="nav_wealth">Net worth</string>
-    <string name="today_widget_title">Aagaaru today</string>
-    <string name="today_widget_description">Safe to spend today, what needs you, and the card to use</string>
 </resources>

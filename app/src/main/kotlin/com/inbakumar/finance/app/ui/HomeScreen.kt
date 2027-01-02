@@ -194,8 +194,8 @@ private fun EmptyHome(onImport: () -> Unit, onStartFromSms: () -> Unit) {
                     Text(line, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            Button(onClick = onImport) { Text(tr("Import backup file")) }
-            androidx.compose.material3.OutlinedButton(onClick = onStartFromSms) { Text(tr("Start from bank SMS")) }
+            Button(onClick = onImport) { Text("Import backup file") }
+            androidx.compose.material3.OutlinedButton(onClick = onStartFromSms) { Text("Start from bank SMS") }
         }
     }
 }
@@ -478,7 +478,7 @@ private fun SmsLastReadRow(lastRead: Long?, reading: Boolean, zone: ZoneId, onRe
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        androidx.compose.material3.TextButton(onClick = onReadNow, enabled = !reading) { Text(tr("Read now")) }
+        androidx.compose.material3.TextButton(onClick = onReadNow, enabled = !reading) { Text("Read now") }
     }
 }
 

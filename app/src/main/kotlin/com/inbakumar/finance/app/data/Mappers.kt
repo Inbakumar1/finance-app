@@ -25,9 +25,6 @@ const val ORIGIN_CSV = "csv"
 const val ORIGIN_STATEMENT = "statement"
 const val ORIGIN_SCREENSHOT = "screenshot"
 
-/** 1.4.0 (C3): a purchase or refund read from a credit card statement PDF. */
-const val ORIGIN_CARD_STATEMENT = "card-statement"
-
 /** 1.3.0: a possible repeat found by an import, waiting on Don. */
 const val ORIGIN_IMPORT_CHECK = "import-check"
 

@@ -113,7 +113,7 @@ fun AccountsScreen(
                 OutlinedButton(onClick = { editing = MyAccount(id = "a" + System.currentTimeMillis(), name = "") }) {
                     Icon(Icons.Rounded.Add, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
-                    Text(tr("Add account"))
+                    Text("Add account")
                 }
             }
         }
@@ -240,12 +240,12 @@ private fun AccountRow(
                     com.inbakumar.finance.core.accounts.BalanceLines.forBank(line.bank)
                 } else null
                 if (!to.isNullOrBlank()) {
-                    TextButton(onClick = { onCheckBalance(to, line.mine?.balanceSmsText.orEmpty()) }) { Text(tr("Check balance")) }
+                    TextButton(onClick = { onCheckBalance(to, line.mine?.balanceSmsText.orEmpty()) }) { Text("Check balance") }
                 } else if (known != null) {
-                    TextButton(onClick = { onCheckBalance("tel:" + known.missedCall, "") }) { Text(tr("Check balance")) }
+                    TextButton(onClick = { onCheckBalance("tel:" + known.missedCall, "") }) { Text("Check balance") }
                 }
                 TextButton(onClick = onEdit) { Text(if (line.mine == null) "Set up" else "Edit") }
-                line.last4?.let { l4 -> TextButton(onClick = { onOpenAccount(l4) }) { Text(tr("Spends")) } }
+                line.last4?.let { l4 -> TextButton(onClick = { onOpenAccount(l4) }) { Text("Spends") } }
             }
         }
     }
@@ -298,7 +298,7 @@ private fun AccountEditor(
         title = { Text(if (canRemove) "Edit account" else "Add account") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it.take(30) }, label = { Text(tr("Name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(name, { name = it.take(30) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Text("Type", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AccountKind.entries.forEach { k ->
@@ -306,7 +306,7 @@ private fun AccountEditor(
                     }
                 }
                 if (kind != AccountKind.CASH) {
-                    OutlinedTextField(bank, { bank = it.take(30) }, label = { Text(tr("Bank or company")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(bank, { bank = it.take(30) }, label = { Text("Bank or company") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(
                         last4, { last4 = it.filter(Char::isDigit).take(4) }, label = { Text("Last 3 or 4 digits (optional)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
@@ -377,9 +377,9 @@ private fun AccountEditor(
                         owner = if (kind == AccountKind.CASH) com.inbakumar.finance.core.wealth.Owner.YOU else owner,
                     ),
                 )
-            }) { Text(tr("Save")) }
+            }) { Text("Save") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 

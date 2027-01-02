@@ -142,11 +142,6 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("net_of_refunds", false)
         set(value) { prefs.edit().putBoolean("net_of_refunds", value).apply() }
 
-    /** 1.4.0 (C1): card statement PDFs in the shared folder that wait for Don to type their password. */
-    var statementsWaiting: Set<String>
-        get() = prefs.getStringSet("statements_waiting", emptySet())!!.toSet()
-        set(value) { prefs.edit().putStringSet("statements_waiting", value).apply() }
-
     /** 1.3.0 (I2): statements in the shared folder already read, by name, size and change time. */
     var folderStatementsSeen: Set<String>
         get() = prefs.getStringSet("folder_statements_seen", emptySet())!!.toSet()

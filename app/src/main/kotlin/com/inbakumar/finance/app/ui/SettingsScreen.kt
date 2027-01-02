@@ -100,7 +100,7 @@ private fun CountingSection(
             IconTile(Icons.Rounded.CalendarMonth, MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(tr("Month start day"))
+                Text("Month start day")
                 Text(
                     if (state.monthStartDay == 1) "Months run 1st to last day." else "Months run from the ${ordinal(state.monthStartDay)}, for example your salary day.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -140,7 +140,7 @@ private fun CountingSection(
             IconTile(Icons.Rounded.Functions, aagaaru.gold)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(tr("Average over"))
+                Text("Average over")
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { // R15: wraps instead of squashing
                     com.inbakumar.finance.app.settings.AppSettings.AVERAGE_CHOICES.forEach { n ->
                         FilterChip(selected = state.averageMonths == n, onClick = { onAverage(n) }, label = { Text("$n months") })
@@ -247,7 +247,7 @@ fun SettingsScreen(
                                 Text(p.label)
                                 Text("Money sent here counts as a transfer", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            TextButton(onClick = { onRemoveOwnPayee(p.payeeKey) }) { Text(tr("Remove")) }
+                            TextButton(onClick = { onRemoveOwnPayee(p.payeeKey) }) { Text("Remove") }
                         }
                         if (i < state.ownPayees.lastIndex) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
@@ -265,7 +265,7 @@ fun SettingsScreen(
                                 Text(r.merchantKey)
                                 Text(r.category, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            TextButton(onClick = { onRemoveShopCategory(r.merchantKey) }) { Text(tr("Remove")) }
+                            TextButton(onClick = { onRemoveShopCategory(r.merchantKey) }) { Text("Remove") }
                         }
                         if (i < state.shopCategories.lastIndex) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
@@ -285,7 +285,7 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            TextButton(onClick = { onRemoveShopRule(r.merchantKey) }) { Text(tr("Remove")) }
+                            TextButton(onClick = { onRemoveShopRule(r.merchantKey) }) { Text("Remove") }
                         }
                         if (i < state.shopRules.lastIndex) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
@@ -304,13 +304,13 @@ fun SettingsScreen(
                     IconTile(Icons.Rounded.DarkMode, aagaaru.gold)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(tr("Appearance"))
+                        Text("Appearance")
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("system" to "Like phone", "light" to "Light", "dark" to "Dark").forEach { (key, label) ->
                                 FilterChip(selected = state.theme == key, onClick = { onTheme(key) }, label = { Text(label) })
                             }
                         }
-                        Text(tr("Colour theme"))
+                        Text("Colour theme")
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             AppPalette.entries.forEach { p ->
                                 FilterChip(
@@ -321,7 +321,7 @@ fun SettingsScreen(
                                 )
                             }
                         }
-                        Text(tr("Tamil decoration"))
+                        Text("Tamil decoration")
                         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { // R15: wraps instead of squashing
                             listOf(DECORATION_SUBTLE to "Subtle", DECORATION_MINIMAL to "Minimal").forEach { (key, label) ->
                                 FilterChip(selected = state.decoration == key, onClick = { onDecoration(key) }, label = { Text(label) })
@@ -349,7 +349,7 @@ fun SettingsScreen(
                         IconTile(Icons.Rounded.CloudSync, aagaaru.gold)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(tr("Shared folder"))
+                            Text("Shared folder")
                             Text(
                                 state.folderName ?: "Not chosen",
                                 style = MaterialTheme.typography.bodySmall,
@@ -380,11 +380,11 @@ fun SettingsScreen(
                     }
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { // R15: wraps instead of squashing
                         if (state.folderName == null) {
-                            Button(onClick = onPickFolder) { Text(tr("Choose folder")) }
+                            Button(onClick = onPickFolder) { Text("Choose folder") }
                         } else {
                             OutlinedButton(onClick = onShareNow, enabled = !state.sharing) { Text(if (state.sharing) "Sharing…" else "Share now") }
-                            TextButton(onClick = onPickFolder) { Text(tr("Change")) }
-                            TextButton(onClick = onStopSharing) { Text(tr("Stop")) }
+                            TextButton(onClick = onPickFolder) { Text("Change") }
+                            TextButton(onClick = onStopSharing) { Text("Stop") }
                         }
                     }
                     // P6 (1.2.0): the AI sorts categories, shop names and possible doubles through the same two files.
@@ -483,7 +483,7 @@ private fun DeleteAllDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
     var typed by remember { mutableStateOf("") }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(tr("Delete all your data?")) },
+        title = { Text("Delete all your data?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -502,6 +502,6 @@ private fun DeleteAllDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
                 Text("Delete everything", color = aagaaru.outflow)
             }
         },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

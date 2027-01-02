@@ -890,18 +890,6 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val bills = if (h.billsDueSoon > 0) "${h.billsDueSoon} bill" + (if (h.billsDueSoon > 1) "s" else "") + " due soon" else ""
                 runCatching { com.inbakumar.finance.app.widget.SpendWidget.save(app, h.monthSpendPaise, line, bills) }
-                // 1.4.0: the Today widget.
-                runCatching {
-                    val safe = if (h.safePerDayPaise > 0) "${rupeesPlainWhole(h.safePerDayPaise)} safe today" else "Nothing safe to spend today"
-                    val asks = listOfNotNull(
-                        h.billsDueSoon.takeIf { it > 0 }?.let { "$it bill" + (if (it > 1) "s" else "") + " due" },
-                        h.pendingDuplicates.takeIf { it > 0 }?.let { "$it to review" },
-                    ).joinToString(" · ").ifBlank { "Nothing needs you" }
-                    val card = repository.cardRules()?.let { book ->
-                        com.inbakumar.finance.core.cards.CardChecks.cheatSheet(book).firstOrNull { it.first == "Any shop in person" }?.let { "In a shop: ${it.second}" }
-                    } ?: ""
-                    com.inbakumar.finance.app.widget.TodayWidget.save(app, safe, asks, card)
-                }
             }
         }
     }
@@ -1758,14 +1746,12 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         AmountDisplay.hidden = hide
         _settings.value = _settings.value.copy(hideAmounts = hide)
         com.inbakumar.finance.app.widget.SpendWidget.redraw(getApplication())
-        com.inbakumar.finance.app.widget.TodayWidget.redraw(getApplication())
     }
 
     fun setWidgetShowsAmounts(show: Boolean) {
         appSettings.widgetShowsAmounts = show
         _settings.value = _settings.value.copy(widgetShowsAmounts = show)
         com.inbakumar.finance.app.widget.SpendWidget.redraw(getApplication())
-        com.inbakumar.finance.app.widget.TodayWidget.redraw(getApplication())
     }
 
     fun setTheme(theme: String) {
@@ -1826,7 +1812,6 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         appSettings.appLockOn = on
         _settings.value = _settings.value.copy(appLockOn = on)
         com.inbakumar.finance.app.widget.SpendWidget.redraw(getApplication())
-        com.inbakumar.finance.app.widget.TodayWidget.redraw(getApplication())
     }
 
     // ---- Backup, restore, CSV ----
@@ -1947,88 +1932,8 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         _notice.value = importSummary(b)
     }
 
-    // ---- 1.4.0: card statement PDFs (C2 to C5) and what the Cards screen shows from them ----
-
-    /** A card statement that needs its password typed; [wrong] after a password that didn't open it. */
-    data class CardPasswordAsk(val uri: Uri?, val fileName: String?, val wrong: Boolean = false, val waiting: Int = 0)
-
-    private val _cardPassword = MutableStateFlow<CardPasswordAsk?>(null)
-    val cardPassword: StateFlow<CardPasswordAsk?> = _cardPassword.asStateFlow()
-    private val _lastCardStatement = MutableStateFlow<com.inbakumar.finance.app.data.FinanceRepository.SavedCardStatement?>(null)
-    val lastCardStatement: StateFlow<com.inbakumar.finance.app.data.FinanceRepository.SavedCardStatement?> = _lastCardStatement.asStateFlow()
-    private val _cardInsights = MutableStateFlow<com.inbakumar.finance.app.data.FinanceRepository.CardInsights?>(null)
-    val cardInsights: StateFlow<com.inbakumar.finance.app.data.FinanceRepository.CardInsights?> = _cardInsights.asStateFlow()
-
-    /** Card statements in the Drive folder that wait for their password (C1). */
-    fun statementsWaiting(): Int = AppSettings(getApplication()).statementsWaiting.size
-
-    fun cardStatementPicked(uri: Uri, fileName: String?, password: String? = null) {
-        viewModelScope.launch {
-            runCatching { repository.cardStatement(uri, fileName, password) }
-                .onSuccess { r ->
-                    when (r) {
-                        is com.inbakumar.finance.app.data.FinanceRepository.CardStatementFile.Added -> {
-                            _cardPassword.value = null
-                            _lastCardStatement.value = r.statement
-                            importDone(r.batch)
-                            loadCardInsights()
-                        }
-                        com.inbakumar.finance.app.data.FinanceRepository.CardStatementFile.NeedsPassword ->
-                            _cardPassword.value = CardPasswordAsk(uri, fileName, wrong = password != null)
-                        com.inbakumar.finance.app.data.FinanceRepository.CardStatementFile.NotAStatement -> {
-                            _cardPassword.value = null
-                            _notice.value = "That PDF has no statement text Aagaaru can read. A scanned statement can't be read yet."
-                        }
-                    }
-                }
-                .onFailure {
-                    if (it is CancellationException) throw it
-                    crashLog.record("Card statement not read", it)
-                    _cardPassword.value = null
-                    _notice.value = "That statement couldn't be read."
-                }
-        }
-    }
-
-    /** Opens the password box for the statements waiting in the Drive folder. */
-    fun askWaitingStatementPassword() { _cardPassword.value = CardPasswordAsk(null, null, waiting = statementsWaiting()) }
-
-    fun submitCardPassword(password: String) {
-        val ask = _cardPassword.value ?: return
-        if (ask.uri != null) { cardStatementPicked(ask.uri, ask.fileName, password); return }
-        viewModelScope.launch {
-            val read = runCatching { repository.retryWaitingStatements(password) }.getOrDefault(0)
-            if (read == 0) _cardPassword.value = ask.copy(wrong = true)
-            else { _cardPassword.value = null; _notice.value = "$read card statement${if (read == 1) "" else "s"} read from your Drive folder."; loadCardInsights() }
-        }
-    }
-
-    fun cancelCardPassword() { _cardPassword.value = null }
-
-    private val _reports14 = MutableStateFlow<com.inbakumar.finance.app.data.FinanceRepository.Reports?>(null)
-    val reports14: StateFlow<com.inbakumar.finance.app.data.FinanceRepository.Reports?> = _reports14.asStateFlow()
-
-    /** 1.4.0: this month's review, waterfall, Pareto, payment modes, buying pattern and quiet months. */
-    fun loadReports14() {
-        viewModelScope.launch {
-            _reports14.value = runCatching { repository.reports() }.onFailure { if (it is CancellationException) throw it; crashLog.record("Reports error", it) }.getOrNull()
-        }
-    }
-
-    fun loadCardInsights() {
-        viewModelScope.launch { _cardInsights.value = runCatching { repository.cardInsights() }.getOrNull() }
-    }
-
-    fun forgetStatementPasswords() { repository.forgetStatementPasswords(); _notice.value = "Statement passwords removed from this phone." }
-
     /** 1.3.0 (I1): a UPI statement (Excel or CSV) is added at once; any other table goes to the column picker. */
     fun statementPicked(uri: Uri) {
-        val app = getApplication<Application>()
-        val name = runCatching {
-            app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-        }.getOrNull()
-        val pdf = app.contentResolver.getType(uri)?.contains("pdf") == true || name?.lowercase()?.endsWith(".pdf") == true
-        if (pdf) { cardStatementPicked(uri, name); return }
         viewModelScope.launch {
             runCatching { repository.readStatementFile(uri) }
                 .onSuccess { r ->
@@ -2176,8 +2081,8 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** All transactions ([month] null) or one month, to CSV at [uri]. */
-    fun exportCsv(uri: Uri, month: YearMonth?, excel: Boolean = false) = dataWork(null) {
-        val n = repository.exportCsv(uri, month, excel)
+    fun exportCsv(uri: Uri, month: YearMonth?) = dataWork(null) {
+        val n = repository.exportCsv(uri, month)
         _notice.value = "Exported $n transactions"
     }
 
@@ -2343,10 +2248,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     fun loadWealth() {
         viewModelScope.launch {
             runCatching { repository.wealth() to repository.dashboard() }
-                .onSuccess { (w, d) ->
-                    val plans = runCatching { repository.plansView() }.onFailure { if (it is CancellationException) throw it; crashLog.record("Plans error", it) }.getOrNull()
-                    _wealth.value = WealthState(loading = false, wealth = w, dashboard = d, plans = plans)
-                }
+                .onSuccess { (w, d) -> _wealth.value = WealthState(loading = false, wealth = w, dashboard = d) }
                 .onFailure {
                     if (it is CancellationException) throw it
                     crashLog.record("Net worth error", it)
@@ -2399,10 +2301,6 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                     .onFailure { if (it is CancellationException) throw it; _notice.value = "That didn't save." }
             }
         },
-        // 1.4.0 (P17, P21): goals and the year to be free to stop working.
-        onSaveGoal = { g -> changeWealth("Saved ${g.name}") { w -> w.copy(goals = w.goals.filterNot { it.id == g.id } + g) } },
-        onRemoveGoal = { id -> changeWealth("Removed") { w -> w.copy(goals = w.goals.filterNot { it.id == id }) } },
-        onFreedomYear = { y -> changeWealth(if (y == null) "Year removed" else "Saved: free by $y") { w -> w.copy(freedom = w.freedom.copy(byYear = y)) } },
     )
 
     // ---- 1.2.0: Investments (P16, P19, P20) ----

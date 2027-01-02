@@ -20,10 +20,6 @@ data class Wealth(
     val owed: List<Owed> = emptyList(),
     /** P19 (1.2.0): the mix Don aims for; null until he sets it. */
     val targets: Targets? = null,
-    /** P17 (1.4.0): what he saves toward. */
-    val goals: List<Goal> = emptyList(),
-    /** P21, G15 (1.4.0): when he wants to be free to stop working. */
-    val freedom: FreedomPlan = FreedomPlan(),
 ) {
     companion object {
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }

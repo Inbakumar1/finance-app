@@ -48,7 +48,6 @@ class Screen13Test {
         compose.onNodeWithTag("import-screen").performScrollToNode(hasText("Spends from a statement or screenshot"))
         compose.onNodeWithTag("import-screen").performScrollToNode(hasText("To check on Review"))
         compose.onNodeWithText("To check on Review").assertExists()
-        compose.onNodeWithTag("import-screen").performScrollToNode(hasText("Already in Aagaaru"))
         compose.onNodeWithText("Already in Aagaaru").performClick()
         compose.onNodeWithTag("import-screen").performScrollToNode(hasText("Sample Tea Stall"))
         compose.onNodeWithText("Sample Tea Stall").assertExists()

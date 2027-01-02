@@ -13,8 +13,8 @@ android {
         applicationId = "com.inbakumar.finance"
         minSdk = 29
         targetSdk = 36
-        versionCode = 27
-        versionName = "1.4.0"
+        versionCode = 26
+        versionName = "1.3.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Each device test starts from a cleared app, like a fresh install.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
@@ -147,10 +147,6 @@ dependencies {
     // 1.3.0 (I3): reads screenshot text on the phone. The bundled model ships inside the app, so it needs
     // no download and no internet; the manifest removes the network permission this library asks for.
     implementation("com.google.mlkit:text-recognition:16.0.1")
-    // 1.4.0 (C2): card statement PDFs, opened with their password on the phone.
-    // Bouncy Castle is only for certificate-locked PDFs; bank statements use a password, so it stays out
-    // (and with it a TLS class the app never uses).
-    implementation("com.tom-roush:pdfbox-android:2.0.27.0") { exclude(group = "org.bouncycastle") }
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 

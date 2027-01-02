@@ -111,7 +111,7 @@ fun ReviewScreen(
                                     fontSize = 13.sp,
                                 )
                             }
-                            TextButton(onClick = { onUndo(item.pair.id) }) { Text(tr("Undo")) }
+                            TextButton(onClick = { onUndo(item.pair.id) }) { Text("Undo") }
                         }
                         if (i < state.decided.lastIndex) {
                             HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.background)

@@ -64,7 +64,7 @@ fun CategoriesScreen(
         }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
-                Button(onClick = { adding = true }) { Text(tr("New category")) }
+                Button(onClick = { adding = true }) { Text("New category") }
             }
         }
         if (state.rows.isEmpty()) {

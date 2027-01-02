@@ -91,7 +91,7 @@ fun BudgetsScreen(
                 val monthly = state.monthlyBudgetPaise
                 if (monthly != null) {
                     MonthlyBudgetBlock(monthly, state.monthSpendPaise, java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")), Modifier.padding(16.dp))
-                    TextButton(onClick = { editingMonthly = true }, modifier = Modifier.padding(start = 4.dp)) { Text(tr("Change monthly budget")) }
+                    TextButton(onClick = { editingMonthly = true }, modifier = Modifier.padding(start = 4.dp)) { Text("Change monthly budget") }
                 } else {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("One budget for the whole month", fontWeight = FontWeight.SemiBold)
@@ -101,7 +101,7 @@ fun BudgetsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 13.sp,
                         )
-                        Button(onClick = { editingMonthly = true }) { Text(tr("Set monthly budget")) }
+                        Button(onClick = { editingMonthly = true }) { Text("Set monthly budget") }
                     }
                 }
             }
@@ -122,7 +122,7 @@ fun BudgetsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Button(onClick = onSuggest, enabled = hasTransactions && !state.working) {
-                            Text(tr("Set budgets from history"))
+                            Text("Set budgets from history")
                         }
                         // Feedback when no budget could be set (for example, too little history).
                         state.message?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -161,8 +161,8 @@ fun BudgetsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.padding(horizontal = 16.dp),
                 ) {
-                    Button(onClick = { adding = true }) { Text(tr("Add a budget")) }
-                    OutlinedButton(onClick = onSuggest, enabled = !state.working) { Text(tr("Recalculate from history")) }
+                    Button(onClick = { adding = true }) { Text("Add a budget") }
+                    OutlinedButton(onClick = onSuggest, enabled = !state.working) { Text("Recalculate from history") }
                 }
             }
         }
@@ -191,7 +191,7 @@ fun BudgetsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Button(onClick = { askNotify.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
-                            Text(tr("Turn on alerts"))
+                            Text("Turn on alerts")
                         }
                     }
                 }
@@ -299,7 +299,7 @@ private fun EditBudgetDialog(
                 OutlinedTextField(
                     value = text,
                     onValueChange = { v -> text = v.filter(Char::isDigit).take(9) },
-                    label = { Text(tr("Monthly budget in rupees")) },
+                    label = { Text("Monthly budget in rupees") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
@@ -307,9 +307,9 @@ private fun EditBudgetDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { rupees?.let(onSave) }, enabled = rupees != null && rupees > 0) { Text(tr("Save")) }
+            TextButton(onClick = { rupees?.let(onSave) }, enabled = rupees != null && rupees > 0) { Text("Save") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -330,7 +330,7 @@ private fun AddBudgetDialog(categories: List<String>, onDismiss: () -> Unit, onS
                 if (picked == null) {
                     OutlinedTextField(
                         value = query, onValueChange = { query = it.take(40) },
-                        label = { Text(tr("Search categories")) }, singleLine = true,
+                        label = { Text("Search categories") }, singleLine = true,
                     )
                     LazyColumn(Modifier.heightIn(max = 280.dp)) {
                         items(shown.size) { i ->
@@ -351,17 +351,17 @@ private fun AddBudgetDialog(categories: List<String>, onDismiss: () -> Unit, onS
                     OutlinedTextField(
                         value = text,
                         onValueChange = { v -> text = v.filter(Char::isDigit).take(9) },
-                        label = { Text(tr("Monthly budget in rupees")) },
+                        label = { Text("Monthly budget in rupees") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
-                    TextButton(onClick = { picked = null }) { Text(tr("Pick another category")) }
+                    TextButton(onClick = { picked = null }) { Text("Pick another category") }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { val c = picked; if (c != null && rupees != null) onSave(c, rupees) }, enabled = picked != null && rupees != null && rupees > 0) { Text(tr("Save")) }
+            TextButton(onClick = { val c = picked; if (c != null && rupees != null) onSave(c, rupees) }, enabled = picked != null && rupees != null && rupees > 0) { Text("Save") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

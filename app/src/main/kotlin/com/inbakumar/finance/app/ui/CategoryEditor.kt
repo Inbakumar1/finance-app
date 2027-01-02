@@ -74,7 +74,7 @@ fun CategoryEditorDialog(
                     Spacer(Modifier.width(12.dp))
                     OutlinedTextField(
                         value = name, onValueChange = { name = it.take(40) }, singleLine = true,
-                        label = { Text(tr("Name")) }, modifier = Modifier.weight(1f),
+                        label = { Text("Name") }, modifier = Modifier.weight(1f),
                     )
                 }
                 if (usedBy != null) {
@@ -131,9 +131,9 @@ fun CategoryEditorDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(CategoryEdit(name.trim(), iconKey, colorIndex)) }, enabled = name.isNotBlank()) { Text(tr("Save")) }
+            TextButton(onClick = { onSave(CategoryEdit(name.trim(), iconKey, colorIndex)) }, enabled = name.isNotBlank()) { Text("Save") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
     )
 }

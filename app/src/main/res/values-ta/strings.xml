@@ -176,6 +176,4 @@
     <string name="nav_investments">முதலீடுகள்</string>
     <string name="nav_data_health">தரவு நலம்</string>
     <string name="nav_wealth">நிகர மதிப்பு</string>
-    <string name="today_widget_title">ஆகாறு இன்று</string>
-    <string name="today_widget_description">இன்று செலவு செய்யக்கூடியது, உங்கள் கவனம் தேவையானவை, பயன்படுத்த வேண்டிய கார்டு</string>
 </resources>
