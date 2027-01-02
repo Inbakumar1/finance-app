@@ -226,6 +226,11 @@ fun WealthScreen(state: WealthState, actions: WealthActions, modifier: Modifier 
                     subtitle = "${s.monthsLeft} EMIs left · interest paid ${rupeesWhole(s.interestPaidPaise)} · ends ${dayFormat.format(s.payoffDate)}",
                     onClick = { loan = l },
                 )
+                // 1.4.0: what is left to pay, from the first EMI to the last, so the way down is seen.
+                if (l.months in 2..600 && l.principalPaise > 0) {
+                    val points = (0..l.months step maxOf(1, l.months / 40)).map { LoanMath.outstandingAfter(l, it) }
+                    Sparkline(points, aagaaru.good, "${l.name}: left to pay from ${rupeesWhole(l.principalPaise)} down to nothing", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                }
             }
             // P23 (1.4.0): what prepaying saves, against the loan's rate.
             state.plans?.loans?.forEach { a ->

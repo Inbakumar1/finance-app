@@ -85,6 +85,10 @@ fun HomeScreen(
     showSetup: Boolean = false,
     onSetup: () -> Unit = {},
     onClassify: () -> Unit = {},
+    /** 1.4.0 (C4): card statement charges to raise with the bank, and where they open. */
+    cardActs: List<String> = emptyList(),
+    onCards: () -> Unit = {},
+    onLoadCards: () -> Unit = {},
     questions: List<com.inbakumar.finance.core.questions.Question> = emptyList(),
     onAnswer: (com.inbakumar.finance.core.questions.Question, String) -> Unit = { _, _ -> },
     /** Opens Expenses at a month touched on the Home chart (#88, #89). */
@@ -110,7 +114,7 @@ fun HomeScreen(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { Spacer(Modifier.height(4.dp)) }
+        item { Spacer(Modifier.height(4.dp)); androidx.compose.runtime.LaunchedEffect(Unit) { onLoadCards() } }
         // HD-01: greeting by the time of day, and the money month's dates.
         if (ownerName.isNotEmpty()) item { HomeGreeting(ownerName, state.periodLabel ?: monthTitle(state.month), zone) }
         // R26 (1.1.1): with spends in, data checks and setup join the one Needs you line under the figures.
@@ -146,6 +150,7 @@ fun HomeScreen(
                 // 1.1.1 (R13): a bank balance Aagaaru's entries don't explain is in it, so a wrong total is seen the day it happens.
                 val needs = buildList {
                     dashboard?.balanceWarning?.let { g -> add(NeedItem(balanceGapText(g), true, onDataHealth)) }
+                    cardActs.forEach { add(NeedItem(it, true, onCards)) }
                     if (waiting > 0) add(NeedItem(parts.joinToString(" · ").replaceFirstChar { it.uppercase() }, false, onQuestions, waiting))
                     state.health.forEach { h -> add(NeedItem(h.text, false, { onFixHealth(h.fixRoute) })) }
                     if (setupOpen) add(NeedItem("Finish setting up: $setupDone of $setupTotal done", false, onSetup))

@@ -962,6 +962,9 @@ private fun MainContent(
             val m = Modifier.padding(padding)
             when (route) {
                 Route.HOME -> HomeScreen(
+                    cardActs = cardInsights?.toAct?.map { it.second.title }.orEmpty(),
+                    onCards = { go(Route.BEST_CARD) },
+                    onLoadCards = vm::loadCardInsights,
                     emailFileMillis = settings.emailImport?.fileMillis?.takeIf { settings.folderName != null && it > 0 },
                     onEmailFile = { go(Route.SETTINGS) },
                     state = home,

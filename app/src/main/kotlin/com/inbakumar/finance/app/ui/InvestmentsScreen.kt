@@ -102,6 +102,18 @@ fun InvestmentsScreen(state: InvestState, actions: InvestActions, modifier: Modi
                     )
                     Text("Solid line: worth. Dashed line: put in.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                // 1.4.0: drawdown, how far the worth fell from its highest point, after a few weeks of prices.
+                if (days.size >= 20) {
+                    val dd = com.inbakumar.finance.core.insights.Drawdown.of(days.map { it.valuePaise })
+                    val worst = dd.minOrNull() ?: 0
+                    val now = dd.last()
+                    ChartHeadline(
+                        if (worst == 0) "Never below its high since " + wealthDay(days.first().epochDay)
+                        else "At worst ${-worst}% below its high; now " + (if (now == 0) "at a new high" else "${-now}% below"),
+                        Modifier.padding(top = 12.dp),
+                    )
+                    Sparkline(dd.map { it.toLong() }, aagaaru.outflow, "Fall from the high, lowest ${-worst}%")
+                }
             }
         }
 
