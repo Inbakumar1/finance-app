@@ -1961,6 +1961,10 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         val ticked: Set<Int> = emptySet(),
         val pictures: Int = 0,
         val unreadPictures: Int = 0,
+        /** 1.3.1 (I7): what the phone read in the screenshots, shown when no payment is found. */
+        val seenLines: Int = 0,
+        val seenAmounts: Int = 0,
+        val seenDates: Int = 0,
     )
 
     private val _screenshots = MutableStateFlow<ScreenshotCheck?>(null)
@@ -1972,9 +1976,16 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val found = ArrayList<com.inbakumar.finance.core.importer.Found>()
             var unread = 0
+            var seenLines = 0
+            var seenAmounts = 0
+            var seenDates = 0
             for (u in uris.take(20)) {
                 val r = runCatching { com.inbakumar.finance.app.importer.ScreenshotReader.read(getApplication<Application>(), u, repository.zone) }
-                r.onSuccess { found += it.found; if (it.found.isEmpty()) unread++ }.onFailure {
+                r.onSuccess {
+                    found += it.found
+                    if (it.found.isEmpty()) unread++
+                    seenLines += it.seen.lines; seenAmounts += it.seen.amounts; seenDates += it.seen.dates
+                }.onFailure {
                     if (it is CancellationException) throw it
                     crashLog.record("Screenshot not read", it)
                     unread++
@@ -1984,8 +1995,9 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             val once = found.distinctBy { listOf(it.date, it.time, it.amountPaise, it.moneyIn, it.name) }
             runCatching { repository.checkFound(once) }
                 .onSuccess { res ->
-                    val ticked = res.indices.filter { res[it].verdict != com.inbakumar.finance.core.importer.ImportMatch.Verdict.SURE }.toSet()
-                    _screenshots.value = ScreenshotCheck(false, res, ticked, uris.size, unread)
+                    // An amount whose rupee sign wasn't read may be off, so it waits unticked (I7).
+                    val ticked = res.indices.filter { res[it].verdict != com.inbakumar.finance.core.importer.ImportMatch.Verdict.SURE && !res[it].found.amountDoubt }.toSet()
+                    _screenshots.value = ScreenshotCheck(false, res, ticked, uris.size, unread, seenLines, seenAmounts, seenDates)
                 }
                 .onFailure {
                     if (it is CancellationException) throw it

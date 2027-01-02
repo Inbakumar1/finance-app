@@ -124,6 +124,36 @@ class ImportRoutesTest {
         assertEquals(123450L, f[1].amountPaise)
     }
 
+    @Test fun aRupeeSignTheTextReaderMisreadsStillGivesTheAmount() {
+        assertEquals(4500L to false, ScreenshotText.amountOf("F45"))
+        assertEquals(123450L to false, ScreenshotText.amountOf("Z1,234.50"))
+        assertEquals(4500L to false, ScreenshotText.amountOf("₹ 45"))
+        assertEquals(32100L to true, ScreenshotText.amountOf("2321"))
+        assertEquals(99900L to true, ScreenshotText.amountOf("999"))
+        assertEquals(1234500L to true, ScreenshotText.amountOf("12,345"))
+        assertNull(ScreenshotText.amountOf("Paid from"))
+        assertNull(ScreenshotText.amountOf("3:10"))
+    }
+
+    @Test fun aScreenshotWithSpacedHeaderAndNoReadableSignIsStillRead() {
+        val taken = LocalDateTime.of(2030, 4, 2, 8, 0)
+        val lines = listOf(
+            line("Total Spent", 450, 580), line("M A R C H  2 0 3 0", 20, 600), line("F9,999.99", 430, 620, 580),
+            line("GAMMA CHEMIST", 100, 700), line("*321", 500, 700, 580), line("14 Mar, 3:10 PM UPI", 100, 740), line("Paid from", 450, 740),
+            line("Delta Fuel Station", 100, 820), line("2999", 470, 820, 580), line("9 Mar, 8:05 AM", 100, 860),
+        )
+        val f = ScreenshotText.read(lines, 588, taken)
+        assertEquals(2, f.size)
+        assertEquals(32100L, f[0].amountPaise)
+        assertEquals(LocalDate.of(2030, 3, 14), f[0].date)
+        assertTrue(!f[0].amountDoubt)
+        assertEquals(99900L, f[1].amountPaise)
+        assertTrue(f[1].amountDoubt)
+        val seen = ScreenshotText.seen(lines, 588)
+        assertEquals(3, seen.amounts)
+        assertEquals(2, seen.dates)
+    }
+
     private fun at(d: LocalDate, h: Int, m: Int) = d.atTime(h, m).atZone(zone).toInstant().toEpochMilli()
     private val day = LocalDate.of(2030, 3, 14)
 

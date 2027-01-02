@@ -23,6 +23,11 @@ data class Found(
     /** Where it came from in its file: the row, or the order on the screenshot, for messages. */
     val line: Int = 0,
     val timeGuessed: Boolean = false,
+    /**
+     * 1.3.1 (I7): true when a screenshot's amount had no rupee sign the phone could read, so the
+     * figure may be off (the sign is sometimes read as the digit 2). Such rows wait unticked.
+     */
+    val amountDoubt: Boolean = false,
 ) {
     val exact: Boolean get() = time != null && !timeGuessed
 }

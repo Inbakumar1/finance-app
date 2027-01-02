@@ -320,7 +320,14 @@ private fun ScreenshotCheckDialog(
         title = { Text(if (s.results.isEmpty()) "No payments found" else "Check before adding") },
         text = {
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (s.results.isEmpty()) Text("Aagaaru couldn't find payments with an amount and a date in ${if (s.pictures == 1) "that screenshot" else "those screenshots"}. A payment app's history screen works best.")
+                if (s.results.isEmpty()) {
+                    Text("Aagaaru couldn't find payments with an amount and a date in ${if (s.pictures == 1) "that screenshot" else "those screenshots"}. A payment app's history screen works best.")
+                    // 1.3.1 (I7): what the phone saw, so a miss can be told apart without sharing the picture.
+                    Text(
+                        "The phone read ${s.seenLines} lines: ${s.seenAmounts} looked like amounts and ${s.seenDates} like dates.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 else Text(
                     "Read on this phone from ${s.pictures} screenshot${if (s.pictures == 1) "" else "s"}. Payments already in Aagaaru are unticked. " +
                         "Screenshots show no reference number, so check the ticked ones.",
@@ -338,7 +345,8 @@ private fun ScreenshotCheckDialog(
                                 com.inbakumar.finance.core.importer.ImportMatch.Verdict.MAYBE -> "may be a repeat; will wait on Review"
                                 com.inbakumar.finance.core.importer.ImportMatch.Verdict.NEW -> "new"
                             }
-                            Text("$whenText · $state", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val doubt = if (f.amountDoubt) " · check amount" else ""
+                            Text("$whenText · $state$doubt", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text((if (f.moneyIn) "+" else "") + rupees(f.amountPaise), style = MaterialTheme.typography.titleSmall)
                     }

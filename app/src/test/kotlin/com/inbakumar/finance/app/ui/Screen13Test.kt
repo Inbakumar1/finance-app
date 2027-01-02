@@ -55,4 +55,35 @@ class Screen13Test {
         compose.onNodeWithText("Add").performClick()
         assert(added == ("b1" to 0))
     }
+
+    @Test fun aScreenshotWithNoPaymentSaysWhatThePhoneRead() {
+        compose.setContent {
+            FinanceTheme { Surface(color = MaterialTheme.colorScheme.background) {
+                ImportScreen(
+                    ImportUi.Idle, 0, SampleData.zone, {},
+                    screenshots = FinanceViewModel.ScreenshotCheck(working = false, pictures = 1, unreadPictures = 1, seenLines = 40, seenAmounts = 0, seenDates = 12),
+                )
+            } }
+        }
+        compose.onNodeWithText("No payments found").assertExists()
+        compose.onNodeWithText("The phone read 40 lines: 0 looked like amounts and 12 like dates.").assertExists()
+    }
+
+    @Test fun anAmountWithoutARupeeSignWaitsUntickedWithCheckAmount() {
+        val f = com.inbakumar.finance.core.importer.Found(
+            java.time.LocalDate.of(2030, 3, 14), java.time.LocalTime.of(15, 10), 32100, false, "Sample Chemist",
+            ref = null, last4 = null, amountDoubt = true,
+        )
+        val r = com.inbakumar.finance.core.importer.ImportMatch.Result(f, com.inbakumar.finance.core.importer.ImportMatch.Verdict.NEW, null, "new")
+        compose.setContent {
+            FinanceTheme { Surface(color = MaterialTheme.colorScheme.background) {
+                ImportScreen(
+                    ImportUi.Idle, 0, SampleData.zone, {},
+                    screenshots = FinanceViewModel.ScreenshotCheck(working = false, results = listOf(r), ticked = emptySet(), pictures = 1),
+                )
+            } }
+        }
+        compose.onNodeWithText("Check before adding").assertExists()
+        compose.onNodeWithText("check amount", substring = true).assertExists()
+    }
 }

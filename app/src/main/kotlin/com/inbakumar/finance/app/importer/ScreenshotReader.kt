@@ -21,7 +21,7 @@ import kotlin.coroutines.resumeWithException
  * inside the app (no internet, no download), and turns it into payments with [ScreenshotText].
  */
 object ScreenshotReader {
-    data class Read(val found: List<Found>, val takenAt: LocalDateTime)
+    data class Read(val found: List<Found>, val takenAt: LocalDateTime, val seen: ScreenshotText.Seen)
 
     suspend fun read(context: Context, uri: Uri, zone: ZoneId): Read {
         val takenAt = takenAt(context, uri, zone)
@@ -40,7 +40,7 @@ object ScreenshotReader {
                 val r = l.boundingBox ?: return@mapNotNull null
                 ScreenshotText.Line(l.text, r.left, r.top, r.right, r.bottom)
             }
-            return Read(ScreenshotText.read(lines, width, takenAt), takenAt)
+            return Read(ScreenshotText.read(lines, width, takenAt), takenAt, ScreenshotText.seen(lines, width))
         } finally {
             recognizer.close()
         }
