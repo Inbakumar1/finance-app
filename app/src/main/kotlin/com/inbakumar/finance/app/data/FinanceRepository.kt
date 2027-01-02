@@ -224,7 +224,7 @@ class FinanceRepository(
             val pair = database.duplicates().get(pairId) ?: return@withTransaction
             database.duplicates().setDecision(pairId, DECISION_PENDING, null)
             // UI3 (0.17.0): a possible copy of a backup row waits out of the totals again until answered.
-            if (pair.origin == ORIGIN_SMS_IMPORT) {
+            if (pair.origin == ORIGIN_SMS_IMPORT || pair.origin == ORIGIN_IMPORT_CHECK) {
                 database.transactions().setExcluded(pair.secondId, true)
             } else if (database.duplicates().otherSameCalls(pair.secondId, pairId) == 0) {
                 database.transactions().setExcluded(pair.secondId, false)
@@ -2225,6 +2225,261 @@ class FinanceRepository(
         }
     }
 
+    // ---- 1.3.0: spends from a UPI app's statement (Excel or CSV) and from payment screenshots (I1 to I6) ----
+
+    private val importBatchesFile get() = java.io.File(context.filesDir, IMPORT_BATCHES_FILE)
+
+    /** One import: what it added (for Undo) and what it left out as already in Aagaaru (for Add anyway). */
+    data class ImportBatch(
+        val id: String,
+        val atMillis: Long,
+        val source: String,
+        val fileName: String?,
+        val addedIds: List<Long>,
+        val maybeCount: Int,
+        val skipped: List<SkippedRow>,
+        val unreadable: Int,
+        val undone: Boolean = false,
+    ) {
+        val addedCount: Int get() = addedIds.size - maybeCount
+    }
+
+    /** A row left out as a sure repeat, with enough to add it back. */
+    data class SkippedRow(
+        val atMillis: Long, val amountPaise: Long, val moneyIn: Boolean, val name: String?, val ref: String?,
+        val last4: String?, val card: Boolean, val why: String, val added: Boolean = false,
+    )
+
+    fun importBatches(): List<ImportBatch> = runCatching {
+        val arr = org.json.JSONArray(SealedText.read(importBatchesFile) ?: return emptyList())
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val ids = o.getJSONArray("added")
+            val sk = o.getJSONArray("skipped")
+            ImportBatch(
+                id = o.getString("id"), atMillis = o.getLong("at"), source = o.getString("source"),
+                fileName = o.optString("file").ifBlank { null },
+                addedIds = (0 until ids.length()).map { ids.getLong(it) },
+                maybeCount = o.optInt("maybe"), unreadable = o.optInt("unreadable"), undone = o.optBoolean("undone"),
+                skipped = (0 until sk.length()).map { j ->
+                    val r = sk.getJSONObject(j)
+                    SkippedRow(
+                        r.getLong("at"), r.getLong("amount"), r.optBoolean("in"), r.optString("name").ifBlank { null },
+                        r.optString("ref").ifBlank { null }, r.optString("last4").ifBlank { null }, r.optBoolean("card"),
+                        r.optString("why"), r.optBoolean("added"),
+                    )
+                },
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    private fun saveImportBatches(list: List<ImportBatch>) {
+        val arr = org.json.JSONArray()
+        list.takeLast(20).forEach { b ->
+            arr.put(
+                org.json.JSONObject()
+                    .put("id", b.id).put("at", b.atMillis).put("source", b.source).put("file", b.fileName ?: "")
+                    .put("added", org.json.JSONArray(b.addedIds)).put("maybe", b.maybeCount).put("unreadable", b.unreadable)
+                    .put("undone", b.undone)
+                    .put(
+                        "skipped",
+                        org.json.JSONArray(
+                            b.skipped.map { r ->
+                                org.json.JSONObject().put("at", r.atMillis).put("amount", r.amountPaise).put("in", r.moneyIn)
+                                    .put("name", r.name ?: "").put("ref", r.ref ?: "").put("last4", r.last4 ?: "")
+                                    .put("card", r.card).put("why", r.why).put("added", r.added)
+                            },
+                        ),
+                    ),
+            )
+        }
+        SealedText.write(importBatchesFile, arr.toString())
+    }
+
+    private val importOutKinds: List<String>
+        get() = TxnKind.entries.map { it.name } - MONEY_IN_KINDS.toSet() - setOf(TxnKind.BILL.name, TxnKind.OTHER.name, TxnKind.WALLET_IN.name)
+    private val importInKinds: List<String> get() = MONEY_IN_KINDS + TxnKind.WALLET_IN.name
+
+    private fun foundMillis(f: com.inbakumar.finance.core.importer.Found): Long =
+        java.time.LocalDateTime.of(f.date, f.time ?: java.time.LocalTime.NOON).atZone(zone).toInstant().toEpochMilli()
+
+    /** I4: sorts rows against what Aagaaru has, without changing anything; for the screenshot check list. */
+    suspend fun checkFound(found: List<com.inbakumar.finance.core.importer.Found>): List<com.inbakumar.finance.core.importer.ImportMatch.Result> =
+        withContext(Dispatchers.IO) {
+            if (found.isEmpty()) return@withContext emptyList()
+            val from = found.minOf { foundMillis(it) } - 2 * 86_400_000L
+            val to = found.maxOf { foundMillis(it) } + 2 * 86_400_000L
+            val db = database()
+            val saved = (db.transactions().kindsBetween(importOutKinds, from, to).map { it to false } +
+                db.transactions().kindsBetween(importInKinds, from, to).map { it to true })
+                .map { (t, moneyIn) -> com.inbakumar.finance.core.importer.ImportMatch.Saved(t.id, t.timeMillis, t.amountPaise, moneyIn, t.referenceNo, t.accountLast4, t.merchant) }
+            com.inbakumar.finance.core.importer.ImportMatch.sort(found, saved, zone)
+        }
+
+    /**
+     * I4, I5: adds what is new, asks about maybes on Review (the new row waits out of the totals until
+     * Don answers), and leaves sure repeats out, listed with Add anyway. Nothing saved is changed or
+     * deleted. [only], when given, is the rows Don ticked on the check list.
+     */
+    suspend fun addFound(
+        found: List<com.inbakumar.finance.core.importer.Found>,
+        source: String,
+        fileName: String? = null,
+        unreadable: Int = 0,
+        only: Set<Int>? = null,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): ImportBatch = withContext(Dispatchers.IO) {
+        val results = checkFound(found)
+        val db = database()
+        val history = db.transactions().merchantCategories(SPEND_KINDS).groupBy { it.merchant }.mapValues { (_, v) -> v.maxBy { it.uses }.category }
+        val guesser = com.inbakumar.finance.core.sms.CategoryGuesser(history)
+        val removed = removedEntries()
+        val added = ArrayList<Long>()
+        val skipped = ArrayList<SkippedRow>()
+        var maybe = 0
+        var left = 0
+        smsLock.withLock {
+            db.withTransaction {
+                results.forEachIndexed { i, r ->
+                    if (only != null && i !in only) return@forEachIndexed
+                    val f = r.found
+                    val at = foundMillis(f)
+                    if (r.verdict == com.inbakumar.finance.core.importer.ImportMatch.Verdict.SURE) {
+                        skipped += SkippedRow(at, f.amountPaise, f.moneyIn, f.name, f.ref, f.last4, f.card, r.why)
+                        return@forEachIndexed
+                    }
+                    // An entry Don removed stays out, as with every other way in.
+                    if (com.inbakumar.finance.core.entries.RemovedEntries.covers(removed, null, f.amountPaise, at, f.last4)) { left++; return@forEachIndexed }
+                    val id = db.transactions().insert(foundEntity(f, source, guesser))
+                    added += id
+                    if (r.verdict == com.inbakumar.finance.core.importer.ImportMatch.Verdict.MAYBE && r.savedId != null) {
+                        db.duplicates().insertAll(listOf(DuplicatePairEntity(firstId = r.savedId, secondId = id, certain = false, origin = ORIGIN_IMPORT_CHECK)))
+                        db.transactions().setExcluded(id, true)
+                        maybe++
+                    }
+                }
+                if (added.isNotEmpty()) {
+                    db.categories().fillFromTransactions()
+                    db.transactions().applyPayeeRules(SPEND_KINDS)
+                    applyAutoKinds(db)
+                    applyShopNames(db)
+                }
+            }
+        }
+        val batch = ImportBatch(
+            java.util.UUID.randomUUID().toString(), nowMillis, source, fileName, added, maybe,
+            skipped, unreadable + left,
+        )
+        saveImportBatches(importBatches() + batch)
+        val auto = com.inbakumar.finance.core.health.ChangeLog.AUTO
+        val what = if (source == ORIGIN_SCREENSHOT) "screenshot" else "statement"
+        logChange(auto, "Added from a $what", added.size - maybe, nowMillis)
+        logChange(auto, "From a $what, waiting on Review as a possible repeat", maybe, nowMillis)
+        logChange(auto, "From a $what, already in Aagaaru, not added", skipped.size, nowMillis)
+        batch
+    }
+
+    private fun foundEntity(
+        f: com.inbakumar.finance.core.importer.Found,
+        source: String,
+        guesser: com.inbakumar.finance.core.sms.CategoryGuesser,
+    ): TransactionEntity {
+        val kind = if (f.moneyIn) TxnKind.INCOME else TxnKind.EXPENSE
+        val shop = f.name?.let { com.inbakumar.finance.core.sms.SmsParser.maskForReview(it) }
+        return TransactionEntity(
+            sourceRow = f.line, timeMillis = foundMillis(f), amountPaise = f.amountPaise, currency = "INR",
+            kind = kind.name, rawType = if (source == ORIGIN_SCREENSHOT) "SCREENSHOT" else "STATEMENT",
+            bank = null, accountLast4 = f.last4, merchant = shop,
+            note = if (f.card) "Paid by card on UPI" else null,
+            category = if (kind.isSpend) guesser.guess(shop) else null,
+            referenceNo = f.ref, fromSms = false, origin = source,
+        )
+    }
+
+    /** I4: adds one row the import left out as already in Aagaaru, because Don says it is a separate payment. */
+    suspend fun addSkippedAnyway(batchId: String, index: Int, nowMillis: Long = System.currentTimeMillis()): Boolean = withContext(Dispatchers.IO) {
+        val all = importBatches()
+        val b = all.firstOrNull { it.id == batchId } ?: return@withContext false
+        val r = b.skipped.getOrNull(index)?.takeIf { !it.added } ?: return@withContext false
+        val at = Instant.ofEpochMilli(r.atMillis).atZone(zone)
+        val f = com.inbakumar.finance.core.importer.Found(at.toLocalDate(), at.toLocalTime(), r.amountPaise, r.moneyIn, r.name, r.ref, r.last4, r.card)
+        val db = database()
+        val history = db.transactions().merchantCategories(SPEND_KINDS).groupBy { it.merchant }.mapValues { (_, v) -> v.maxBy { it.uses }.category }
+        val id = db.transactions().insert(foundEntity(f, b.source, com.inbakumar.finance.core.sms.CategoryGuesser(history)))
+        saveImportBatches(all.map { if (it.id == batchId) it.copy(addedIds = it.addedIds + id, skipped = it.skipped.mapIndexed { j, s -> if (j == index) s.copy(added = true) else s }) else it })
+        logChange(com.inbakumar.finance.core.health.ChangeLog.YOU, "Added a statement row that looked like a repeat", 1, nowMillis)
+        true
+    }
+
+    /** I4: one Undo for a whole import: what it added comes out, with its Review questions. */
+    suspend fun undoImport(batchId: String): Int = withContext(Dispatchers.IO) {
+        val all = importBatches()
+        val b = all.firstOrNull { it.id == batchId && !it.undone } ?: return@withContext 0
+        val db = database()
+        var n = 0
+        db.withTransaction {
+            if (b.addedIds.isNotEmpty()) b.addedIds.chunked(500).forEach { db.duplicates().deleteFor(it) }
+            b.addedIds.forEach { n += db.transactions().deleteAny(it) }
+        }
+        saveImportBatches(all.map { if (it.id == batchId) it.copy(undone = true) else it })
+        logChange(com.inbakumar.finance.core.health.ChangeLog.YOU, "Undid a statement import", n)
+        n
+    }
+
+    /** What a picked or shared file turned out to be. */
+    sealed interface StatementFile {
+        /** A UPI app's statement: it was read and added. */
+        data class Added(val batch: ImportBatch) : StatementFile
+        /** Some other table: the column picker takes it from here. */
+        data class Table(val table: com.inbakumar.finance.core.importer.StatementCsv.Table) : StatementFile
+    }
+
+    /** I1: an Excel or CSV file: a UPI statement is added at once; any other table goes to the column picker. */
+    suspend fun readStatementFile(uri: Uri, nowMillis: Long = System.currentTimeMillis()): StatementFile = withContext(Dispatchers.IO) {
+        val name = runCatching {
+            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull()
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not open that file.")
+        statementFromBytes(bytes, name, nowMillis)
+    }
+
+    private suspend fun statementFromBytes(bytes: ByteArray, name: String?, nowMillis: Long): StatementFile {
+        val zip = bytes.size > 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()
+        val rows = if (zip) com.inbakumar.finance.core.importer.Xlsx.rows(bytes.inputStream())
+        else com.inbakumar.finance.core.importer.StatementCsv.table(String(bytes, Charsets.UTF_8)).let { t -> listOf(t.header) + t.rows }
+        val upi = com.inbakumar.finance.core.importer.UpiStatement.read(rows)
+        if (upi.layout) return StatementFile.Added(addFound(upi.found, ORIGIN_STATEMENT, name, upi.skipped, nowMillis = nowMillis))
+        // Not a UPI statement: the first row with a date-like heading is the header, as for CSV.
+        val at = rows.indexOfFirst { r -> r.any { c -> c.trim().lowercase().let { it == "date" || it.contains("txn date") || it.contains("transaction date") || it.contains("value dt") } } }.coerceAtLeast(0)
+        return StatementFile.Table(com.inbakumar.finance.core.importer.StatementCsv.Table(rows.getOrNull(at).orEmpty().map { it.trim() }, rows.drop(at + 1).filter { r -> r.any { it.isNotBlank() } }, ','))
+    }
+
+    /**
+     * I2: statements Don drops into the shared folder are read on their own, once each: Excel files,
+     * and CSV files whose name says statement.
+     */
+    private suspend fun importFolderStatements(tree: Uri, nowMillis: Long): Int {
+        val seen = settings.folderStatementsSeen
+        var added = 0
+        val files = SharedFolder.list(context, tree) { n ->
+            val l = n.lowercase()
+            l.endsWith(".xlsx") || (l.endsWith(".csv") && "statement" in l)
+        }
+        val next = seen.toMutableSet()
+        for ((name, f) in files) {
+            val key = "$name|${f.size}|${f.modifiedMillis}"
+            if (key in seen || f.size > 10L * 1024 * 1024) continue
+            next += key
+            val bytes = runCatching { context.contentResolver.openInputStream(f.uri)?.use { it.readBytes() } }.getOrNull() ?: continue
+            when (val r = runCatching { statementFromBytes(bytes, name, nowMillis) }.getOrNull()) {
+                is StatementFile.Added -> added += r.batch.addedIds.size
+                else -> Unit
+            }
+        }
+        settings.folderStatementsSeen = next.toList().takeLast(200).toSet()
+        return added
+    }
+
     // ---- 1.2.0: investments (P16, P20), owners (P19), money owed (P22), the AI bridge (P6) ----
 
     private val pricesFile get() = java.io.File(context.filesDir, PRICES_FILE)
@@ -2785,41 +3040,19 @@ class FinanceRepository(
         table
     }
 
-    /** Adds the mapped rows; ones already here (same amount, day and direction) are skipped. Returns added, skipped. */
+    /**
+     * CSV or Excel with Don's column choices. I6 (1.3.0): rows go through the same repeat check as a UPI
+     * statement (sure repeats left out with Add anyway, maybes asked, one Undo), not the old same-day skip.
+     */
     suspend fun importStatement(
         table: com.inbakumar.finance.core.importer.StatementCsv.Table,
         mapping: com.inbakumar.finance.core.importer.StatementCsv.Mapping,
-    ): Pair<Int, Int> = withContext(Dispatchers.IO) {
+    ): ImportBatch = withContext(Dispatchers.IO) {
         val (rows, unreadable) = com.inbakumar.finance.core.importer.StatementCsv.read(table, mapping)
-        val db = database()
-        var added = 0
-        var skipped = unreadable
-        val history = db.transactions().merchantCategories(SPEND_KINDS)
-            .groupBy { it.merchant }.mapValues { (_, v) -> v.maxBy { it.uses }.category }
-        val guesser = com.inbakumar.finance.core.sms.CategoryGuesser(history)
-        db.withTransaction {
-            rows.forEach { r ->
-                val kind = if (r.moneyIn) TxnKind.INCOME else TxnKind.EXPENSE
-                val at = r.date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
-                if (db.transactions().sameMoney(r.amountPaise, sameDirection(kind), at, null, null) > 0) {
-                    skipped++
-                } else {
-                    val shop = r.description.ifBlank { null }
-                    db.transactions().insert(
-                        TransactionEntity(
-                            sourceRow = 0, timeMillis = at, amountPaise = r.amountPaise, currency = "INR",
-                            kind = kind.name, rawType = "CSV", bank = null, accountLast4 = null,
-                            merchant = shop?.let { com.inbakumar.finance.core.sms.SmsParser.maskForReview(it) }, note = null,
-                            category = if (kind.isSpend) guesser.guess(shop) else null,
-                            referenceNo = null, fromSms = false, origin = ORIGIN_CSV,
-                        ),
-                    )
-                    added++
-                }
-            }
-            db.categories().fillFromTransactions()
+        val found = rows.mapIndexed { i, r ->
+            com.inbakumar.finance.core.importer.Found(r.date, null, r.amountPaise, r.moneyIn, r.description.ifBlank { null }, null, null, line = i + 2)
         }
-        added to skipped
+        addFound(found, ORIGIN_CSV, unreadable = unreadable)
     }
 
     /** The PDF report (#93) to [uri]; returns its page count. */
@@ -2861,6 +3094,7 @@ class FinanceRepository(
     suspend fun shareWithIlakya(tree: Uri, nowMillis: Long = System.currentTimeMillis()): IlakyaShareResult =
         withContext(Dispatchers.IO) {
             val result = readIlakyaEmails(tree, nowMillis)
+            runCatching { importFolderStatements(tree, nowMillis) }
             SharedFolder.write(context, tree, SUMMARY_FILE, IlakyaFiles.summaryJson(dailySummary(nowMillis), zone))
             settings.lastSharedMillis = nowMillis
             settings.ilakyaFailedMillis = 0
@@ -2869,7 +3103,9 @@ class FinanceRepository(
 
     /** Reads only the email file, without writing the summary (N21: the later morning run and app open). */
     suspend fun readEmailFile(tree: Uri, nowMillis: Long = System.currentTimeMillis()): IlakyaShareResult =
-        withContext(Dispatchers.IO) { readIlakyaEmails(tree, nowMillis) }
+        withContext(Dispatchers.IO) {
+            readIlakyaEmails(tree, nowMillis).also { runCatching { importFolderStatements(tree, nowMillis) } }
+        }
 
     private suspend fun readIlakyaEmails(tree: Uri, nowMillis: Long): IlakyaShareResult {
         val (found, text) = SharedFolder.readFound(context, tree, EMAIL_FILE) ?: return IlakyaShareResult(0, 0)
@@ -3198,6 +3434,9 @@ internal const val BALANCE_WARNING_PAISE = 1_000L * 100
 /** 1.1.1 (R5): the start of a debit card question's answer code: "DEBIT:<card>:<account or own>". */
 internal const val DEBIT_PREFIX = "DEBIT:"
 
+/** 1.3.0 (I4): the last statement and screenshot imports, for Undo and Add anyway. */
+internal const val IMPORT_BATCHES_FILE = "import-batches.json"
+
 /** 1.2.0 (P16): the newest price per fund or stock, from the morning file. */
 internal const val PRICES_FILE = "investment-prices.json"
 
@@ -3233,5 +3472,5 @@ internal val SIDE_FILES = setOf(
     "shop-names.json", SHOP_PICTURES_FILE, "taught-sms.json", "wealth.json", "balance-history.json",
     "change-log.json", "card-rules.json", "my-accounts.json", "my-cards.json", NET_WORTH_MONTHS_FILE,
     AUTO_KINDS_FILE, GOLD_RATES_FILE, NET_WORTH_DAYS_FILE, MONEY_FIXES_FILE, REMOVED_ENTRIES_FILE, BILL_HISTORY_FILE,
-    PRICES_FILE, INVEST_DAYS_FILE, ZONES_FILE, AI_LOG_FILE,
+    PRICES_FILE, INVEST_DAYS_FILE, ZONES_FILE, AI_LOG_FILE, IMPORT_BATCHES_FILE,
 )

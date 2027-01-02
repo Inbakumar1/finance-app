@@ -1923,11 +1923,119 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     private val _statement = MutableStateFlow<StatementImport?>(null)
     val statement: StateFlow<StatementImport?> = _statement.asStateFlow()
 
+    /** 1.3.0: the last statement or screenshot import, shown on Import with Undo and Add anyway. */
+    private val _lastImport = MutableStateFlow<FinanceRepository.ImportBatch?>(null)
+    val lastImport: StateFlow<FinanceRepository.ImportBatch?> = _lastImport.asStateFlow()
+
+    private fun importDone(b: FinanceRepository.ImportBatch) {
+        _lastImport.value = b
+        _notice.value = importSummary(b)
+    }
+
+    /** 1.3.0 (I1): a UPI statement (Excel or CSV) is added at once; any other table goes to the column picker. */
     fun statementPicked(uri: Uri) {
         viewModelScope.launch {
-            runCatching { repository.readStatementCsv(uri) }
-                .onSuccess { t -> _statement.value = StatementImport(t, com.inbakumar.finance.core.importer.StatementCsv.guess(t.header)) }
-                .onFailure { if (it is CancellationException) throw it; _notice.value = it.message ?: "That file couldn't be read." }
+            runCatching { repository.readStatementFile(uri) }
+                .onSuccess { r ->
+                    when (r) {
+                        is FinanceRepository.StatementFile.Added -> importDone(r.batch)
+                        is FinanceRepository.StatementFile.Table -> {
+                            val t = r.table
+                            if (t.header.size < 2 || t.rows.isEmpty()) _notice.value = "That file has no rows Aagaaru can read."
+                            else _statement.value = StatementImport(t, com.inbakumar.finance.core.importer.StatementCsv.guess(t.header))
+                        }
+                    }
+                }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Statement not read", it)
+                    _notice.value = it.message ?: "That file couldn't be read."
+                }
+        }
+    }
+
+    /** 1.3.0 (I3): screenshot payments waiting on Don's check list, each with what the repeat check said. */
+    data class ScreenshotCheck(
+        val working: Boolean = true,
+        val results: List<com.inbakumar.finance.core.importer.ImportMatch.Result> = emptyList(),
+        val ticked: Set<Int> = emptySet(),
+        val pictures: Int = 0,
+        val unreadPictures: Int = 0,
+    )
+
+    private val _screenshots = MutableStateFlow<ScreenshotCheck?>(null)
+    val screenshots: StateFlow<ScreenshotCheck?> = _screenshots.asStateFlow()
+
+    fun screenshotsPicked(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        _screenshots.value = ScreenshotCheck(working = true, pictures = uris.size)
+        viewModelScope.launch {
+            val found = ArrayList<com.inbakumar.finance.core.importer.Found>()
+            var unread = 0
+            for (u in uris.take(20)) {
+                val r = runCatching { com.inbakumar.finance.app.importer.ScreenshotReader.read(getApplication<Application>(), u, repository.zone) }
+                r.onSuccess { found += it.found; if (it.found.isEmpty()) unread++ }.onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Screenshot not read", it)
+                    unread++
+                }
+            }
+            // Two screenshots of one screen show the same payments: keep each once.
+            val once = found.distinctBy { listOf(it.date, it.time, it.amountPaise, it.moneyIn, it.name) }
+            runCatching { repository.checkFound(once) }
+                .onSuccess { res ->
+                    val ticked = res.indices.filter { res[it].verdict != com.inbakumar.finance.core.importer.ImportMatch.Verdict.SURE }.toSet()
+                    _screenshots.value = ScreenshotCheck(false, res, ticked, uris.size, unread)
+                }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    _screenshots.value = null
+                    _notice.value = "Those screenshots couldn't be checked."
+                }
+        }
+    }
+
+    fun tickScreenshotRow(index: Int, on: Boolean) {
+        val s = _screenshots.value ?: return
+        _screenshots.value = s.copy(ticked = if (on) s.ticked + index else s.ticked - index)
+    }
+
+    fun cancelScreenshots() { _screenshots.value = null }
+
+    fun addScreenshotRows() {
+        val s = _screenshots.value ?: return
+        _screenshots.value = s.copy(working = true)
+        viewModelScope.launch {
+            runCatching { repository.addFound(s.results.map { it.found }, com.inbakumar.finance.app.data.ORIGIN_SCREENSHOT, only = s.ticked) }
+                .onSuccess { b -> _screenshots.value = null; importDone(b) }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Screenshot rows not added", it)
+                    _screenshots.value = s.copy(working = false)
+                    _notice.value = "Nothing was added."
+                }
+        }
+    }
+
+    fun undoImport(batchId: String) {
+        viewModelScope.launch {
+            runCatching { repository.undoImport(batchId) }
+                .onSuccess { n ->
+                    _notice.value = if (n == 0) "Nothing to undo." else "Took out the $n entries that import added."
+                    _lastImport.value = repository.importBatches().firstOrNull { it.id == batchId }
+                }
+                .onFailure { if (it is CancellationException) throw it; _notice.value = "That didn't undo." }
+        }
+    }
+
+    fun addSkippedAnyway(batchId: String, index: Int) {
+        viewModelScope.launch {
+            runCatching { repository.addSkippedAnyway(batchId, index) }
+                .onSuccess { ok ->
+                    _notice.value = if (ok) "Added as a separate payment" else "That was already added."
+                    _lastImport.value = repository.importBatches().firstOrNull { it.id == batchId }
+                }
+                .onFailure { if (it is CancellationException) throw it; _notice.value = "That didn't save." }
         }
     }
 
@@ -1942,9 +2050,9 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         _statement.value = s.copy(working = true)
         viewModelScope.launch {
             runCatching { repository.importStatement(s.table, s.mapping) }
-                .onSuccess { (added, skipped) ->
+                .onSuccess { b ->
                     _statement.value = null
-                    _notice.value = "Added $added entries" + if (skipped > 0) ", skipped $skipped already here or unreadable" else ""
+                    importDone(b)
                 }
                 .onFailure {
                     if (it is CancellationException) throw it
@@ -2483,3 +2591,12 @@ private data class TxArgs(
     val kinds: KindFilter,
     val filters: SearchFilters,
 )
+
+/** 1.3.0: one line on what an import did, for the notice. */
+internal fun importSummary(b: FinanceRepository.ImportBatch): String = buildList {
+    add("Added ${b.addedCount}")
+    if (b.skipped.isNotEmpty()) add("${b.skipped.size} already in Aagaaru")
+    if (b.maybeCount > 0) add("${b.maybeCount} to check on Review")
+    if (b.unreadable > 0) add("${b.unreadable} not read")
+}.joinToString(", ")
+

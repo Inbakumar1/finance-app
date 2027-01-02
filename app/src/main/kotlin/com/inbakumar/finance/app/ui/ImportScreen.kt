@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.runtime.LaunchedEffect
@@ -11,6 +13,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,6 +51,15 @@ fun ImportScreen(
     onMapping: (com.inbakumar.finance.core.importer.StatementCsv.Mapping) -> Unit = {},
     onImportStatement: () -> Unit = {},
     onCancelStatement: () -> Unit = {},
+    /** 1.3.0 (I3) */
+    onPickScreenshots: () -> Unit = {},
+    lastImport: com.inbakumar.finance.app.data.FinanceRepository.ImportBatch? = null,
+    onUndoImport: (String) -> Unit = {},
+    onAddAnyway: (String, Int) -> Unit = { _, _ -> },
+    screenshots: FinanceViewModel.ScreenshotCheck? = null,
+    onTickScreenshot: (Int, Boolean) -> Unit = { _, _ -> },
+    onAddScreenshots: () -> Unit = {},
+    onCancelScreenshots: () -> Unit = {},
 ) {
     var confirmReplace by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
@@ -58,6 +71,33 @@ fun ImportScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item { LargeTitle(stringResource(R.string.nav_import)) }
+        // 1.3.0 (I1, I3): the everyday way in for payments an SMS or email missed; first, as it is used most.
+        item {
+            Group {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Spends from a statement or screenshot", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "For payments no SMS or email told Aagaaru about. A UPI app's statement (Excel or CSV) is read on its own; " +
+                            "screenshots are read on this phone and shown to you before anything is added. Payments already here " +
+                            "are left out, and ones that may be repeats wait on Review.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Button(onClick = onPickStatement, enabled = statement?.working != true) { Text("Choose statement") }
+                        androidx.compose.material3.OutlinedButton(onClick = onPickScreenshots, enabled = screenshots?.working != true) { Text("Choose screenshots") }
+                    }
+                    Text(
+                        "No work way: put the statement in your Aagaaru Drive folder, and it is read the next time Aagaaru reads that folder.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        if (statement != null) item { StatementMapper(statement, onMapping, onImportStatement, onCancelStatement) }
+        if (screenshots?.working == true && screenshots.results.isEmpty()) item {
+            Group { GroupRow("Reading ${screenshots.pictures} screenshots on this phone…", "", divider = false) }
+        }
+        lastImport?.let { b -> item { ImportResultCard(b, onUndoImport, onAddAnyway) } }
         item {
             Group {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -121,23 +161,10 @@ fun ImportScreen(
                 }
             }
         }
-        // After the backup results, so a finished import shows its figures first.
-        item {
-            Group {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Bank statement or app export (CSV)", fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Any CSV with a date, an amount and a description. You check which column is which before anything is added. " +
-                            "Entries already here are skipped.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    androidx.compose.material3.OutlinedButton(onClick = onPickStatement, enabled = statement?.working != true) {
-                        Text("Choose CSV file")
-                    }
-                }
-            }
-        }
-        if (statement != null) item { StatementMapper(statement, onMapping, onImportStatement, onCancelStatement) }
+    }
+
+    screenshots?.takeIf { !it.working || it.results.isNotEmpty() }?.let { s ->
+        ScreenshotCheckDialog(s, onTickScreenshot, onAddScreenshots, onCancelScreenshots)
     }
 
     if (confirmReplace) {
@@ -237,4 +264,91 @@ private fun ColumnPick(label: String, header: List<String>, picked: Int?, onPick
             }
         }
     }
+}
+
+private val rowDay = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH)
+private val rowTime = java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH)
+
+/** 1.3.0 (I4): what an import did, with one Undo and Add anyway for each row left out as a repeat. */
+@Composable
+private fun ImportResultCard(
+    b: com.inbakumar.finance.app.data.FinanceRepository.ImportBatch,
+    onUndo: (String) -> Unit,
+    onAddAnyway: (String, Int) -> Unit,
+) {
+    var showSkipped by remember(b.id) { mutableStateOf(false) }
+    SectionLabel(if (b.source == com.inbakumar.finance.app.data.ORIGIN_SCREENSHOT) "From your screenshots" else "From your statement")
+    Group {
+        if (b.undone) { GroupRow("You undid this import", "", divider = false); return@Group }
+        GroupRow("Added", b.addedCount.toString(), subtitle = b.fileName)
+        if (b.maybeCount > 0) GroupRow("To check on Review", b.maybeCount.toString(), subtitle = "Same amount as a spend already here; kept out of totals until you answer")
+        if (b.skipped.isNotEmpty()) GroupRow(
+            "Already in Aagaaru", b.skipped.size.toString(),
+            subtitle = if (showSkipped) "Tap Add on any that is a separate payment" else "Not added again. Tap to see them",
+            onClick = { showSkipped = !showSkipped },
+        )
+        if (showSkipped) b.skipped.forEachIndexed { i, r ->
+            val at = java.time.Instant.ofEpochMilli(r.atMillis).atZone(java.time.ZoneId.of("Asia/Kolkata"))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(r.name ?: "Payment", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text("${rowDay.format(at)} · ${rupees(r.amountPaise)} · ${r.why}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (r.added) Text("Added", style = MaterialTheme.typography.labelMedium, color = aagaaru.good)
+                else TextButton(onClick = { onAddAnyway(b.id, i) }) { Text("Add") }
+            }
+        }
+        if (b.unreadable > 0) GroupRow("Not read", b.unreadable.toString(), subtitle = "Rows without a date or amount, or entries you removed before")
+        if (b.addedIds.isNotEmpty()) GroupRow("Undo this import", "", subtitle = "Takes out everything it added", divider = false, onClick = { onUndo(b.id) })
+    }
+}
+
+/**
+ * 1.3.0 (I3): what the screenshots showed, each payment with what the repeat check found, ticked when
+ * new or doubtful. Nothing is added until Don presses Add.
+ */
+@Composable
+private fun ScreenshotCheckDialog(
+    s: FinanceViewModel.ScreenshotCheck,
+    onTick: (Int, Boolean) -> Unit,
+    onAdd: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(if (s.results.isEmpty()) "No payments found" else "Check before adding") },
+        text = {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (s.results.isEmpty()) Text("Aagaaru couldn't find payments with an amount and a date in ${if (s.pictures == 1) "that screenshot" else "those screenshots"}. A payment app's history screen works best.")
+                else Text(
+                    "Read on this phone from ${s.pictures} screenshot${if (s.pictures == 1) "" else "s"}. Payments already in Aagaaru are unticked. " +
+                        "Screenshots show no reference number, so check the ticked ones.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                s.results.forEachIndexed { i, r ->
+                    val f = r.found
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(checked = i in s.ticked, onCheckedChange = { onTick(i, it) })
+                        Column(Modifier.weight(1f)) {
+                            Text(f.name ?: "Payment", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            val whenText = rowDay.format(f.date) + (f.time?.let { " · " + (if (f.timeGuessed) "about " else "") + rowTime.format(it) } ?: "")
+                            val state = when (r.verdict) {
+                                com.inbakumar.finance.core.importer.ImportMatch.Verdict.SURE -> "already in Aagaaru"
+                                com.inbakumar.finance.core.importer.ImportMatch.Verdict.MAYBE -> "may be a repeat; will wait on Review"
+                                com.inbakumar.finance.core.importer.ImportMatch.Verdict.NEW -> "new"
+                            }
+                            Text("$whenText · $state", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text((if (f.moneyIn) "+" else "") + rupees(f.amountPaise), style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+                if (s.unreadPictures > 0) Text("${s.unreadPictures} screenshot${if (s.unreadPictures == 1) "" else "s"} had no payments Aagaaru could read.", style = MaterialTheme.typography.bodySmall, color = aagaaru.warn)
+            }
+        },
+        confirmButton = {
+            if (s.results.isNotEmpty()) Button(onClick = onAdd, enabled = !s.working && s.ticked.isNotEmpty()) { Text("Add ${s.ticked.size}") }
+            else TextButton(onClick = onCancel) { Text("OK") }
+        },
+        dismissButton = { if (s.results.isNotEmpty()) TextButton(onClick = onCancel) { Text("Cancel") } },
+    )
 }

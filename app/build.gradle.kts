@@ -13,8 +13,8 @@ android {
         applicationId = "com.inbakumar.finance"
         minSdk = 29
         targetSdk = 36
-        versionCode = 24
-        versionName = "1.2.0"
+        versionCode = 25
+        versionName = "1.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Each device test starts from a cleared app, like a fresh install.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
@@ -144,6 +144,9 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
     implementation("net.zetetic:sqlcipher-android:4.22.0@aar")
     implementation("androidx.sqlite:sqlite:2.4.0")
+    // 1.3.0 (I3): reads screenshot text on the phone. The bundled model ships inside the app, so it needs
+    // no download and no internet; the manifest removes the network permission this library asks for.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 

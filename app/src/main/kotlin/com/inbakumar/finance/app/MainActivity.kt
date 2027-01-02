@@ -167,7 +167,29 @@ class MainActivity : FragmentActivity() {
     /** A line another app shared (#86), waiting to open Add spend. */
     private val incoming = mutableStateOf<com.inbakumar.finance.core.input.QuickEntry.Draft?>(null)
 
+    /** 1.3.0: a screenshot or statement was shared to Aagaaru; Import opens to show what was read. */
+    private val openImport = mutableStateOf(false)
+
+    @Suppress("DEPRECATION")
+    private fun takeSharedFiles(intent: Intent?): Boolean {
+        val type = intent?.type ?: return false
+        if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return false
+        val uris: List<android.net.Uri> = when (intent.action) {
+            Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<android.net.Uri>(Intent.EXTRA_STREAM).orEmpty()
+            else -> listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM))
+        }
+        when {
+            type.startsWith("image/") && uris.isNotEmpty() -> vm.screenshotsPicked(uris)
+            type.contains("spreadsheetml") && uris.isNotEmpty() -> vm.statementPicked(uris.first())
+            else -> return false
+        }
+        intent.action = null
+        openImport.value = true
+        return true
+    }
+
     private fun takeShared(intent: Intent?) {
+        if (takeSharedFiles(intent)) return
         if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
         val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
         intent.action = null
@@ -241,6 +263,11 @@ class MainActivity : FragmentActivity() {
     private val pickStatement = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         lockState.onPickerClosed()
         if (uri != null) vm.statementPicked(uri)
+    }
+    /** 1.3.0 (I3): payment screenshots from the gallery; no storage permission is needed. */
+    private val pickScreenshots = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
+        lockState.onPickerClosed()
+        vm.screenshotsPicked(uris)
     }
     /** F25: another app's backup file, read for a compare-only check and never imported. */
     private val pickCompareFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -389,7 +416,23 @@ class MainActivity : FragmentActivity() {
                         beforeLeaving = { lockState.onPickerOpened(System.currentTimeMillis()) },
                         incoming = incoming.value,
                         onIncomingUsed = { incoming.value = null },
-                        onPickStatement = { launchPicker { pickStatement.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) } },
+                        onPickStatement = {
+                            launchPicker {
+                                pickStatement.launch(
+                                    arrayOf(
+                                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                        "text/csv", "text/comma-separated-values", "text/plain", "*/*",
+                                    ),
+                                )
+                            }
+                        },
+                        onPickScreenshots = {
+                            launchPicker {
+                                pickScreenshots.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            }
+                        },
+                        openImport = openImport.value,
+                        onOpenImportUsed = { openImport.value = false },
                         onPickCompareFile = { launchPicker { pickCompareFile.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) } },
                         onPdf = {
                             val name = "Aagaaru-report-" + java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")) + ".pdf"
@@ -503,6 +546,9 @@ private fun MainContent(
     beforeLeaving: () -> Unit = {},
     onPdf: () -> Unit = {},
     onPickStatement: () -> Unit = {},
+    onPickScreenshots: () -> Unit = {},
+    openImport: Boolean = false,
+    onOpenImportUsed: () -> Unit = {},
     onPickCompareFile: () -> Unit = {},
     incoming: com.inbakumar.finance.core.input.QuickEntry.Draft? = null,
     onIncomingUsed: () -> Unit = {},
@@ -546,6 +592,8 @@ private fun MainContent(
     val invest by vm.invest.collectAsStateWithLifecycle()
     val smsReadingNow by vm.smsReadingNow.collectAsStateWithLifecycle()
     val statement by vm.statement.collectAsStateWithLifecycle()
+    val lastImport by vm.lastImport.collectAsStateWithLifecycle()
+    val screenshots by vm.screenshots.collectAsStateWithLifecycle()
     val summaries by vm.summaries.collectAsStateWithLifecycle()
     val moneyIn by vm.moneyIn.collectAsStateWithLifecycle()
     val myAi by vm.myAi.collectAsStateWithLifecycle()
@@ -659,6 +707,9 @@ private fun MainContent(
         )
     }
     var prefill by remember { mutableStateOf<com.inbakumar.finance.core.input.QuickEntry.Draft?>(null) }
+    LaunchedEffect(openImport) {
+        if (openImport) { onOpenImportUsed(); go(Route.IMPORT) }
+    }
     LaunchedEffect(incoming) {
         if (incoming != null) {
             prefill = incoming
@@ -1259,6 +1310,14 @@ private fun MainContent(
                     onMapping = vm::setStatementMapping,
                     onImportStatement = vm::importStatement,
                     onCancelStatement = vm::cancelStatement,
+                    onPickScreenshots = onPickScreenshots,
+                    lastImport = lastImport,
+                    onUndoImport = vm::undoImport,
+                    onAddAnyway = vm::addSkippedAnyway,
+                    screenshots = screenshots,
+                    onTickScreenshot = vm::tickScreenshotRow,
+                    onAddScreenshots = vm::addScreenshotRows,
+                    onCancelScreenshots = vm::cancelScreenshots,
                 )
             }
         }

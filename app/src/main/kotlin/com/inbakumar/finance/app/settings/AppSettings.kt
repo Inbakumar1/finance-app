@@ -142,6 +142,11 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("net_of_refunds", false)
         set(value) { prefs.edit().putBoolean("net_of_refunds", value).apply() }
 
+    /** 1.3.0 (I2): statements in the shared folder already read, by name, size and change time. */
+    var folderStatementsSeen: Set<String>
+        get() = prefs.getStringSet("folder_statements_seen", emptySet())!!.toSet()
+        set(value) { prefs.edit().putStringSet("folder_statements_seen", value).apply() }
+
     /**
      * P6 (1.2.0): the daily summary carries questions for Don's AI, and its sure answers in the email file
      * are used, each with Undo. Off until Don turns it on, because his morning task has to answer too.

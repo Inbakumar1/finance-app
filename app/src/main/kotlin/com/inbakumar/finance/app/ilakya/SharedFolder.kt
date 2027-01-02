@@ -63,6 +63,35 @@ object SharedFolder {
         return best
     }
 
+    /** 1.3.0 (I2): every file in the folder whose name [wanted] accepts, with its name. */
+    fun list(context: Context, tree: Uri, wanted: (String) -> Boolean): List<Pair<String, Found>> {
+        val parentId = DocumentsContract.getTreeDocumentId(tree)
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
+        runCatching { context.contentResolver.refresh(children, null, null) }
+        val out = ArrayList<Pair<String, Found>>()
+        context.contentResolver.query(
+            children,
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+                DocumentsContract.Document.COLUMN_SIZE,
+            ),
+            null, null, null,
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val name = c.getString(1) ?: continue
+                if (!wanted(name)) continue
+                out += name to Found(
+                    DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)),
+                    if (c.isNull(2)) 0 else c.getLong(2),
+                    if (c.isNull(3)) -1 else c.getLong(3),
+                )
+            }
+        }
+        return out
+    }
+
     /** Replaces [fileName] in the folder with [text], creating it the first time. */
     fun write(context: Context, tree: Uri, fileName: String, text: String) {
         val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))

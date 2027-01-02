@@ -21,6 +21,13 @@ const val ORIGIN_MANUAL = "manual"
 /** Rows from a bank or app CSV export, mapped by the user (A16). */
 const val ORIGIN_CSV = "csv"
 
+/** 1.3.0: rows from a UPI app's statement (Excel or CSV), and from a payment screenshot. */
+const val ORIGIN_STATEMENT = "statement"
+const val ORIGIN_SCREENSHOT = "screenshot"
+
+/** 1.3.0: a possible repeat found by an import, waiting on Don. */
+const val ORIGIN_IMPORT_CHECK = "import-check"
+
 /** Transactions read from bank SMS on the phone. A backup import removes the ones it also holds. */
 const val ORIGIN_SMS = "sms"
 

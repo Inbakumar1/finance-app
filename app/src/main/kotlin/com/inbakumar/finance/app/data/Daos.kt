@@ -487,6 +487,10 @@ interface TransactionDao {
     )
     suspend fun spendBetweenNow(spendKinds: List<String>, fromMillis: Long, toMillis: Long): SpendTotal
 
+    /** 1.3.0 (I4): entries of these kinds in a time span, for the import's repeat check. */
+    @Query("SELECT * FROM transactions WHERE kind IN (:kinds) AND timeMillis BETWEEN :fromMillis AND :toMillis")
+    suspend fun kindsBetween(kinds: List<String>, fromMillis: Long, toMillis: Long): List<TransactionEntity>
+
     /** 1.1.1 (T5): any entry; the repository keeps a copy for Undo and so it never comes back. */
     @Query("DELETE FROM transactions WHERE id = :id")
     suspend fun deleteAny(id: Long): Int
@@ -665,6 +669,10 @@ interface DuplicateDao {
 
     @Query("DELETE FROM duplicate_pairs WHERE origin = :origin")
     suspend fun deleteByOrigin(origin: String)
+
+    /** 1.3.0: pairs that name any of these entries, when an import is undone. */
+    @Query("DELETE FROM duplicate_pairs WHERE firstId IN (:ids) OR secondId IN (:ids)")
+    suspend fun deleteFor(ids: List<Long>)
 
     @Query("SELECT secondId FROM duplicate_pairs WHERE origin = :origin AND decision = :decision")
     suspend fun secondIdsDecided(origin: String, decision: String): List<Long>
