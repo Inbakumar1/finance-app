@@ -1990,6 +1990,16 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cancelCardPassword() { _cardPassword.value = null }
 
+    private val _reports14 = MutableStateFlow<com.inbakumar.finance.app.data.FinanceRepository.Reports?>(null)
+    val reports14: StateFlow<com.inbakumar.finance.app.data.FinanceRepository.Reports?> = _reports14.asStateFlow()
+
+    /** 1.4.0: this month's review, waterfall, Pareto, payment modes, buying pattern and quiet months. */
+    fun loadReports14() {
+        viewModelScope.launch {
+            _reports14.value = runCatching { repository.reports() }.onFailure { if (it is CancellationException) throw it; crashLog.record("Reports error", it) }.getOrNull()
+        }
+    }
+
     fun loadCardInsights() {
         viewModelScope.launch { _cardInsights.value = runCatching { repository.cardInsights() }.getOrNull() }
     }
@@ -2151,8 +2161,8 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** All transactions ([month] null) or one month, to CSV at [uri]. */
-    fun exportCsv(uri: Uri, month: YearMonth?) = dataWork(null) {
-        val n = repository.exportCsv(uri, month)
+    fun exportCsv(uri: Uri, month: YearMonth?, excel: Boolean = false) = dataWork(null) {
+        val n = repository.exportCsv(uri, month, excel)
         _notice.value = "Exported $n transactions"
     }
 
@@ -2318,7 +2328,10 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     fun loadWealth() {
         viewModelScope.launch {
             runCatching { repository.wealth() to repository.dashboard() }
-                .onSuccess { (w, d) -> _wealth.value = WealthState(loading = false, wealth = w, dashboard = d) }
+                .onSuccess { (w, d) ->
+                    val plans = runCatching { repository.plansView() }.onFailure { if (it is CancellationException) throw it; crashLog.record("Plans error", it) }.getOrNull()
+                    _wealth.value = WealthState(loading = false, wealth = w, dashboard = d, plans = plans)
+                }
                 .onFailure {
                     if (it is CancellationException) throw it
                     crashLog.record("Net worth error", it)
@@ -2371,6 +2384,10 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                     .onFailure { if (it is CancellationException) throw it; _notice.value = "That didn't save." }
             }
         },
+        // 1.4.0 (P17, P21): goals and the year to be free to stop working.
+        onSaveGoal = { g -> changeWealth("Saved ${g.name}") { w -> w.copy(goals = w.goals.filterNot { it.id == g.id } + g) } },
+        onRemoveGoal = { id -> changeWealth("Removed") { w -> w.copy(goals = w.goals.filterNot { it.id == id }) } },
+        onFreedomYear = { y -> changeWealth(if (y == null) "Year removed" else "Saved: free by $y") { w -> w.copy(freedom = w.freedom.copy(byYear = y)) } },
     )
 
     // ---- 1.2.0: Investments (P16, P19, P20) ----

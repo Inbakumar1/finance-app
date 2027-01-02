@@ -44,6 +44,8 @@ data class BackupActions(
     val onConfirmRestore: () -> Unit = {},
     val onCancelRestore: () -> Unit = {},
     val onExportCsv: (allMonths: Boolean) -> Unit = {},
+    /** G7 (1.4.0): the same rows as an Excel file, amounts as numbers. */
+    val onExportExcel: (allMonths: Boolean) -> Unit = {},
 )
 
 private fun sizeText(bytes: Long): String = when {
@@ -102,9 +104,9 @@ fun BackupSection(state: SettingsState, zone: ZoneId, actions: BackupActions) {
                 IconTile(Icons.Rounded.TableChart, MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Export to CSV")
+                    Text("Export to CSV or Excel")
                     Text(
-                        "A plain file Excel, your AI or any other app can read.",
+                        "A plain file Excel, your AI or any other app can read. Excel files keep amounts as numbers, ready to add up.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -113,6 +115,10 @@ fun BackupSection(state: SettingsState, zone: ZoneId, actions: BackupActions) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { actions.onExportCsv(false) }) { Text("This month") }
                 OutlinedButton(onClick = { actions.onExportCsv(true) }) { Text("Everything") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { actions.onExportExcel(false) }) { Text("Excel, this month") }
+                OutlinedButton(onClick = { actions.onExportExcel(true) }) { Text("Excel, everything") }
             }
         }
     }

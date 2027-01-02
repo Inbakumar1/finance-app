@@ -1,6 +1,8 @@
 package com.inbakumar.finance.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
 import com.inbakumar.finance.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Column
@@ -44,9 +46,12 @@ fun ReportScreen(
     onOpen: () -> Unit,
     onMonth: (YearMonth) -> Unit,
     modifier: Modifier = Modifier,
+    /** 1.4.0: this month's review, where the money went, the few shops behind most of it, how it was paid. */
+    extra: com.inbakumar.finance.app.data.FinanceRepository.Reports? = null,
+    onLoadExtra: () -> Unit = {},
 ) {
     // Rebuilt each time the tab opens, so imports and duplicate decisions show up.
-    LaunchedEffect(Unit) { if (hasTransactions) onOpen() }
+    LaunchedEffect(Unit) { if (hasTransactions) { onOpen(); onLoadExtra() } }
 
     LazyColumn(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { LargeTitle(stringResource(R.string.nav_report)) }
@@ -74,6 +79,102 @@ fun ReportScreen(
                 }
             }
             else -> reportItems(this, report)
+        }
+        extra?.let { reports14Items(it) }
+        item { androidx.compose.foundation.layout.Spacer(Modifier.padding(16.dp)) }
+    }
+}
+
+/** 1.4.0 (G5, C9, C12, G18, G20, G1). */
+private fun androidx.compose.foundation.lazy.LazyListScope.reports14Items(r: com.inbakumar.finance.app.data.FinanceRepository.Reports) {
+    val monthName = r.month.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
+    if (r.review.isNotEmpty()) {
+        item { SectionLabel("$monthName so far: what to fix") }
+        item {
+            Group {
+                r.review.forEachIndexed { i, p -> GroupRow(p.what, "", subtitle = p.fix, divider = i < r.review.lastIndex) }
+            }
+        }
+    }
+    if (r.waterfall.size > 2 && r.waterfall.first().paise > 0) {
+        item { SectionLabel("Where $monthName's money in went") }
+        item {
+            Group {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val top = r.waterfall.first().paise.toFloat()
+                    r.waterfall.forEach { st ->
+                        val last = st === r.waterfall.last()
+                        val color = when {
+                            st === r.waterfall.first() -> aagaaru.good
+                            last && st.paise < 0 -> aagaaru.outflow
+                            last -> aagaaru.good
+                            else -> MaterialTheme.colorScheme.outline
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(st.label, Modifier.fillMaxWidth(0.34f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                            androidx.compose.foundation.layout.Box(
+                                Modifier.weight(1f).height(12.dp),
+                            ) {
+                                androidx.compose.foundation.layout.Box(
+                                    Modifier.fillMaxWidth((kotlin.math.abs(st.paise) / top).coerceIn(0.02f, 1f)).height(12.dp)
+                                        .background(color, androidx.compose.foundation.shape.RoundedCornerShape(3.dp)),
+                                )
+                            }
+                            Text((if (st.paise < 0 && !last) "−" else "") + rupeesWhole(kotlin.math.abs(st.paise)), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (r.pareto.size >= 3) {
+        item { SectionLabel("The few shops behind most of it") }
+        item {
+            Group {
+                val cut = r.pareto.indexOfFirst { it.cumulativePercent >= 80 }.let { if (it < 0) r.pareto.lastIndex else it }
+                r.pareto.take(cut + 1).take(6).forEachIndexed { i, sh ->
+                    GroupRow(sh.name, rupeesWhole(sh.paise), subtitle = "${sh.cumulativePercent}% of spending up to here", divider = i < minOf(cut, 5))
+                }
+            }
+        }
+    }
+    if (r.modes.size > 1) {
+        item { SectionLabel("How you paid") }
+        item {
+            Group {
+                Column(Modifier.padding(16.dp)) {
+                    val palette = aagaaru.categories
+                    val segs = r.modes.mapIndexed { i, (m, p) -> Segment(m.label, p, palette[i % palette.size]) }
+                    SegmentBar(segs, "How you paid: " + segs.joinToString { "${it.label} ${rupeesWhole(it.paise)}" })
+                }
+            }
+        }
+    }
+    if (r.buying.size > 1) {
+        item { SectionLabel("How groceries were bought") }
+        item {
+            Group {
+                Column(Modifier.padding(16.dp)) {
+                    val palette = aagaaru.categories
+                    val segs = r.buying.mapIndexed { i, (k, p) -> Segment(k.label, p, palette[(i + 3) % palette.size]) }
+                    SegmentBar(segs, "Groceries: " + segs.joinToString { "${it.label} ${rupeesWhole(it.paise)}" })
+                }
+            }
+        }
+    }
+    if (r.gaps.isNotEmpty()) {
+        item { SectionLabel("Months that look quiet") }
+        item {
+            Group {
+                r.gaps.take(4).forEachIndexed { i, g ->
+                    GroupRow(
+                        "Account ending ${g.accountLast4}, " + g.month.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH),
+                        "${g.entries} of about ${g.usual}",
+                        subtitle = "Far fewer bank SMS than usual; some spends may be missing. A statement import fills them in.",
+                        divider = i < minOf(3, r.gaps.lastIndex),
+                    )
+                }
+            }
         }
     }
 }

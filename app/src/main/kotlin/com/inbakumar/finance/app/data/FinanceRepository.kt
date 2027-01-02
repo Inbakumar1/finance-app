@@ -2492,6 +2492,103 @@ class FinanceRepository(
         return added
     }
 
+    // ---- 1.4.0: payment mode (G18), buying pattern (G20), quiet months (G1), Pareto (C12), waterfall (C9), month review (G5) ----
+
+    private val cardLast4Cache = java.util.concurrent.atomic.AtomicReference<Set<String>>(emptySet())
+
+    fun paymentMode(t: TransactionEntity): com.inbakumar.finance.core.insights.PaymentMode =
+        com.inbakumar.finance.core.insights.PaymentModes.of(reportRow(t))
+
+    private fun reportRow(t: TransactionEntity) = com.inbakumar.finance.core.insights.Row(
+        YearMonth.from(Instant.ofEpochMilli(t.timeMillis).atZone(zone)), t.amountPaise, t.merchant, t.category, t.note, t.rawType,
+        t.accountLast4, t.accountLast4 != null && t.accountLast4 in cardLast4Cache.get(), !t.referenceNo.isNullOrBlank(),
+    )
+
+    data class Reports(
+        val month: YearMonth,
+        val modes: List<Pair<com.inbakumar.finance.core.insights.PaymentMode, Long>>,
+        val buying: List<Pair<com.inbakumar.finance.core.insights.BuyingPattern.Kind, Long>>,
+        val gaps: List<com.inbakumar.finance.core.insights.MonthGaps.Gap>,
+        val pareto: List<com.inbakumar.finance.core.insights.Pareto.Shop>,
+        val waterfall: List<com.inbakumar.finance.core.insights.Waterfall.Step>,
+        val review: List<com.inbakumar.finance.core.insights.MonthReview.Point>,
+    )
+
+    suspend fun reports(today: java.time.LocalDate = java.time.LocalDate.now(zone)): Reports = withContext(Dispatchers.IO) {
+        val db = database()
+        cardLast4Cache.set(db.extras().cardLinksNow().mapNotNull { it.last4 }.toSet())
+        val month = YearMonth.from(today)
+        val since = month.minusMonths(7).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val all = db.transactions().since(since).filter { !it.excluded }
+        val (mFrom, mTo) = monthBounds(month, zone)
+        val thisMonth = all.filter { it.timeMillis in mFrom until mTo }
+        val spends = thisMonth.filter { it.kind in SPEND_KINDS }
+        val rows = spends.map(::reportRow)
+        val groceries = rows.filter { it.category.orEmpty().lowercase().let { c -> "grocer" in c || "kirana" in c || "vegetable" in c } }
+        val moneyIn = thisMonth.filter { it.kind == TxnKind.INCOME.name }.sumOf { it.amountPaise }
+        val byCat = spends.groupBy { categoryOrUncategorised(it.category) }.mapValues { (_, v) -> v.sumOf { it.amountPaise } }
+        val usual = all.filter { it.timeMillis < mFrom && it.kind in SPEND_KINDS }
+            .groupBy { categoryOrUncategorised(it.category) }.mapValues { (_, v) -> v.sumOf { it.amountPaise } / 6 }
+        val look = runCatching { cardInsights(today).lookBack }.getOrNull()
+        Reports(
+            month,
+            com.inbakumar.finance.core.insights.PaymentModes.split(rows),
+            com.inbakumar.finance.core.insights.BuyingPattern.split(groceries),
+            com.inbakumar.finance.core.insights.MonthGaps.find(all.filter { it.fromSms }.map(::reportRow), month),
+            com.inbakumar.finance.core.insights.Pareto.of(rows),
+            com.inbakumar.finance.core.insights.Waterfall.of(
+                moneyIn, byCat.entries.map { it.key to it.value },
+                thisMonth.filter { it.kind == TxnKind.LOAN_EMI.name }.sumOf { it.amountPaise },
+                thisMonth.filter { it.kind == TxnKind.INVESTED.name }.sumOf { it.amountPaise },
+            ),
+            com.inbakumar.finance.core.insights.MonthReview.of(
+                byCat, usual, today.dayOfMonth, month.lengthOfMonth(), look?.missedPaise,
+                look?.byPlace?.firstOrNull()?.let { "Pay ${it.label.lowercase()} with ${it.bestCard}." }, 0,
+            ),
+        )
+    }
+
+    // ---- 1.4.0: goals (P17), freedom number (P21, G15), tax-saving tally (P18), loan and insurance checks (P23, G17) ----
+
+    data class PlansView(
+        val goals: List<com.inbakumar.finance.core.wealth.Plans.GoalStatus>,
+        val freedom: com.inbakumar.finance.core.wealth.Plans.Freedom?,
+        val tax: List<com.inbakumar.finance.core.wealth.Plans.TaxLine>,
+        val loans: List<com.inbakumar.finance.core.wealth.Plans.LoanAdvice>,
+        val cover: List<com.inbakumar.finance.core.wealth.Plans.Cover>,
+        /** What a goal can be linked to: holdings and assets by id, with their names. */
+        val linkable: List<Pair<String, String>>,
+        val investedPerMonthPaise: Long,
+    )
+
+    suspend fun plansView(today: java.time.LocalDate = java.time.LocalDate.now(zone)): PlansView = withContext(Dispatchers.IO) {
+        val w = wealth()
+        val plans = com.inbakumar.finance.core.wealth.Plans
+        val prices = prices()
+        val gold = goldRates()
+        val holdingValues = w.holdings.associate { it.id to com.inbakumar.finance.core.wealth.Investments.value(it, prices) }
+        val assetValues = w.assets.associate { it.id to com.inbakumar.finance.core.wealth.GoldValue.of(it, gold) }
+        val t = database().transactions()
+        val yearAgo = today.minusYears(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val year = t.since(yearAgo).filter { !it.excluded }
+        val spent = year.filter { it.kind in SPEND_KINDS }.sumOf { it.amountPaise }
+        val income = year.filter { it.kind == TxnKind.INCOME.name }.sumOf { it.amountPaise }
+        val invested = year.filter { it.kind == TxnKind.INVESTED.name }
+        val perMonth = invested.sumOf { it.amountPaise } / 12
+        val fyStart = plans.financialYearStart(today).atStartOfDay(zone).toInstant().toEpochMilli()
+        val fy = invested.filter { it.timeMillis >= fyStart }.map { listOfNotNull(it.merchant, it.note, it.category).joinToString(" ") to it.amountPaise }
+        val investedNow = holdingValues.values.sum() + w.assets.filter { it.kind != com.inbakumar.finance.core.wealth.AssetKind.PROPERTY }.sumOf { assetValues[it.id] ?: 0 }
+        PlansView(
+            goals = w.goals.map { plans.goal(it, holdingValues + assetValues, emptyMap(), today, perMonth) },
+            freedom = if (spent > 0) plans.freedom(w.freedom, spent, investedNow, perMonth, today) else null,
+            tax = plans.taxTally(fy, w.policies, 0),
+            loans = w.loans.mapNotNull { plans.loanAdvice(it, today) },
+            cover = plans.coverCheck(w.policies, income.takeIf { it > 0 }),
+            linkable = w.holdings.map { it.id to it.name } + w.assets.map { it.id to it.name },
+            investedPerMonthPaise = perMonth,
+        )
+    }
+
     // ---- 1.4.0: credit card statements (C2 to C7), card value (G10), cheat sheet (G11), no-reward spends (G12), late or short payment (G19) ----
 
     private val statementPasswordsFile get() = java.io.File(context.filesDir, STATEMENT_PASSWORDS_FILE)
@@ -3264,11 +3361,26 @@ class FinanceRepository(
         } ?: error("Could not write that file.")
     }
 
-    suspend fun exportCsv(uri: Uri, month: YearMonth?): Int = withContext(Dispatchers.IO) {
+    suspend fun exportCsv(uri: Uri, month: YearMonth?, excel: Boolean = false): Int = withContext(Dispatchers.IO) {
         val (from, to) = if (month == null) 0L to Long.MAX_VALUE else monthBounds(month, zone)
         val rows = database().transactions().exportBetween(from, to)
         val date = java.time.format.DateTimeFormatter.ISO_LOCAL_DATE
         val time = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+        if (excel) {
+            // G7 (1.4.0): amounts as numbers and a payment mode column (G18).
+            val header = listOf("Date", "Time", "Type", "Amount", "Shop", "Category", "Account", "Card last 4", "Paid by", "Note", "Source")
+            val data = rows.map { t ->
+                val at = Instant.ofEpochMilli(t.timeMillis).atZone(zone)
+                listOf<Any?>(
+                    date.format(at), time.format(at), t.kind, java.math.BigDecimal.valueOf(t.amountPaise).movePointLeft(2),
+                    t.merchant, t.category, t.bank, t.accountLast4, paymentMode(t).label, t.note, t.origin,
+                )
+            }
+            context.contentResolver.openOutputStream(uri, "w")?.use { out ->
+                com.inbakumar.finance.core.importer.XlsxWriter.write(out, "Aagaaru", listOf(header) + data)
+            } ?: error("Could not write that file.")
+            return@withContext rows.size
+        }
         context.contentResolver.openOutputStream(uri, "w")?.bufferedWriter(Charsets.UTF_8)?.use { out ->
             com.inbakumar.finance.core.datasafety.Csv.write(
                 listOf("Date", "Time", "Type", "Amount", "Shop", "Category", "Account", "Card last 4", "Note", "Source"),
