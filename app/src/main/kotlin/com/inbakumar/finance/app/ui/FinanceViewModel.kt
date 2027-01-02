@@ -1924,10 +1924,10 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
     val statement: StateFlow<StatementImport?> = _statement.asStateFlow()
 
     /** 1.3.0: the last statement or screenshot import, shown on Import with Undo and Add anyway. */
-    private val _lastImport = MutableStateFlow<FinanceRepository.ImportBatch?>(null)
-    val lastImport: StateFlow<FinanceRepository.ImportBatch?> = _lastImport.asStateFlow()
+    private val _lastImport = MutableStateFlow<com.inbakumar.finance.app.data.FinanceRepository.ImportBatch?>(null)
+    val lastImport: StateFlow<com.inbakumar.finance.app.data.FinanceRepository.ImportBatch?> = _lastImport.asStateFlow()
 
-    private fun importDone(b: FinanceRepository.ImportBatch) {
+    private fun importDone(b: com.inbakumar.finance.app.data.FinanceRepository.ImportBatch) {
         _lastImport.value = b
         _notice.value = importSummary(b)
     }
@@ -1938,8 +1938,8 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { repository.readStatementFile(uri) }
                 .onSuccess { r ->
                     when (r) {
-                        is FinanceRepository.StatementFile.Added -> importDone(r.batch)
-                        is FinanceRepository.StatementFile.Table -> {
+                        is com.inbakumar.finance.app.data.FinanceRepository.StatementFile.Added -> importDone(r.batch)
+                        is com.inbakumar.finance.app.data.FinanceRepository.StatementFile.Table -> {
                             val t = r.table
                             if (t.header.size < 2 || t.rows.isEmpty()) _notice.value = "That file has no rows Aagaaru can read."
                             else _statement.value = StatementImport(t, com.inbakumar.finance.core.importer.StatementCsv.guess(t.header))
@@ -2593,7 +2593,7 @@ private data class TxArgs(
 )
 
 /** 1.3.0: one line on what an import did, for the notice. */
-internal fun importSummary(b: FinanceRepository.ImportBatch): String = buildList {
+internal fun importSummary(b: com.inbakumar.finance.app.data.FinanceRepository.ImportBatch): String = buildList {
     add("Added ${b.addedCount}")
     if (b.skipped.isNotEmpty()) add("${b.skipped.size} already in Aagaaru")
     if (b.maybeCount > 0) add("${b.maybeCount} to check on Review")

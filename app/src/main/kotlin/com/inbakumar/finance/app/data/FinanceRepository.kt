@@ -2352,8 +2352,9 @@ class FinanceRepository(
                     if (com.inbakumar.finance.core.entries.RemovedEntries.covers(removed, null, f.amountPaise, at, f.last4)) { left++; return@forEachIndexed }
                     val id = db.transactions().insert(foundEntity(f, source, guesser))
                     added += id
-                    if (r.verdict == com.inbakumar.finance.core.importer.ImportMatch.Verdict.MAYBE && r.savedId != null) {
-                        db.duplicates().insertAll(listOf(DuplicatePairEntity(firstId = r.savedId, secondId = id, certain = false, origin = ORIGIN_IMPORT_CHECK)))
+                    val savedId = r.savedId
+                    if (r.verdict == com.inbakumar.finance.core.importer.ImportMatch.Verdict.MAYBE && savedId != null) {
+                        db.duplicates().insertAll(listOf(DuplicatePairEntity(firstId = savedId, secondId = id, certain = false, origin = ORIGIN_IMPORT_CHECK)))
                         db.transactions().setExcluded(id, true)
                         maybe++
                     }
