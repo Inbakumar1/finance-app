@@ -328,8 +328,8 @@ fun AddTransactionScreen(
             Spacer(Modifier.height(16.dp))
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = { save(addMore = true) }, enabled = canSave, modifier = Modifier.weight(1f)) { Text("Save & add more") }
-            Button(onClick = { save(addMore = false) }, enabled = canSave, modifier = Modifier.weight(1f)) { Text("Save & close") }
+            OutlinedButton(onClick = { save(addMore = true) }, enabled = canSave, modifier = Modifier.weight(1f)) { Text(tr("Save & add more")) }
+            Button(onClick = { save(addMore = false) }, enabled = canSave, modifier = Modifier.weight(1f)) { Text(tr("Save & close")) }
         }
     }
 
@@ -369,9 +369,9 @@ fun AddTransactionScreen(
                     }
                     pickingDate = false
                     pickingTime = true
-                }) { Text("Next") }
+                }) { Text(tr("Next")) }
             },
-            dismissButton = { TextButton(onClick = { pickingDate = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { pickingDate = false }) { Text(tr("Cancel")) } },
         ) { DatePicker(state) }
     }
     if (pickingTime) {
@@ -379,13 +379,13 @@ fun AddTransactionScreen(
         val state = rememberTimePickerState(local.hour, local.minute, is24Hour = false)
         AlertDialog(
             onDismissRequest = { pickingTime = false },
-            title = { Text("Time") },
+            title = { Text(tr("Time")) },
             text = { TimePicker(state) },
             confirmButton = {
                 TextButton(onClick = {
                     atMillis = local.toLocalDate().atTime(state.hour, state.minute).atZone(zone).toInstant().toEpochMilli()
                     pickingTime = false
-                }) { Text("OK") }
+                }) { Text(tr("OK")) }
             },
             dismissButton = { TextButton(onClick = { pickingTime = false }) { Text("Keep time") } },
         )
@@ -439,7 +439,7 @@ fun CategoryPickerSheet(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it.take(40) },
-                    placeholder = { Text("Search categories") },
+                    placeholder = { Text(tr("Search categories")) },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     singleLine = true,
                     modifier = Modifier.weight(1f).padding(vertical = 8.dp),
@@ -541,8 +541,8 @@ fun AmountKeypadSheet(initial: String, onDone: (String) -> Unit, onDismiss: () -
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Cancel") }
-                Button(onClick = { onDone(text) }, enabled = total != null || text.isEmpty(), modifier = Modifier.weight(1f)) { Text("OK") }
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text(tr("Cancel")) }
+                Button(onClick = { onDone(text) }, enabled = total != null || text.isEmpty(), modifier = Modifier.weight(1f)) { Text(tr("OK")) }
             }
         }
     }

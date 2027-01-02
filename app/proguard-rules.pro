@@ -18,5 +18,6 @@
 # 1.4.0: card statement PDFs are read with PdfBox-Android. Its optional JPEG 2000 reader isn't
 # included (statements have no such pictures), and its font tables are looked up by name.
 -dontwarn com.gemalto.jp2.**
+-dontwarn org.bouncycastle.**
 -keep class com.tom_roush.pdfbox.** { *; }
 -keep class com.tom_roush.fontbox.** { *; }

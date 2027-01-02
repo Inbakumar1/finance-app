@@ -231,15 +231,15 @@ fun RegularityPicker(
         }
         Text("$category has no class yet. Set it once for all its spends:", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { onCategoryClass(Regularity.REGULAR) }) { Text("Regular") }
-            OutlinedButton(onClick = { onCategoryClass(Regularity.EXCEPTIONAL) }) { Text("Exceptional") }
+            OutlinedButton(onClick = { onCategoryClass(Regularity.REGULAR) }) { Text(tr("Regular")) }
+            OutlinedButton(onClick = { onCategoryClass(Regularity.EXCEPTIONAL) }) { Text(tr("Exceptional")) }
         }
         Text("Or just this spend:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = current == Regularity.REGULAR, onClick = { onPick(Regularity.REGULAR, wholeShop) }, label = { Text("Regular") })
-        FilterChip(selected = current == Regularity.EXCEPTIONAL, onClick = { onPick(Regularity.EXCEPTIONAL, wholeShop) }, label = { Text("Exceptional") })
-        if (current != null && current != Regularity.UNCLASSIFIED) TextButton(onClick = { onPick(null, false) }) { Text("Clear") }
+        FilterChip(selected = current == Regularity.REGULAR, onClick = { onPick(Regularity.REGULAR, wholeShop) }, label = { Text(tr("Regular")) })
+        FilterChip(selected = current == Regularity.EXCEPTIONAL, onClick = { onPick(Regularity.EXCEPTIONAL, wholeShop) }, label = { Text(tr("Exceptional")) })
+        if (current != null && current != Regularity.UNCLASSIFIED) TextButton(onClick = { onPick(null, false) }) { Text(tr("Clear")) }
     }
     if (hasShop) {
         // 1.1 (P10): turning this on after a pick applies that pick to every spend at the shop.
@@ -365,7 +365,7 @@ fun SetupScreen(
                     picking = false
                 }) { Text("Read from this day") }
             },
-            dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { picking = false }) { Text(tr("Cancel")) } },
         ) { DatePicker(state) }
     }
 }
@@ -394,7 +394,7 @@ fun CompareScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = onPickFile) { Text(if (state.fromFile) "Pick another file" else "Compare with a file") }
-                    if (state.fromFile) TextButton(onClick = onBackToImport) { Text("Back") }
+                    if (state.fromFile) TextButton(onClick = onBackToImport) { Text(tr("Back")) }
                 }
             }
         }
@@ -544,8 +544,8 @@ fun MoreScreen(items: List<MoreItem>, modifier: Modifier = Modifier, title: Stri
 @Composable
 fun PlanSwitch(showBills: Boolean, onBills: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = !showBills, onClick = { onBills(false) }, label = { Text("Budgets") })
-        FilterChip(selected = showBills, onClick = { onBills(true) }, label = { Text("Bills") })
+        FilterChip(selected = !showBills, onClick = { onBills(false) }, label = { Text(tr("Budgets")) })
+        FilterChip(selected = showBills, onClick = { onBills(true) }, label = { Text(tr("Bills")) })
     }
 }
 
@@ -595,14 +595,14 @@ fun SearchFiltersSheet(
             Box {
                 OutlinedButton(onClick = { cardOpen = true }, modifier = Modifier.fillMaxWidth()) { Text(f.last4?.let { "Card or account ••$it" } ?: "Any card or account") }
                 DropdownMenu(expanded = cardOpen, onDismissRequest = { cardOpen = false }) {
-                    DropdownMenuItem(text = { Text("Any card or account") }, onClick = { f = f.copy(last4 = null); cardOpen = false })
+                    DropdownMenuItem(text = { Text(tr("Any card or account")) }, onClick = { f = f.copy(last4 = null); cardOpen = false })
                     cards.forEach { c -> DropdownMenuItem(text = { Text("••$c") }, onClick = { f = f.copy(last4 = c); cardOpen = false }) }
                 }
             }
             Box {
                 OutlinedButton(onClick = { categoryOpen = true }, modifier = Modifier.fillMaxWidth()) { Text(f.category ?: "Any category") }
                 DropdownMenu(expanded = categoryOpen, onDismissRequest = { categoryOpen = false }) {
-                    DropdownMenuItem(text = { Text("Any category") }, onClick = { f = f.copy(category = null); categoryOpen = false })
+                    DropdownMenuItem(text = { Text(tr("Any category")) }, onClick = { f = f.copy(category = null); categoryOpen = false })
                     categories.forEach { c -> DropdownMenuItem(text = { Text(c) }, onClick = { f = f.copy(category = c); categoryOpen = false }) }
                 }
             }
@@ -617,9 +617,9 @@ fun SearchFiltersSheet(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { onApply(SearchFilters()) }) { Text("Clear all") }
+                TextButton(onClick = { onApply(SearchFilters()) }) { Text(tr("Clear all")) }
                 Spacer(Modifier.weight(1f))
-                Button(onClick = { onApply(f.copy(minRupees = minText.toLongOrNull(), maxRupees = maxText.toLongOrNull())) }) { Text("Show results") }
+                Button(onClick = { onApply(f.copy(minRupees = minText.toLongOrNull(), maxRupees = maxText.toLongOrNull())) }) { Text(tr("Show results")) }
             }
         }
     }
@@ -633,9 +633,9 @@ fun SearchFiltersSheet(
                     val d = state.selectedDateMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
                     f = if (pickFrom) f.copy(from = d) else f.copy(to = d)
                     pickFrom = false; pickTo = false
-                }) { Text("OK") }
+                }) { Text(tr("OK")) }
             },
-            dismissButton = { TextButton(onClick = { pickFrom = false; pickTo = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { pickFrom = false; pickTo = false }) { Text(tr("Cancel")) } },
         ) { DatePicker(state) }
     }
 }

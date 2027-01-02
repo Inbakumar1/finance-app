@@ -141,8 +141,8 @@ fun SmsScreen(
                                 }
                                 Text(s.maskedText.orEmpty(), style = MaterialTheme.typography.bodySmall)
                                 Row {
-                                    TextButton(onClick = { teaching = s }) { Text("Teach me") }
-                                    TextButton(onClick = { onDismiss(s.smsId) }) { Text("Dismiss") }
+                                    TextButton(onClick = { teaching = s }) { Text(tr("Teach me")) }
+                                    TextButton(onClick = { onDismiss(s.smsId) }) { Text(tr("Dismiss")) }
                                 }
                             }
                             if (i < state.notUnderstood.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -194,8 +194,8 @@ fun SmsTurnOnCard(onTurnOn: () -> Unit, onOpenSettings: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onTurnOn) { Text("Turn on") }
-                TextButton(onClick = onOpenSettings) { Text("Phone settings") }
+                Button(onClick = onTurnOn) { Text(tr("Turn on")) }
+                TextButton(onClick = onOpenSettings) { Text(tr("Phone settings")) }
             }
         }
     }
@@ -231,10 +231,10 @@ private fun TeachSmsSheet(
             Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("What is this message?", style = MaterialTheme.typography.titleSmall)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = what == "spent", onClick = { what = "spent" }, label = { Text("I spent it") })
-                FilterChip(selected = what == "in", onClick = { what = "in" }, label = { Text("Money came in") })
-                FilterChip(selected = what == "bill", onClick = { what = "bill" }, label = { Text("Bill due") })
-                FilterChip(selected = what == "not", onClick = { what = "not" }, label = { Text("Not money") })
+                FilterChip(selected = what == "spent", onClick = { what = "spent" }, label = { Text(tr("I spent it")) })
+                FilterChip(selected = what == "in", onClick = { what = "in" }, label = { Text(tr("Money came in")) })
+                FilterChip(selected = what == "bill", onClick = { what = "bill" }, label = { Text(tr("Bill due")) })
+                FilterChip(selected = what == "not", onClick = { what = "not" }, label = { Text(tr("Not money")) })
             }
             if (amounts.isNotEmpty() && kind != taught.NOT_MONEY) {
                 Text(if (kind == taught.BILL) "Which amount is the total due?" else "Which amount is the money?", style = MaterialTheme.typography.titleSmall)
@@ -251,7 +251,7 @@ private fun TeachSmsSheet(
             if (kind != taught.NOT_MONEY) OutlinedTextField(
                 value = amount,
                 onValueChange = { v -> amount = v.filter { it.isDigit() || it == '.' } },
-                label = { Text("Amount in rupees") },
+                label = { Text(tr("Amount in rupees")) },
                 singleLine = true,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth(),

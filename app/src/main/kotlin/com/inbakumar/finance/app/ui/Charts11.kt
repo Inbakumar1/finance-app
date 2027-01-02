@@ -178,7 +178,7 @@ fun TimelineStrip(marks: List<TimelineMark>, days: Int = 30, modifier: Modifier 
             }
         }
         Row(Modifier.fillMaxWidth()) {
-            Text("Today", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text(tr("Today"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             Text("$days days", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

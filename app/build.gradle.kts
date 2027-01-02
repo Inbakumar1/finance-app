@@ -148,7 +148,9 @@ dependencies {
     // no download and no internet; the manifest removes the network permission this library asks for.
     implementation("com.google.mlkit:text-recognition:16.0.1")
     // 1.4.0 (C2): card statement PDFs, opened with their password on the phone.
-    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    // Bouncy Castle is only for certificate-locked PDFs; bank statements use a password, so it stays out
+    // (and with it a TLS class the app never uses).
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0") { exclude(group = "org.bouncycastle") }
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 

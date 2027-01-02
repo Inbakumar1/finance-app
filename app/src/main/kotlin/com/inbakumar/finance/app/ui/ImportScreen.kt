@@ -91,7 +91,7 @@ fun ImportScreen(
                     Button(
                         onClick = { if (existingTransactions > 0) confirmReplace = true else pick() },
                         enabled = importUi != ImportUi.Running,
-                    ) { Text("Choose backup file") }
+                    ) { Text(tr("Choose backup file")) }
                 }
             }
         }
@@ -146,7 +146,7 @@ fun ImportScreen(
         item {
             Group {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Spends from a statement or screenshot", fontWeight = FontWeight.SemiBold)
+                    Text(tr("Spends from a statement or screenshot"), fontWeight = FontWeight.SemiBold)
                     Text(
                         "For payments no SMS or email told Aagaaru about. A UPI app's statement (Excel or CSV) or a credit card " +
                             "statement (PDF) is read on its own; " +
@@ -155,8 +155,8 @@ fun ImportScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Button(onClick = onPickStatement, enabled = statement?.working != true) { Text("Choose statement") }
-                        androidx.compose.material3.OutlinedButton(onClick = onPickScreenshots, enabled = screenshots?.working != true) { Text("Choose screenshots") }
+                        Button(onClick = onPickStatement, enabled = statement?.working != true) { Text(tr("Choose statement")) }
+                        androidx.compose.material3.OutlinedButton(onClick = onPickScreenshots, enabled = screenshots?.working != true) { Text(tr("Choose screenshots")) }
                     }
                     Text(
                         "No work way: put the statement in your Aagaaru Drive folder, and it is read the next time Aagaaru reads that folder.",
@@ -198,9 +198,9 @@ fun ImportScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { confirmReplace = false; pick() }) { Text("Replace") }
+                TextButton(onClick = { confirmReplace = false; pick() }) { Text(tr("Replace")) }
             },
-            dismissButton = { TextButton(onClick = { confirmReplace = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmReplace = false }) { Text(tr("Cancel")) } },
         )
     }
 }
@@ -263,7 +263,7 @@ private fun StatementMapper(
                 Button(onClick = onImport, enabled = m.usable && rows.isNotEmpty() && !s.working) {
                     Text(if (s.working) "Adding…" else "Add ${"%,d".format(rows.size)} entries")
                 }
-                TextButton(onClick = onCancel, enabled = !s.working) { Text("Cancel") }
+                TextButton(onClick = onCancel, enabled = !s.working) { Text(tr("Cancel")) }
             }
         }
     }
@@ -277,7 +277,7 @@ private fun ColumnPick(label: String, header: List<String>, picked: Int?, onPick
         Box {
             TextButton(onClick = { open = true }) { Text(picked?.let { i -> header.getOrNull(i)?.ifBlank { "Column ${i + 1}" } } ?: "None") }
             androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                androidx.compose.material3.DropdownMenuItem(text = { Text("None") }, onClick = { onPick(null); open = false })
+                androidx.compose.material3.DropdownMenuItem(text = { Text(tr("None")) }, onClick = { onPick(null); open = false })
                 header.forEachIndexed { i, h ->
                     androidx.compose.material3.DropdownMenuItem(text = { Text(h.ifBlank { "Column ${i + 1}" }) }, onClick = { onPick(i); open = false })
                 }
@@ -320,8 +320,8 @@ private fun ImportResultCard(
                     Text(r.name ?: "Payment", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     Text("${rowDay.format(at)} · ${rupees(r.amountPaise)} · ${r.why}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (r.added) Text("Added", style = MaterialTheme.typography.labelMedium, color = aagaaru.good)
-                else TextButton(onClick = { onAddAnyway(b.id, i) }) { Text("Add") }
+                if (r.added) Text(tr("Added"), style = MaterialTheme.typography.labelMedium, color = aagaaru.good)
+                else TextButton(onClick = { onAddAnyway(b.id, i) }) { Text(tr("Add")) }
             }
         }
         if (b.unreadable > 0) GroupRow("Not read", b.unreadable.toString(), subtitle = "Rows without a date or amount, or entries you removed before")
@@ -381,9 +381,9 @@ private fun ScreenshotCheckDialog(
         },
         confirmButton = {
             if (s.results.isNotEmpty()) Button(onClick = onAdd, enabled = !s.working && s.ticked.isNotEmpty()) { Text("Add ${s.ticked.size}") }
-            else TextButton(onClick = onCancel) { Text("OK") }
+            else TextButton(onClick = onCancel) { Text(tr("OK")) }
         },
-        dismissButton = { if (s.results.isNotEmpty()) TextButton(onClick = onCancel) { Text("Cancel") } },
+        dismissButton = { if (s.results.isNotEmpty()) TextButton(onClick = onCancel) { Text(tr("Cancel")) } },
     )
 }
 
@@ -393,7 +393,7 @@ private fun CardPasswordDialog(ask: FinanceViewModel.CardPasswordAsk, onOpen: (S
     var pw by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Statement password") },
+        title = { Text(tr("Statement password")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -403,16 +403,16 @@ private fun CardPasswordDialog(ask: FinanceViewModel.CardPasswordAsk, onOpen: (S
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 androidx.compose.material3.OutlinedTextField(
-                    value = pw, onValueChange = { pw = it.take(40) }, singleLine = true, label = { Text("Password") },
+                    value = pw, onValueChange = { pw = it.take(40) }, singleLine = true, label = { Text(tr("Password")) },
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     isError = ask.wrong,
-                    supportingText = if (ask.wrong) { { Text("That password didn't open it.") } } else null,
+                    supportingText = if (ask.wrong) { { Text(tr("That password didn't open it.")) } } else null,
                     modifier = Modifier.fillMaxWidth().testTag("statement-password"),
                 )
             }
         },
-        confirmButton = { Button(onClick = { onOpen(pw) }, enabled = pw.isNotEmpty()) { Text("Open") } },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+        confirmButton = { Button(onClick = { onOpen(pw) }, enabled = pw.isNotEmpty()) { Text(tr("Open")) } },
+        dismissButton = { TextButton(onClick = onCancel) { Text(tr("Cancel")) } },
     )
 }
 
@@ -445,7 +445,7 @@ internal fun CardStatementCard(cs: com.inbakumar.finance.app.data.FinanceReposit
                 Text(f.title, color = color, fontWeight = FontWeight.SemiBold)
                 Text(f.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 f.wordsToBank?.let { w ->
-                    TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(w)) }) { Text("Copy message for the bank") }
+                    TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(w)) }) { Text(tr("Copy message for the bank")) }
                 }
             }
             if (i < cs.findings.lastIndex) androidx.compose.material3.HorizontalDivider()

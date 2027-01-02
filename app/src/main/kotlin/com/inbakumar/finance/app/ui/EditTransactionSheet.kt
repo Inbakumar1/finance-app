@@ -97,9 +97,9 @@ fun EditTransactionSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = onDismiss) { Text(tr("Cancel")) }
                 Text("Edit transaction", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
-                TextButton(enabled = paise != null, onClick = { paise?.let { onSave(it, merchant, atMillis, kind, renameAll && merchant.trim() != t.merchant?.trim()) } }) { Text("Save") }
+                TextButton(enabled = paise != null, onClick = { paise?.let { onSave(it, merchant, atMillis, kind, renameAll && merchant.trim() != t.merchant?.trim()) } }) { Text(tr("Save")) }
             }
             if (original != null) {
                 Text(
@@ -111,7 +111,7 @@ fun EditTransactionSheet(
             OutlinedTextField(
                 value = amount,
                 onValueChange = { v -> amount = v.filter { it.isDigit() || it == '.' }.take(11) },
-                label = { Text("Amount in rupees") },
+                label = { Text(tr("Amount in rupees")) },
                 singleLine = true,
                 isError = paise == null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -177,9 +177,9 @@ fun EditTransactionSheet(
                     }
                     pickingDate = false
                     pickingTime = true
-                }) { Text("Next") }
+                }) { Text(tr("Next")) }
             },
-            dismissButton = { TextButton(onClick = { pickingDate = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { pickingDate = false }) { Text(tr("Cancel")) } },
         ) { DatePicker(state) }
     }
     if (pickingTime) {
@@ -187,13 +187,13 @@ fun EditTransactionSheet(
         val state = rememberTimePickerState(local.hour, local.minute, is24Hour = false)
         AlertDialog(
             onDismissRequest = { pickingTime = false },
-            title = { Text("Time") },
+            title = { Text(tr("Time")) },
             text = { TimePicker(state) },
             confirmButton = {
                 TextButton(onClick = {
                     atMillis = local.toLocalDate().atTime(state.hour, state.minute).atZone(zone).toInstant().toEpochMilli()
                     pickingTime = false
-                }) { Text("OK") }
+                }) { Text(tr("OK")) }
             },
             dismissButton = { TextButton(onClick = { pickingTime = false }) { Text("Keep time") } },
         )

@@ -35,7 +35,7 @@ import java.util.Locale
 @Composable
 fun LargeTitle(text: String) {
     Text(
-        text,
+        tr(text),
         style = MaterialTheme.typography.titleLarge,
         // R21 (1.1.1): the title sits close under the top bar, not a big gap below it.
         modifier = Modifier.padding(start = 20.dp, top = 2.dp, bottom = 4.dp),
@@ -71,7 +71,7 @@ fun KolamLine(modifier: Modifier = Modifier) {
 @Composable
 fun SectionLabel(text: String) {
     Text(
-        text.uppercase(),
+        tr(text).uppercase(),
         style = MaterialTheme.typography.bodySmall,
         letterSpacing = 0.4.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -109,10 +109,10 @@ fun GroupRow(
     ) {
         Column(Modifier.weight(1f)) {
             // X8: two lines before "…", so a long label is read whole on a narrow phone.
-            Text(title, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(tr(title), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             if (subtitle != null) {
                 Text(
-                    subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                    tr(subtitle), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
                     maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }

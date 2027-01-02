@@ -890,6 +890,18 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val bills = if (h.billsDueSoon > 0) "${h.billsDueSoon} bill" + (if (h.billsDueSoon > 1) "s" else "") + " due soon" else ""
                 runCatching { com.inbakumar.finance.app.widget.SpendWidget.save(app, h.monthSpendPaise, line, bills) }
+                // 1.4.0: the Today widget.
+                runCatching {
+                    val safe = if (h.safePerDayPaise > 0) "${rupeesPlainWhole(h.safePerDayPaise)} safe today" else "Nothing safe to spend today"
+                    val asks = listOfNotNull(
+                        h.billsDueSoon.takeIf { it > 0 }?.let { "$it bill" + (if (it > 1) "s" else "") + " due" },
+                        h.pendingDuplicates.takeIf { it > 0 }?.let { "$it to review" },
+                    ).joinToString(" · ").ifBlank { "Nothing needs you" }
+                    val card = repository.cardRules()?.let { book ->
+                        com.inbakumar.finance.core.cards.CardChecks.cheatSheet(book).firstOrNull { it.first == "Any shop in person" }?.let { "In a shop: ${it.second}" }
+                    } ?: ""
+                    com.inbakumar.finance.app.widget.TodayWidget.save(app, safe, asks, card)
+                }
             }
         }
     }
@@ -1746,12 +1758,14 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         AmountDisplay.hidden = hide
         _settings.value = _settings.value.copy(hideAmounts = hide)
         com.inbakumar.finance.app.widget.SpendWidget.redraw(getApplication())
+        com.inbakumar.finance.app.widget.TodayWidget.redraw(getApplication())
     }
 
     fun setWidgetShowsAmounts(show: Boolean) {
         appSettings.widgetShowsAmounts = show
         _settings.value = _settings.value.copy(widgetShowsAmounts = show)
         com.inbakumar.finance.app.widget.SpendWidget.redraw(getApplication())
+        com.inbakumar.finance.app.widget.TodayWidget.redraw(getApplication())
     }
 
     fun setTheme(theme: String) {
@@ -1812,6 +1826,7 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         appSettings.appLockOn = on
         _settings.value = _settings.value.copy(appLockOn = on)
         com.inbakumar.finance.app.widget.SpendWidget.redraw(getApplication())
+        com.inbakumar.finance.app.widget.TodayWidget.redraw(getApplication())
     }
 
     // ---- Backup, restore, CSV ----

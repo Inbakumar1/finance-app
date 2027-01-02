@@ -286,7 +286,7 @@ fun TransactionsScreen(
             OutlinedTextField(
                 value = queryText,
                 onValueChange = onQuery,
-                placeholder = { Text("Search transactions") },
+                placeholder = { Text(tr("Search transactions")) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 trailingIcon = {
                     if (queryText.isNotEmpty()) {
@@ -523,7 +523,7 @@ fun TransactionSheet(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it.take(30) },
-                placeholder = { Text("Search categories") },
+                placeholder = { Text(tr("Search categories")) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -566,7 +566,7 @@ fun TransactionSheet(
                     }
                 }
                 TextButton(onClick = onMoreCategories, modifier = Modifier.heightIn(min = Space.minTouch)) {
-                    Text("See all categories")
+                    Text(tr("See all categories"))
                 }
             } else LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
                 items((listOf(current) + categories.filter { it != current }).distinct()) { c ->
@@ -598,7 +598,7 @@ fun TransactionSheet(
                     TextButton(onClick = onShopPicture) {
                         Text(if (onRemoveShopPicture != null) "Change shop picture" else "Add your own picture for this shop")
                     }
-                    if (onRemoveShopPicture != null) TextButton(onClick = onRemoveShopPicture) { Text("Remove") }
+                    if (onRemoveShopPicture != null) TextButton(onClick = onRemoveShopPicture) { Text(tr("Remove")) }
                 }
             }
             if (onOwnPayee != null && t.kind in SPEND_KINDS && !t.merchant.isNullOrBlank()) {
@@ -641,7 +641,7 @@ fun AddSpendSheet(
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // Cancel and Save sit at the top, as on iPhone sheets, so Save is never below the fold.
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = onDismiss) { Text(tr("Cancel")) }
                 Text(
                     "Add a spend", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -651,12 +651,12 @@ fun AddSpendSheet(
                     onClick = {
                         onSave(rupeesValue ?: 0, merchant, category, paidWith, LocalDate.now(zone).minusDays(daysAgo.toLong()))
                     },
-                ) { Text("Save") }
+                ) { Text(tr("Save")) }
             }
             OutlinedTextField(
                 value = amount,
                 onValueChange = { amount = it.filter(Char::isDigit).take(8) },
-                label = { Text("Amount in rupees") },
+                label = { Text(tr("Amount in rupees")) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),

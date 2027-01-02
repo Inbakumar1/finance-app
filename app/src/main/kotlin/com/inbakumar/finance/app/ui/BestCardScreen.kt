@@ -86,7 +86,7 @@ fun BestCardScreen(
                             amountText = v.filter(Char::isDigit).take(8)
                             amountText.toLongOrNull()?.takeIf { it > 0 }?.let(onAmount)
                         },
-                        label = { Text("Amount in rupees") },
+                        label = { Text(tr("Amount in rupees")) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
@@ -114,7 +114,7 @@ fun BestCardScreen(
                             state.error ?: "Type your card's name under My cards, or pick a card rules file. Both stay only on this phone.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        androidx.compose.material3.OutlinedButton(onClick = onPickRules) { Text("Choose card rules file") }
+                        androidx.compose.material3.OutlinedButton(onClick = onPickRules) { Text(tr("Choose card rules file")) }
                     }
                 }
             }
@@ -245,7 +245,7 @@ private fun MyCardsGroup(
             OutlinedTextField(
                 value = typed,
                 onValueChange = { typed = it.take(40); other = false },
-                label = { Text("Add a card: type its name") },
+                label = { Text(tr("Add a card: type its name")) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("card-search"),
             )
@@ -275,7 +275,7 @@ private fun MyCardsGroup(
                 OutlinedTextField(
                     value = percent,
                     onValueChange = { v -> percent = v.filter { it.isDigit() || it == '.' }.take(5) },
-                    label = { Text("% back on most spends") },
+                    label = { Text(tr("% back on most spends")) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
@@ -284,7 +284,7 @@ private fun MyCardsGroup(
                 androidx.compose.material3.Button(
                     onClick = { onAddOwn(typed, p ?: 0.0); typed = ""; percent = ""; other = false },
                     enabled = typed.isNotBlank() && p != null && p in 0.0..50.0,
-                ) { Text("Add card") }
+                ) { Text(tr("Add card")) }
             }
             Text(
                 "Listed cards use the bank's public page on the date shown in each card's details. Your variant may differ: check its terms.",
@@ -302,7 +302,7 @@ private fun MyCardRow(name: String, detail: String, onRemove: () -> Unit) {
             Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        androidx.compose.material3.TextButton(onClick = onRemove) { Text("Remove") }
+        androidx.compose.material3.TextButton(onClick = onRemove) { Text(tr("Remove")) }
     }
 }
 

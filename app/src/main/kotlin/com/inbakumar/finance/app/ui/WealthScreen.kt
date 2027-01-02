@@ -104,7 +104,7 @@ fun WealthScreen(state: WealthState, actions: WealthActions, modifier: Modifier 
             val n = d.netWorth
             Group {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Net worth", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr("Net worth"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text((if (n.totalPaise < 0) "−" else "") + rupeesWhole(kotlin.math.abs(n.totalPaise)), style = MaterialTheme.typography.headlineMedium)
                     // P3 (1.1): own against owe, then what the owning is made of, then how it moved.
                     OwnOweBars(n.bankPaise + n.assetsPaise + n.investmentsPaise + n.owedPaise, n.cardDuesPaise + n.loansPaise, Modifier.padding(top = 8.dp))
@@ -311,11 +311,11 @@ private fun EditDialog(title: String, canSave: Boolean, isNew: Boolean, onSave: 
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() } },
-        confirmButton = { TextButton(onClick = onSave, enabled = canSave) { Text("Save") } },
+        confirmButton = { TextButton(onClick = onSave, enabled = canSave) { Text(tr("Save")) } },
         dismissButton = {
             Row {
-                if (!isNew) TextButton(onClick = onRemove) { Text("Remove", color = aagaaru.outflow) }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                if (!isNew) TextButton(onClick = onRemove) { Text(tr("Remove"), color = aagaaru.outflow) }
+                TextButton(onClick = onDismiss) { Text(tr("Cancel")) }
             }
         },
     )
@@ -411,7 +411,7 @@ private fun OwedDialog(o: Owed, isNew: Boolean, onSave: (Owed) -> Unit, onArrive
             "When money in of about this amount arrives after today, Aagaaru takes it off this list on its own. A name here helps it pick the right payment.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (!isNew) TextButton(onClick = onArrived) { Text("It has arrived") }
+        if (!isNew) TextButton(onClick = onArrived) { Text(tr("It has arrived")) }
     }
 }
 

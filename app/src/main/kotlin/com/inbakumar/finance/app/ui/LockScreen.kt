@@ -34,7 +34,7 @@ fun LockScreen(lockAvailable: Boolean, message: String?, onUnlock: () -> Unit, o
             if (message != null) {
                 Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
-            Button(onClick = onUnlock) { Text("Unlock") }
+            Button(onClick = onUnlock) { Text(tr("Unlock")) }
         } else {
             Text(
                 "Your phone has no screen lock, so this app can't be locked. Set a PIN or fingerprint in " +
