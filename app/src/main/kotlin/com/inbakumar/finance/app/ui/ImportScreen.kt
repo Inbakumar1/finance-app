@@ -60,6 +60,13 @@ fun ImportScreen(
     onTickScreenshot: (Int, Boolean) -> Unit = { _, _ -> },
     onAddScreenshots: () -> Unit = {},
     onCancelScreenshots: () -> Unit = {},
+    /** 1.4.0 (C2 to C5) */
+    cardPassword: FinanceViewModel.CardPasswordAsk? = null,
+    onCardPassword: (String) -> Unit = {},
+    onCancelCardPassword: () -> Unit = {},
+    lastCardStatement: com.inbakumar.finance.app.data.FinanceRepository.SavedCardStatement? = null,
+    statementsWaiting: Int = 0,
+    onTypeWaitingPassword: () -> Unit = {},
 ) {
     var confirmReplace by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
@@ -141,7 +148,8 @@ fun ImportScreen(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Spends from a statement or screenshot", fontWeight = FontWeight.SemiBold)
                     Text(
-                        "For payments no SMS or email told Aagaaru about. A UPI app's statement (Excel or CSV) is read on its own; " +
+                        "For payments no SMS or email told Aagaaru about. A UPI app's statement (Excel or CSV) or a credit card " +
+                            "statement (PDF) is read on its own; " +
                             "screenshots are read on this phone and shown to you before anything is added. Payments already here " +
                             "are left out, and ones that may be repeats wait on Review.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -161,8 +169,19 @@ fun ImportScreen(
         if (screenshots?.working == true && screenshots.results.isEmpty()) item {
             Group { GroupRow("Reading ${screenshots.pictures} screenshots on this phone…", "", divider = false) }
         }
+        if (statementsWaiting > 0) item {
+            Group {
+                GroupRow(
+                    "$statementsWaiting card statement${if (statementsWaiting == 1) "" else "s"} in your Drive folder need a password",
+                    "", subtitle = "Type it once; Aagaaru keeps it locked on this phone only", divider = false, onClick = onTypeWaitingPassword,
+                )
+            }
+        }
         lastImport?.let { b -> item { ImportResultCard(b, onUndoImport, onAddAnyway) } }
+        lastCardStatement?.takeIf { it.batchId == lastImport?.id }?.let { cs -> item { CardStatementCard(cs) } }
     }
+
+    cardPassword?.let { ask -> CardPasswordDialog(ask, onCardPassword, onCancelCardPassword) }
 
     screenshots?.takeIf { !it.working || it.results.isNotEmpty() }?.let { s ->
         ScreenshotCheckDialog(s, onTickScreenshot, onAddScreenshots, onCancelScreenshots)
@@ -278,7 +297,13 @@ private fun ImportResultCard(
     onAddAnyway: (String, Int) -> Unit,
 ) {
     var showSkipped by remember(b.id) { mutableStateOf(false) }
-    SectionLabel(if (b.source == com.inbakumar.finance.app.data.ORIGIN_SCREENSHOT) "From your screenshots" else "From your statement")
+    SectionLabel(
+        when (b.source) {
+            com.inbakumar.finance.app.data.ORIGIN_SCREENSHOT -> "From your screenshots"
+            com.inbakumar.finance.app.data.ORIGIN_CARD_STATEMENT -> "From your card statement"
+            else -> "From your statement"
+        },
+    )
     Group {
         if (b.undone) { GroupRow("You undid this import", "", divider = false); return@Group }
         GroupRow("Added", b.addedCount.toString(), subtitle = b.fileName)
@@ -360,4 +385,70 @@ private fun ScreenshotCheckDialog(
         },
         dismissButton = { if (s.results.isNotEmpty()) TextButton(onClick = onCancel) { Text("Cancel") } },
     )
+}
+
+/** 1.4.0 (C2): the statement's password, kept locked on this phone and never shown again. */
+@Composable
+private fun CardPasswordDialog(ask: FinanceViewModel.CardPasswordAsk, onOpen: (String) -> Unit, onCancel: () -> Unit) {
+    var pw by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Statement password") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    (if (ask.waiting > 0) "For the card statements in your Drive folder. " else "") +
+                        "Banks lock statements with a password, often part of your name and date of birth; the bank's email says which. " +
+                        "Aagaaru keeps it locked on this phone only, not in backups, and tries it first next time.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = pw, onValueChange = { pw = it.take(40) }, singleLine = true, label = { Text("Password") },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    isError = ask.wrong,
+                    supportingText = if (ask.wrong) { { Text("That password didn't open it.") } } else null,
+                    modifier = Modifier.fillMaxWidth().testTag("statement-password"),
+                )
+            }
+        },
+        confirmButton = { Button(onClick = { onOpen(pw) }, enabled = pw.isNotEmpty()) { Text("Open") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+    )
+}
+
+/** 1.4.0 (C4, C5, C6): what the card statement showed and what looks wrong on it. */
+@Composable
+internal fun CardStatementCard(cs: com.inbakumar.finance.app.data.FinanceRepository.SavedCardStatement) {
+    val clipboard = LocalClipboardManager.current
+    SectionLabel("Card statement check")
+    Group {
+        val day = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")
+        GroupRow(
+            cs.cardName ?: (cs.last4?.let { "Card ending $it" } ?: "Card"),
+            cs.totalDuePaise?.let { rupees(it) } ?: "",
+            subtitle = listOfNotNull(cs.statementDate?.let { "Statement " + day.format(it) }, cs.dueDate?.let { "due " + day.format(it) }).joinToString(", ").ifBlank { null },
+        )
+        if (cs.chargesPaise > 0) GroupRow("Fees, interest and GST", rupees(cs.chargesPaise))
+        cs.points?.closing?.let { c ->
+            GroupRow(
+                "Points now", "%,d".format(c) + (cs.pointValuePaise?.let { " · " + rupees(it) } ?: ""),
+                subtitle = cs.points.expiring?.takeIf { it > 0 }?.let { e -> "%,d expire".format(e) + (cs.points.expiringOn?.let { " on " + day.format(it) } ?: "") },
+            )
+        }
+        if (cs.findings.isEmpty()) GroupRow("Nothing looks wrong", "", subtitle = "Charges and rewards checked", divider = false)
+        cs.findings.forEachIndexed { i, f ->
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val color = when (f.level) {
+                    com.inbakumar.finance.core.cards.CardChecks.Level.ACT -> aagaaru.warn
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
+                Text(f.title, color = color, fontWeight = FontWeight.SemiBold)
+                Text(f.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                f.wordsToBank?.let { w ->
+                    TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(w)) }) { Text("Copy message for the bank") }
+                }
+            }
+            if (i < cs.findings.lastIndex) androidx.compose.material3.HorizontalDivider()
+        }
+    }
 }

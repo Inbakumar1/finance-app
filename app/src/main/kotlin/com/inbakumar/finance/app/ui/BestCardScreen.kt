@@ -61,7 +61,11 @@ fun BestCardScreen(
     onAddOwnCard: (String, Double) -> Unit = { _, _ -> },
     onRemoveCard: (String) -> Unit = {},
     catalogueNames: Map<String, String> = emptyMap(),
+    /** 1.4.0: points, card value, last month's better card and the cheat sheet (C6, C7, G6, G10 to G13). */
+    insights: com.inbakumar.finance.app.data.FinanceRepository.CardInsights? = null,
+    onLoadInsights: () -> Unit = {},
 ) {
+    androidx.compose.runtime.LaunchedEffect(Unit) { onLoadInsights() }
     var amountText by rememberSaveable { mutableStateOf(state.amountRupees.toString()) }
     var linking by rememberSaveable { mutableStateOf<String?>(null) }
     LazyColumn(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("best-card"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -148,6 +152,7 @@ fun BestCardScreen(
                 modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
             )
         }
+        insights?.let { ins -> cardInsightItems(ins) }
         item { Spacer(Modifier.height(32.dp)) }
     }
     linking?.let { id ->
@@ -298,5 +303,78 @@ private fun MyCardRow(name: String, detail: String, onRemove: () -> Unit) {
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         androidx.compose.material3.TextButton(onClick = onRemove) { Text("Remove") }
+    }
+}
+
+/** 1.4.0: what the statements and the rules say about Don's cards, most urgent first. */
+private fun androidx.compose.foundation.lazy.LazyListScope.cardInsightItems(ins: com.inbakumar.finance.app.data.FinanceRepository.CardInsights) {
+    val day = java.time.format.DateTimeFormatter.ofPattern("d MMM")
+    if (ins.toAct.isNotEmpty()) {
+        item { SectionLabel("To raise with the bank") }
+        item {
+            Group {
+                ins.toAct.forEachIndexed { i, (s, f) ->
+                    GroupRow(f.title, rupees(f.amountPaise), subtitle = (s.cardName ?: "Card ending ${s.last4}") + ". Import shows the message to send.", divider = i < ins.toAct.lastIndex)
+                }
+            }
+        }
+    }
+    val withPoints = ins.points.filter { it.points?.closing != null }
+    if (withPoints.isNotEmpty()) {
+        item { SectionLabel("Points") }
+        item {
+            Group {
+                withPoints.forEachIndexed { i, s ->
+                    val p = s.points!!
+                    GroupRow(
+                        s.cardName ?: "Card ending ${s.last4}",
+                        "%,d".format(p.closing) + (s.pointValuePaise?.let { " · " + rupees(it) } ?: ""),
+                        subtitle = listOfNotNull(
+                            s.statementDate?.let { "From the statement of " + day.format(it) },
+                            p.expiring?.takeIf { it > 0 }?.let { e -> "%,d expire".format(e) + (p.expiringOn?.let { " on " + day.format(it) } ?: "") },
+                        ).joinToString(" · "),
+                        divider = i < withPoints.lastIndex,
+                    )
+                }
+            }
+        }
+    }
+    ins.lookBack?.takeIf { it.missedPaise > 0 }?.let { lb ->
+        item { SectionLabel("Last month: a better card") }
+        item {
+            Group {
+                GroupRow("Rewards you could have had", rupees(lb.missedPaise), subtitle = "Using the best of your cards for each spend")
+                lb.byPlace.take(5).forEachIndexed { i, m ->
+                    GroupRow(m.label, rupees(m.missedPaise), subtitle = "Use ${m.bestCard} · ${m.count} spend${if (m.count == 1) "" else "s"}", divider = i < minOf(4, lb.byPlace.lastIndex))
+                }
+            }
+        }
+    }
+    if (ins.values.isNotEmpty()) {
+        item { SectionLabel("Is each card worth it?") }
+        item {
+            Group {
+                ins.values.forEachIndexed { i, v ->
+                    val verdict = when (v.verdict) {
+                        com.inbakumar.finance.core.cards.CardChecks.Verdict.KEEP -> "Keep"
+                        com.inbakumar.finance.core.cards.CardChecks.Verdict.REVIEW -> "Review"
+                        com.inbakumar.finance.core.cards.CardChecks.Verdict.CLOSE -> "Close"
+                    }
+                    GroupRow(v.card.name, verdict, subtitle = v.why, divider = i < ins.values.lastIndex)
+                }
+            }
+        }
+    }
+    if (ins.cheatSheet.isNotEmpty()) {
+        item { SectionLabel("Which card where") }
+        item {
+            Group {
+                ins.cheatSheet.forEachIndexed { i, (place, card) -> GroupRow(place, "", subtitle = card, divider = i < ins.cheatSheet.lastIndex) }
+            }
+        }
+    }
+    ins.lookBack?.noCardEarns?.takeIf { it.isNotEmpty() }?.let { none ->
+        item { SectionLabel("Earns on no card") }
+        item { Group { GroupRow(none.joinToString(", "), "", subtitle = "Pay these the cheapest way; no card gives rewards on them", divider = false) } }
     }
 }

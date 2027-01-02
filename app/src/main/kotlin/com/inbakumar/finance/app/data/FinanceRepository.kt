@@ -2373,7 +2373,7 @@ class FinanceRepository(
         )
         saveImportBatches(importBatches() + batch)
         val auto = com.inbakumar.finance.core.health.ChangeLog.AUTO
-        val what = if (source == ORIGIN_SCREENSHOT) "screenshot" else "statement"
+        val what = when (source) { ORIGIN_SCREENSHOT -> "screenshot"; ORIGIN_CARD_STATEMENT -> "card statement"; else -> "statement" }
         logChange(auto, "Added from a $what", added.size - maybe, nowMillis)
         logChange(auto, "From a $what, waiting on Review as a possible repeat", maybe, nowMillis)
         logChange(auto, "From a $what, already in Aagaaru, not added", skipped.size, nowMillis)
@@ -2385,13 +2385,14 @@ class FinanceRepository(
         source: String,
         guesser: com.inbakumar.finance.core.sms.CategoryGuesser,
     ): TransactionEntity {
-        val kind = if (f.moneyIn) TxnKind.INCOME else TxnKind.EXPENSE
+        val cardStatement = source == ORIGIN_CARD_STATEMENT
+        val kind = if (f.moneyIn) (if (cardStatement) TxnKind.REFUND else TxnKind.INCOME) else TxnKind.EXPENSE
         val shop = f.name?.let { com.inbakumar.finance.core.sms.SmsParser.maskForReview(it) }
         return TransactionEntity(
             sourceRow = f.line, timeMillis = foundMillis(f), amountPaise = f.amountPaise, currency = "INR",
-            kind = kind.name, rawType = if (source == ORIGIN_SCREENSHOT) "SCREENSHOT" else "STATEMENT",
+            kind = kind.name, rawType = when (source) { ORIGIN_SCREENSHOT -> "SCREENSHOT"; ORIGIN_CARD_STATEMENT -> "CARD_STATEMENT"; else -> "STATEMENT" },
             bank = null, accountLast4 = f.last4, merchant = shop,
-            note = if (f.card) "Paid by card on UPI" else null,
+            note = when { cardStatement -> "From the card statement"; f.card -> "Paid by card on UPI"; else -> null },
             category = if (kind.isSpend) guesser.guess(shop) else null,
             referenceNo = f.ref, fromSms = false, origin = source,
         )
@@ -2464,12 +2465,22 @@ class FinanceRepository(
         var added = 0
         val files = SharedFolder.list(context, tree) { n ->
             val l = n.lowercase()
-            l.endsWith(".xlsx") || (l.endsWith(".csv") && "statement" in l)
+            l.endsWith(".xlsx") || (l.endsWith(".csv") && "statement" in l) || l.endsWith(".pdf")
         }
         val next = seen.toMutableSet()
         for ((name, f) in files) {
             val key = "$name|${f.size}|${f.modifiedMillis}"
             if (key in seen || f.size > 10L * 1024 * 1024) continue
+            if (name.lowercase().endsWith(".pdf")) {
+                // 1.4.0 (C1): a card statement the morning task saved. One that needs a password Don
+                // hasn't typed yet waits on Import, and is tried again after he types it.
+                when (val r = runCatching { cardStatement(f.uri, name, null, nowMillis) }.getOrNull()) {
+                    is CardStatementFile.Added -> { next += key; added += r.batch.addedIds.size }
+                    is CardStatementFile.NeedsPassword -> settings.statementsWaiting = (settings.statementsWaiting + name).toList().takeLast(20).toSet()
+                    else -> next += key
+                }
+                continue
+            }
             next += key
             val bytes = runCatching { context.contentResolver.openInputStream(f.uri)?.use { it.readBytes() } }.getOrNull() ?: continue
             when (val r = runCatching { statementFromBytes(bytes, name, nowMillis) }.getOrNull()) {
@@ -2479,6 +2490,189 @@ class FinanceRepository(
         }
         settings.folderStatementsSeen = next.toList().takeLast(200).toSet()
         return added
+    }
+
+    // ---- 1.4.0: credit card statements (C2 to C7), card value (G10), cheat sheet (G11), no-reward spends (G12), late or short payment (G19) ----
+
+    private val statementPasswordsFile get() = java.io.File(context.filesDir, STATEMENT_PASSWORDS_FILE)
+    private val cardStatementsFile get() = java.io.File(context.filesDir, CARD_STATEMENTS_FILE)
+
+    /** C2: the statement passwords Don typed, sealed with this phone's key. Never in a backup, Drive or a file he shares. */
+    private fun statementPasswords(): List<String> = runCatching {
+        val arr = org.json.JSONArray(SealedText.read(statementPasswordsFile) ?: return emptyList())
+        List(arr.length()) { arr.getString(it) }
+    }.getOrDefault(emptyList())
+
+    private fun keepStatementPassword(pw: String) {
+        val list = (listOf(pw) + statementPasswords().filter { it != pw }).take(20)
+        SealedText.write(statementPasswordsFile, org.json.JSONArray(list).toString())
+    }
+
+    /** Forgets every statement password kept on this phone. */
+    fun forgetStatementPasswords() { statementPasswordsFile.delete() }
+
+    /** One statement as Aagaaru keeps it: the figures and what the checks found, not its lines. */
+    data class SavedCardStatement(
+        val id: String, val fileName: String?, val readAtMillis: Long, val last4: String?, val cardName: String?,
+        val statementDate: java.time.LocalDate?, val dueDate: java.time.LocalDate?, val totalDuePaise: Long?, val minimumDuePaise: Long?,
+        val points: com.inbakumar.finance.core.cards.CardStatement.Points?, val pointValuePaise: Long?,
+        val chargesPaise: Long, val findings: List<com.inbakumar.finance.core.cards.CardChecks.Finding>, val batchId: String?,
+    ) {
+        fun asPrevious() = com.inbakumar.finance.core.cards.CardStatement(last4, statementDate, dueDate, totalDuePaise, minimumDuePaise, emptyList(), points, 0)
+    }
+
+    fun cardStatements(): List<SavedCardStatement> = runCatching {
+        val arr = org.json.JSONArray(SealedText.read(cardStatementsFile) ?: return emptyList())
+        fun d(o: org.json.JSONObject, k: String) = o.optString(k).takeIf { it.isNotBlank() }?.let(java.time.LocalDate::parse)
+        fun l(o: org.json.JSONObject, k: String) = if (o.has(k) && !o.isNull(k)) o.getLong(k) else null
+        List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            val pts = o.optJSONObject("points")?.let { p ->
+                com.inbakumar.finance.core.cards.CardStatement.Points(l(p, "opening"), l(p, "earned"), l(p, "redeemed"), l(p, "closing"), l(p, "expiring"), d(p, "expiringOn"))
+            }
+            val fs = o.optJSONArray("findings") ?: org.json.JSONArray()
+            SavedCardStatement(
+                o.getString("id"), o.optString("fileName").ifBlank { null }, o.getLong("readAt"), o.optString("last4").ifBlank { null },
+                o.optString("cardName").ifBlank { null }, d(o, "statementDate"), d(o, "dueDate"), l(o, "totalDue"), l(o, "minimumDue"),
+                pts, l(o, "pointValue"), o.optLong("charges"),
+                List(fs.length()) { j ->
+                    val f = fs.getJSONObject(j)
+                    com.inbakumar.finance.core.cards.CardChecks.Finding(
+                        f.getString("key"), com.inbakumar.finance.core.cards.CardChecks.Level.valueOf(f.getString("level")),
+                        f.getString("title"), f.getString("detail"), f.optLong("amount"), f.optString("words").ifBlank { null },
+                    )
+                },
+                o.optString("batchId").ifBlank { null },
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    private fun saveCardStatements(list: List<SavedCardStatement>) {
+        val arr = org.json.JSONArray()
+        list.takeLast(48).forEach { s ->
+            arr.put(org.json.JSONObject().apply {
+                put("id", s.id); put("fileName", s.fileName ?: ""); put("readAt", s.readAtMillis); put("last4", s.last4 ?: "")
+                put("cardName", s.cardName ?: ""); put("statementDate", s.statementDate?.toString() ?: ""); put("dueDate", s.dueDate?.toString() ?: "")
+                s.totalDuePaise?.let { put("totalDue", it) }; s.minimumDuePaise?.let { put("minimumDue", it) }
+                s.pointValuePaise?.let { put("pointValue", it) }; put("charges", s.chargesPaise); put("batchId", s.batchId ?: "")
+                s.points?.let { p ->
+                    put("points", org.json.JSONObject().apply {
+                        p.opening?.let { put("opening", it) }; p.earned?.let { put("earned", it) }; p.redeemed?.let { put("redeemed", it) }
+                        p.closing?.let { put("closing", it) }; p.expiring?.let { put("expiring", it) }; put("expiringOn", p.expiringOn?.toString() ?: "")
+                    })
+                }
+                put("findings", org.json.JSONArray().apply {
+                    s.findings.forEach { f ->
+                        put(org.json.JSONObject().apply {
+                            put("key", f.key); put("level", f.level.name); put("title", f.title); put("detail", f.detail)
+                            put("amount", f.amountPaise); put("words", f.wordsToBank ?: "")
+                        })
+                    }
+                })
+            })
+        }
+        SealedText.write(cardStatementsFile, arr.toString())
+    }
+
+    sealed interface CardStatementFile {
+        data class Added(val batch: ImportBatch, val statement: SavedCardStatement) : CardStatementFile
+        data object NeedsPassword : CardStatementFile
+        data object NotAStatement : CardStatementFile
+    }
+
+    /**
+     * C2 to C5: opens a card statement PDF on the phone (with [password], or one typed before), adds the
+     * purchases Aagaaru missed through the import's repeat check, and checks the charges and rewards.
+     */
+    suspend fun cardStatement(uri: Uri, fileName: String?, password: String?, nowMillis: Long = System.currentTimeMillis()): CardStatementFile = withContext(Dispatchers.IO) {
+        val tries = listOfNotNull(password) + statementPasswords()
+        val opened = com.inbakumar.finance.app.importer.CardStatementPdf.open(context, uri, tries)
+        val text = when (opened) {
+            is com.inbakumar.finance.app.importer.CardStatementPdf.Opened.Text -> opened
+            com.inbakumar.finance.app.importer.CardStatementPdf.Opened.NeedsPassword -> return@withContext CardStatementFile.NeedsPassword
+            com.inbakumar.finance.app.importer.CardStatementPdf.Opened.NoText -> return@withContext CardStatementFile.NotAStatement
+        }
+        val st = com.inbakumar.finance.core.cards.CardStatementReader.read(text.lines)
+        if (st.lines.isEmpty() && st.totalDuePaise == null) return@withContext CardStatementFile.NotAStatement
+        text.password?.let { keepStatementPassword(it) }
+        val saved = cardStatements()
+        saved.firstOrNull { it.last4 == st.last4 && it.statementDate != null && it.statementDate == st.statementDate }?.let { same ->
+            val b = same.batchId?.let { id -> importBatches().firstOrNull { it.id == id } }
+            if (b != null) return@withContext CardStatementFile.Added(b, same)
+        }
+        val book = cardRules()
+        val link = st.last4?.let { l4 -> database().extras().cardLinksNow().firstOrNull { it.last4 == l4 } }
+        val rules = link?.let { lk -> book?.cards?.firstOrNull { it.id == lk.cardId } }
+        val yearSpend = st.last4?.let { l4 ->
+            val since = (st.statementDate ?: java.time.LocalDate.now(zone)).minusYears(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            database().transactions().onAccountSince(SPEND_KINDS, l4, since).sumOf { it.amountPaise }
+        }
+        val thisDate = st.statementDate
+        val previous = saved.filter { it.last4 == st.last4 && it.statementDate != null && thisDate != null && it.statementDate.isBefore(thisDate) }
+            .maxByOrNull { it.statementDate!! }
+        val checks = com.inbakumar.finance.core.cards.CardChecks
+        val findings = checks.charges(st, previous?.asPrevious(), rules, yearSpend) +
+            listOfNotNull(checks.rewards(st, rules, previousGapTooBig = previous?.findings?.any { it.key == "rewards-gap" } == true))
+        val batch = addFound(st.found(), ORIGIN_CARD_STATEMENT, fileName, st.unreadLines, nowMillis = nowMillis)
+        val record = SavedCardStatement(
+            java.util.UUID.randomUUID().toString(), fileName, nowMillis, st.last4, rules?.name,
+            st.statementDate, st.dueDate, st.totalDuePaise, st.minimumDuePaise, st.points,
+            st.points?.closing?.let { c -> rules?.let { Math.round(c * it.unitValueRupees * 100) } },
+            st.charges.sumOf { it.amountPaise }, findings, batch.id,
+        )
+        saveCardStatements(saved + record)
+        fileName?.let { n -> settings.statementsWaiting = settings.statementsWaiting - n }
+        logChange(com.inbakumar.finance.core.health.ChangeLog.AUTO, "Card statement read" + (st.last4?.let { " (card ending $it)" } ?: ""), batch.addedIds.size, nowMillis)
+        CardStatementFile.Added(batch, record)
+    }
+
+    /** C1: statements in the Drive folder that wait for their password; read again once Don types it. */
+    suspend fun retryWaitingStatements(password: String, nowMillis: Long = System.currentTimeMillis()): Int = withContext(Dispatchers.IO) {
+        val tree = settings.ilakyaFolder ?: return@withContext 0
+        val waiting = settings.statementsWaiting
+        if (waiting.isEmpty()) return@withContext 0
+        var read = 0
+        for ((name, f) in SharedFolder.list(context, tree) { it in waiting }) {
+            if (cardStatement(f.uri, name, password, nowMillis) is CardStatementFile.Added) read++
+        }
+        read
+    }
+
+    /** What the Cards screen shows from the statements and the rules: points, value, look-back and cheat sheet. */
+    data class CardInsights(
+        val points: List<SavedCardStatement>,
+        val values: List<com.inbakumar.finance.core.cards.CardChecks.CardValue>,
+        val lookBack: com.inbakumar.finance.core.cards.CardChecks.LookBack?,
+        val cheatSheet: List<Pair<String, String>>,
+        val toAct: List<Pair<SavedCardStatement, com.inbakumar.finance.core.cards.CardChecks.Finding>>,
+        /** G13: cards that carry spends they earn little on, as "card: what lands on it". */
+        val planAgainstReality: List<String>,
+    )
+
+    suspend fun cardInsights(today: java.time.LocalDate = java.time.LocalDate.now(zone)): CardInsights = withContext(Dispatchers.IO) {
+        val statements = cardStatements()
+        val latest = statements.filter { it.last4 != null }.groupBy { it.last4 }.mapNotNull { (_, v) -> v.maxByOrNull { it.statementDate ?: java.time.LocalDate.MIN } }
+        val toAct = latest.flatMap { s -> s.findings.filter { it.level == com.inbakumar.finance.core.cards.CardChecks.Level.ACT }.map { s to it } }
+        val book = cardRules() ?: return@withContext CardInsights(latest, emptyList(), null, emptyList(), toAct, emptyList())
+        val links = database().extras().cardLinksNow().filter { it.last4 != null }
+        val byLast4 = links.associate { it.last4!! to it.cardId }
+        val t = database().transactions()
+        val yearStart = today.minusYears(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val values = links.mapNotNull { lk ->
+            val card = book.cards.firstOrNull { it.id == lk.cardId } ?: return@mapNotNull null
+            val spends = t.onAccountSince(SPEND_KINDS, lk.last4!!, yearStart).map { com.inbakumar.finance.core.rewards.BestCard.spendOf(it.id.toString(), it.amountPaise, it.merchant, it.category) }
+            com.inbakumar.finance.core.cards.CardChecks.value(card, spends)
+        }
+        // C7 and G6: last month's spends, each with the card it went on when Aagaaru knows it.
+        val monthStart = today.minusMonths(1).withDayOfMonth(1)
+        val from = monthStart.atStartOfDay(zone).toInstant().toEpochMilli()
+        val to = monthStart.plusMonths(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val last = t.since(from).filter { it.timeMillis < to && it.kind in SPEND_KINDS && !it.excluded }
+        val lookBack = if (last.isEmpty()) null else com.inbakumar.finance.core.cards.CardChecks.lookBack(
+            book, last.map { com.inbakumar.finance.core.rewards.BestCard.spendOf(it.id.toString(), it.amountPaise, it.merchant, it.category) to it.accountLast4?.let(byLast4::get) },
+        )
+        val plan = values.filter { it.verdict != com.inbakumar.finance.core.cards.CardChecks.Verdict.KEEP }.map { "${it.card.name}: ${it.why}" }
+        CardInsights(latest, values, lookBack, com.inbakumar.finance.core.cards.CardChecks.cheatSheet(book), toAct, plan)
     }
 
     // ---- 1.2.0: investments (P16, P20), owners (P19), money owed (P22), the AI bridge (P6) ----
@@ -3438,6 +3632,10 @@ internal const val DEBIT_PREFIX = "DEBIT:"
 /** 1.3.0 (I4): the last statement and screenshot imports, for Undo and Add anyway. */
 internal const val IMPORT_BATCHES_FILE = "import-batches.json"
 
+/** 1.4.0: statement passwords stay on this phone only, so this file is never in SIDE_FILES (backups). */
+internal const val STATEMENT_PASSWORDS_FILE = "statement-passwords.json"
+internal const val CARD_STATEMENTS_FILE = "card-statements.json"
+
 /** 1.2.0 (P16): the newest price per fund or stock, from the morning file. */
 internal const val PRICES_FILE = "investment-prices.json"
 
@@ -3473,5 +3671,5 @@ internal val SIDE_FILES = setOf(
     "shop-names.json", SHOP_PICTURES_FILE, "taught-sms.json", "wealth.json", "balance-history.json",
     "change-log.json", "card-rules.json", "my-accounts.json", "my-cards.json", NET_WORTH_MONTHS_FILE,
     AUTO_KINDS_FILE, GOLD_RATES_FILE, NET_WORTH_DAYS_FILE, MONEY_FIXES_FILE, REMOVED_ENTRIES_FILE, BILL_HISTORY_FILE,
-    PRICES_FILE, INVEST_DAYS_FILE, ZONES_FILE, AI_LOG_FILE, IMPORT_BATCHES_FILE,
+    PRICES_FILE, INVEST_DAYS_FILE, ZONES_FILE, AI_LOG_FILE, IMPORT_BATCHES_FILE, CARD_STATEMENTS_FILE,
 )

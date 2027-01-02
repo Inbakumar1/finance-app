@@ -421,6 +421,7 @@ class MainActivity : FragmentActivity() {
                                 pickStatement.launch(
                                     arrayOf(
                                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                        "application/pdf",
                                         "text/csv", "text/comma-separated-values", "text/plain", "*/*",
                                     ),
                                 )
@@ -594,6 +595,9 @@ private fun MainContent(
     val statement by vm.statement.collectAsStateWithLifecycle()
     val lastImport by vm.lastImport.collectAsStateWithLifecycle()
     val screenshots by vm.screenshots.collectAsStateWithLifecycle()
+    val cardPassword by vm.cardPassword.collectAsStateWithLifecycle()
+    val lastCardStatement by vm.lastCardStatement.collectAsStateWithLifecycle()
+    val cardInsights by vm.cardInsights.collectAsStateWithLifecycle()
     val summaries by vm.summaries.collectAsStateWithLifecycle()
     val moneyIn by vm.moneyIn.collectAsStateWithLifecycle()
     val myAi by vm.myAi.collectAsStateWithLifecycle()
@@ -1126,6 +1130,8 @@ private fun MainContent(
                     onAddOwnCard = vm::addOwnCard,
                     onRemoveCard = vm::removeMyCard,
                     catalogueNames = remember { vm.catalogueNames() },
+                    insights = cardInsights,
+                    onLoadInsights = vm::loadCardInsights,
                 )
                 Route.SUBSCRIPTIONS -> SubscriptionsScreen(subscriptions, zone, modifier = m)
                 Route.SETTINGS -> SettingsScreen(
@@ -1318,6 +1324,12 @@ private fun MainContent(
                     onTickScreenshot = vm::tickScreenshotRow,
                     onAddScreenshots = vm::addScreenshotRows,
                     onCancelScreenshots = vm::cancelScreenshots,
+                    cardPassword = cardPassword,
+                    onCardPassword = vm::submitCardPassword,
+                    onCancelCardPassword = vm::cancelCardPassword,
+                    lastCardStatement = lastCardStatement,
+                    statementsWaiting = remember(lastImport, cardPassword) { vm.statementsWaiting() },
+                    onTypeWaitingPassword = vm::askWaitingStatementPassword,
                 )
             }
         }

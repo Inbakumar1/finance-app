@@ -1932,8 +1932,78 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         _notice.value = importSummary(b)
     }
 
+    // ---- 1.4.0: card statement PDFs (C2 to C5) and what the Cards screen shows from them ----
+
+    /** A card statement that needs its password typed; [wrong] after a password that didn't open it. */
+    data class CardPasswordAsk(val uri: Uri?, val fileName: String?, val wrong: Boolean = false, val waiting: Int = 0)
+
+    private val _cardPassword = MutableStateFlow<CardPasswordAsk?>(null)
+    val cardPassword: StateFlow<CardPasswordAsk?> = _cardPassword.asStateFlow()
+    private val _lastCardStatement = MutableStateFlow<com.inbakumar.finance.app.data.FinanceRepository.SavedCardStatement?>(null)
+    val lastCardStatement: StateFlow<com.inbakumar.finance.app.data.FinanceRepository.SavedCardStatement?> = _lastCardStatement.asStateFlow()
+    private val _cardInsights = MutableStateFlow<com.inbakumar.finance.app.data.FinanceRepository.CardInsights?>(null)
+    val cardInsights: StateFlow<com.inbakumar.finance.app.data.FinanceRepository.CardInsights?> = _cardInsights.asStateFlow()
+
+    /** Card statements in the Drive folder that wait for their password (C1). */
+    fun statementsWaiting(): Int = AppSettings(getApplication()).statementsWaiting.size
+
+    fun cardStatementPicked(uri: Uri, fileName: String?, password: String? = null) {
+        viewModelScope.launch {
+            runCatching { repository.cardStatement(uri, fileName, password) }
+                .onSuccess { r ->
+                    when (r) {
+                        is com.inbakumar.finance.app.data.FinanceRepository.CardStatementFile.Added -> {
+                            _cardPassword.value = null
+                            _lastCardStatement.value = r.statement
+                            importDone(r.batch)
+                            loadCardInsights()
+                        }
+                        com.inbakumar.finance.app.data.FinanceRepository.CardStatementFile.NeedsPassword ->
+                            _cardPassword.value = CardPasswordAsk(uri, fileName, wrong = password != null)
+                        com.inbakumar.finance.app.data.FinanceRepository.CardStatementFile.NotAStatement -> {
+                            _cardPassword.value = null
+                            _notice.value = "That PDF has no statement text Aagaaru can read. A scanned statement can't be read yet."
+                        }
+                    }
+                }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    crashLog.record("Card statement not read", it)
+                    _cardPassword.value = null
+                    _notice.value = "That statement couldn't be read."
+                }
+        }
+    }
+
+    /** Opens the password box for the statements waiting in the Drive folder. */
+    fun askWaitingStatementPassword() { _cardPassword.value = CardPasswordAsk(null, null, waiting = statementsWaiting()) }
+
+    fun submitCardPassword(password: String) {
+        val ask = _cardPassword.value ?: return
+        if (ask.uri != null) { cardStatementPicked(ask.uri, ask.fileName, password); return }
+        viewModelScope.launch {
+            val read = runCatching { repository.retryWaitingStatements(password) }.getOrDefault(0)
+            if (read == 0) _cardPassword.value = ask.copy(wrong = true)
+            else { _cardPassword.value = null; _notice.value = "$read card statement${if (read == 1) "" else "s"} read from your Drive folder."; loadCardInsights() }
+        }
+    }
+
+    fun cancelCardPassword() { _cardPassword.value = null }
+
+    fun loadCardInsights() {
+        viewModelScope.launch { _cardInsights.value = runCatching { repository.cardInsights() }.getOrNull() }
+    }
+
+    fun forgetStatementPasswords() { repository.forgetStatementPasswords(); _notice.value = "Statement passwords removed from this phone." }
+
     /** 1.3.0 (I1): a UPI statement (Excel or CSV) is added at once; any other table goes to the column picker. */
     fun statementPicked(uri: Uri) {
+        val app = getApplication<Application>()
+        val name = runCatching {
+            app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull()
+        val pdf = app.contentResolver.getType(uri)?.contains("pdf") == true || name?.lowercase()?.endsWith(".pdf") == true
+        if (pdf) { cardStatementPicked(uri, name); return }
         viewModelScope.launch {
             runCatching { repository.readStatementFile(uri) }
                 .onSuccess { r ->
