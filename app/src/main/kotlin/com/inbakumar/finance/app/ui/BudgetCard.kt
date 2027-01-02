@@ -54,7 +54,7 @@ fun MonthlyBudgetBlock(budgetPaise: Long, spentPaise: Long, today: LocalDate, mo
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1.2f)) {
-                Text("Monthly budget", style = MaterialTheme.typography.labelLarge)
+                Text(tr("Monthly budget"), style = MaterialTheme.typography.labelLarge)
                 Text(rupeesWhole(budgetPaise), style = MaterialTheme.typography.headlineSmall)
             }
             Figure("Spent", rupeesWhole(spentPaise), aagaaru.outflow, Modifier.weight(1f))
@@ -115,13 +115,13 @@ fun MonthlyBudgetDialog(currentPaise: Long?, onDismiss: () -> Unit, onSave: (rup
     val rupees = text.trim().toLongOrNull()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Monthly budget") },
+        title = { Text(tr("Monthly budget")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = text,
                     onValueChange = { v -> text = v.filter(Char::isDigit).take(8) },
-                    label = { Text("Budget in rupees") },
+                    label = { Text(tr("Budget in rupees")) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
@@ -135,7 +135,7 @@ fun MonthlyBudgetDialog(currentPaise: Long?, onDismiss: () -> Unit, onSave: (rup
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { rupees?.let(onSave) }, enabled = rupees != null && rupees > 0) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { rupees?.let(onSave) }, enabled = rupees != null && rupees > 0) { Text(tr("Save")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )
 }

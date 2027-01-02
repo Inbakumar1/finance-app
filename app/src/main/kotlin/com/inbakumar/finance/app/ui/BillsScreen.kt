@@ -194,7 +194,7 @@ fun BillsScreen(
                                     fontSize = 13.sp,
                                 )
                             }
-                            TextButton(onClick = { onUndoPaid(b.id) }) { Text("Undo") }
+                            TextButton(onClick = { onUndoPaid(b.id) }) { Text(tr("Undo")) }
                         }
                         if (i < recentlyPaid.lastIndex) HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.background)
                     }
@@ -204,7 +204,7 @@ fun BillsScreen(
 
         item {
             OutlinedButton(onClick = { adding = true }, modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
-                Text("Add a bill")
+                Text(tr("Add a bill"))
             }
         }
 
@@ -218,7 +218,7 @@ fun BillsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(b.name, maxLines = 1, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { onResume(b.id) }) { Text("Turn on") }
+                            TextButton(onClick = { onResume(b.id) }) { Text(tr("Turn on")) }
                         }
                         if (i < stopped.lastIndex) HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.background)
                     }
@@ -235,7 +235,7 @@ fun BillsScreen(
                             "Allow notifications to hear about bills 3 days before and on the due day.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Button(onClick = { askNotify.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Turn on reminders") }
+                        Button(onClick = { askNotify.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text(tr("Turn on reminders")) }
                     }
                 }
             }
@@ -300,7 +300,7 @@ private fun BillRow(b: BillEntity, today: LocalDate, onClick: () -> Unit, onPaid
             hike?.let { Text("$it% above your usual bill", color = BillRed, fontSize = 13.sp) }
         }
         val haptic = LocalHapticFeedback.current
-        TextButton(onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onPaid() }) { Text("Mark paid") }
+        TextButton(onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onPaid() }) { Text(tr("Mark paid")) }
     }
 }
 
@@ -325,10 +325,10 @@ private fun EditBillDialog(
         title = { Text(if (bill == null) "Add a bill" else "Edit bill") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it.take(40) }, label = { Text("Name") }, singleLine = true)
+                OutlinedTextField(name, { name = it.take(40) }, label = { Text(tr("Name")) }, singleLine = true)
                 OutlinedTextField(
                     amount, { v -> amount = v.filter(Char::isDigit).take(9) },
-                    label = { Text("Amount in rupees (optional)") }, singleLine = true,
+                    label = { Text(tr("Amount in rupees (optional)")) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
                 OutlinedTextField(
@@ -354,9 +354,9 @@ private fun EditBillDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(name, rupees, dueDay!!, interval) }, enabled = canSave) { Text("Save") }
+            TextButton(onClick = { onSave(name, rupees, dueDay!!, interval) }, enabled = canSave) { Text(tr("Save")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )
 }
 

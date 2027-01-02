@@ -359,8 +359,8 @@ fun LinkCardDialog(
             androidx.compose.material3.TextButton(
                 onClick = { onSave(last4, day) },
                 enabled = last4 != null && (dayText.isEmpty() || day in 1..31),
-            ) { Text("Save") }
+            ) { Text(tr("Save")) }
         },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )
 }

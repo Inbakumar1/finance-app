@@ -44,6 +44,8 @@ data class BackupActions(
     val onConfirmRestore: () -> Unit = {},
     val onCancelRestore: () -> Unit = {},
     val onExportCsv: (allMonths: Boolean) -> Unit = {},
+    /** G7 (1.4.0): the same rows as an Excel file, amounts as numbers. */
+    val onExportExcel: (allMonths: Boolean) -> Unit = {},
 )
 
 private fun sizeText(bytes: Long): String = when {
@@ -62,7 +64,7 @@ fun BackupSection(state: SettingsState, zone: ZoneId, actions: BackupActions) {
                 IconTile(Icons.Rounded.Backup, aagaaru.good)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Backup")
+                    Text(tr("Backup"))
                     Text(
                         if (state.lastBackupMillis > 0) "Last backup ${longDate(state.lastBackupMillis, zone)} · ${sizeText(state.lastBackupBytes)}"
                         else "No backup yet",
@@ -90,10 +92,10 @@ fun BackupSection(state: SettingsState, zone: ZoneId, actions: BackupActions) {
                     onClick = actions.onBackupNow,
                     enabled = state.backupPasswordSet && state.backupFolderName != null && !state.backupWorking,
                 ) { Text(if (state.backupWorking) "Working…" else "Back up now") }
-                TextButton(onClick = actions.onPickRestoreFile, enabled = !state.backupWorking) { Text("Restore a backup") }
+                TextButton(onClick = actions.onPickRestoreFile, enabled = !state.backupWorking) { Text(tr("Restore a backup")) }
             }
             // F24: proves a backup can be opened with the password, without touching the data here.
-            OutlinedButton(onClick = actions.onPickCheckFile, enabled = !state.backupWorking) { Text("Check a backup file") }
+            OutlinedButton(onClick = actions.onPickCheckFile, enabled = !state.backupWorking) { Text(tr("Check a backup file")) }
             state.backupMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -102,17 +104,21 @@ fun BackupSection(state: SettingsState, zone: ZoneId, actions: BackupActions) {
                 IconTile(Icons.Rounded.TableChart, MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Export to CSV")
+                    Text(tr("Export to CSV or Excel"))
                     Text(
-                        "A plain file Excel, your AI or any other app can read.",
+                        "A plain file Excel, your AI or any other app can read. Excel files keep amounts as numbers, ready to add up.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { actions.onExportCsv(false) }) { Text("This month") }
-                OutlinedButton(onClick = { actions.onExportCsv(true) }) { Text("Everything") }
+                OutlinedButton(onClick = { actions.onExportCsv(false) }) { Text(tr("This month")) }
+                OutlinedButton(onClick = { actions.onExportCsv(true) }) { Text(tr("Everything")) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { actions.onExportExcel(false) }) { Text(tr("Excel, this month")) }
+                OutlinedButton(onClick = { actions.onExportExcel(true) }) { Text(tr("Excel, everything")) }
             }
         }
     }
@@ -147,7 +153,7 @@ fun BackupSection(state: SettingsState, zone: ZoneId, actions: BackupActions) {
                         "Nothing on this phone was changed.",
                 )
             },
-            confirmButton = { TextButton(onClick = actions.onCancelRestore) { Text("Close") } },
+            confirmButton = { TextButton(onClick = actions.onCancelRestore) { Text(tr("Close")) } },
         )
     }
     state.restoreReady?.takeIf { !state.restoreCheckOnly }?.let { s ->
@@ -161,7 +167,7 @@ fun BackupSection(state: SettingsState, zone: ZoneId, actions: BackupActions) {
                 )
             },
             confirmButton = { TextButton(onClick = actions.onConfirmRestore) { Text("Replace and restore", color = aagaaru.outflow) } },
-            dismissButton = { TextButton(onClick = actions.onCancelRestore) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = actions.onCancelRestore) { Text(tr("Cancel")) } },
         )
     }
 }
@@ -188,7 +194,7 @@ internal fun PasswordDialog(
                 OutlinedTextField(
                     value = first,
                     onValueChange = { first = it.take(64) },
-                    label = { Text("Password") },
+                    label = { Text(tr("Password")) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -241,6 +247,6 @@ internal fun PasswordDialog(
                 Text(if (working) "Opening…" else "OK")
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )
 }
