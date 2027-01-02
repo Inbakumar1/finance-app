@@ -67,37 +67,10 @@ fun ImportScreen(
     val pick = onChoose
 
     LazyColumn(
-        modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("import-screen"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item { LargeTitle(stringResource(R.string.nav_import)) }
-        // 1.3.0 (I1, I3): the everyday way in for payments an SMS or email missed; first, as it is used most.
-        item {
-            Group {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Spends from a statement or screenshot", fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "For payments no SMS or email told Aagaaru about. A UPI app's statement (Excel or CSV) is read on its own; " +
-                            "screenshots are read on this phone and shown to you before anything is added. Payments already here " +
-                            "are left out, and ones that may be repeats wait on Review.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Button(onClick = onPickStatement, enabled = statement?.working != true) { Text("Choose statement") }
-                        androidx.compose.material3.OutlinedButton(onClick = onPickScreenshots, enabled = screenshots?.working != true) { Text("Choose screenshots") }
-                    }
-                    Text(
-                        "No work way: put the statement in your Aagaaru Drive folder, and it is read the next time Aagaaru reads that folder.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-        if (statement != null) item { StatementMapper(statement, onMapping, onImportStatement, onCancelStatement) }
-        if (screenshots?.working == true && screenshots.results.isEmpty()) item {
-            Group { GroupRow("Reading ${screenshots.pictures} screenshots on this phone…", "", divider = false) }
-        }
-        lastImport?.let { b -> item { ImportResultCard(b, onUndoImport, onAddAnyway) } }
         item {
             Group {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -161,6 +134,34 @@ fun ImportScreen(
                 }
             }
         }
+        // 1.3.0 (I1, I3): payments an SMS or email missed. After the backup results, so a finished backup
+        // import shows its figures first.
+        item {
+            Group {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Spends from a statement or screenshot", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "For payments no SMS or email told Aagaaru about. A UPI app's statement (Excel or CSV) is read on its own; " +
+                            "screenshots are read on this phone and shown to you before anything is added. Payments already here " +
+                            "are left out, and ones that may be repeats wait on Review.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Button(onClick = onPickStatement, enabled = statement?.working != true) { Text("Choose statement") }
+                        androidx.compose.material3.OutlinedButton(onClick = onPickScreenshots, enabled = screenshots?.working != true) { Text("Choose screenshots") }
+                    }
+                    Text(
+                        "No work way: put the statement in your Aagaaru Drive folder, and it is read the next time Aagaaru reads that folder.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        if (statement != null) item { StatementMapper(statement, onMapping, onImportStatement, onCancelStatement) }
+        if (screenshots?.working == true && screenshots.results.isEmpty()) item {
+            Group { GroupRow("Reading ${screenshots.pictures} screenshots on this phone…", "", divider = false) }
+        }
+        lastImport?.let { b -> item { ImportResultCard(b, onUndoImport, onAddAnyway) } }
     }
 
     screenshots?.takeIf { !it.working || it.results.isNotEmpty() }?.let { s ->

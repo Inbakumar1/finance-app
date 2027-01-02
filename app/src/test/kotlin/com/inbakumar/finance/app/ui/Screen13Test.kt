@@ -3,7 +3,10 @@ package com.inbakumar.finance.app.ui
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -42,9 +45,11 @@ class Screen13Test {
                 ImportScreen(ImportUi.Idle, 0, SampleData.zone, {}, lastImport = batch, onAddAnyway = { b, i -> added = b to i })
             } }
         }
-        compose.onNodeWithText("Spends from a statement or screenshot").assertExists()
+        compose.onNodeWithTag("import-screen").performScrollToNode(hasText("Spends from a statement or screenshot"))
+        compose.onNodeWithTag("import-screen").performScrollToNode(hasText("To check on Review"))
         compose.onNodeWithText("To check on Review").assertExists()
         compose.onNodeWithText("Already in Aagaaru").performClick()
+        compose.onNodeWithTag("import-screen").performScrollToNode(hasText("Sample Tea Stall"))
         compose.onNodeWithText("Sample Tea Stall").assertExists()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/130-import-result.png")
         compose.onNodeWithText("Add").performClick()
